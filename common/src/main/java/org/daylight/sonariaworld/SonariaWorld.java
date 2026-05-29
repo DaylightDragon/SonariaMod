@@ -1,7 +1,12 @@
 package org.daylight.sonariaworld;
 
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import org.daylight.sonariaworld.platform.SonariaWorldPlatform;
 import org.daylight.sonariaworld.registry.EntityRegistry;
+import org.daylight.sonariaworld.worldgen.ImageBiomeSource;
+import org.daylight.sonariaworld.worldgen.ModWorldgen;
 
 import java.util.ServiceLoader;
 
@@ -11,7 +16,7 @@ public final class SonariaWorld {
     public static final SonariaWorldPlatform COMMON_PLATFORM = ServiceLoader.load(SonariaWorldPlatform.class).findFirst().orElseThrow();
 
     public static void init() {
-        // Write common init code here.
+//        ModWorldgen.init();
     }
 
     public static void doRegistrations() {

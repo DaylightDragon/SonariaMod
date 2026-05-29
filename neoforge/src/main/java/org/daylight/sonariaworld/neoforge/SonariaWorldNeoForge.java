@@ -2,6 +2,8 @@ package org.daylight.sonariaworld.neoforge;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.data.DataGenerator;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.CreativeModeTab;
@@ -9,12 +11,15 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.data.event.GatherDataEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import org.daylight.sonariaworld.Services;
 import org.daylight.sonariaworld.SonariaWorld;
 import net.neoforged.fml.common.Mod;
@@ -28,6 +33,8 @@ import org.daylight.sonariaworld.neoforge.network.NeoForgeClientNetworkBridge;
 import org.daylight.sonariaworld.neoforge.network.NeoForgeNetwork;
 import org.daylight.sonariaworld.neoforge.network.NeoForgeServerNetworkBridge;
 import org.daylight.sonariaworld.registry.EntityRegistry;
+import org.daylight.sonariaworld.worldgen.ImageBiomeSource;
+import org.daylight.sonariaworld.worldgen.ModWorldgen;
 import org.slf4j.Logger;
 
 @Mod(SonariaWorld.MOD_ID)
@@ -43,6 +50,9 @@ public final class SonariaWorldNeoForge {
 
     public SonariaWorldNeoForge(IEventBus modEventBus, ModContainer modContainer) {
         SonariaWorld.init();
+//        ModWorldgen.init();
+//        modEventBus.addListener(this::gatherData);
+//        modEventBus.addListener(this::onRegisterBiomeSources);
 
         // lifecycle/mod events
         modEventBus.addListener(this::commonSetup);
@@ -73,4 +83,21 @@ public final class SonariaWorldNeoForge {
     private void commonSetup(final FMLCommonSetupEvent event) {
         EntityRegistry.registerHitboxPresets();
     }
+
+//    @SubscribeEvent
+//    public void gatherData(GatherDataEvent event) {
+//        DataGenerator generator = event.getGenerator();
+//        System.out.println("GatherData");
+//        generator.addProvider(true, // includeServer doesn't exist
+//                new ModDatapackProvider(generator.getPackOutput(), event.getLookupProvider()));
+//    }
+
+//    @SubscribeEvent
+//    public void onRegisterBiomeSources(RegisterEvent event) {
+//        event.register(
+//                Registries.BIOME_SOURCE,  // ResourceKey реестра
+//                Identifier.fromNamespaceAndPath(SonariaWorld.MOD_ID, "image_biome_source"),
+//                () -> ImageBiomeSource.CODEC
+//        );
+//    }
 }
