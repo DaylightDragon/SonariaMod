@@ -15,7 +15,9 @@ import net.minecraft.world.level.biome.Climate;
 import org.daylight.sonariaworld.SonariaWorld;
 
 import java.io.InputStream;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 public class ImageBiomeSource extends BiomeSource {
@@ -35,6 +37,14 @@ public class ImageBiomeSource extends BiomeSource {
             ).apply(instance, ImageBiomeSource::new)
     );
 
+    // Цвета без альфа-канала
+    private static final int COLOR_OCEAN  = 0x00A2E8;
+    private static final int COLOR_PLAINS = 0xB5E61D;
+    private static final int COLOR_FOREST = 0x22B14C;
+    private static final int COLOR_DESERT = 0xFFC90E;
+
+    private Map<Integer, Holder<Biome>> colorToBiome;
+
     private static ImageBiomeSource fromHolderSet(HolderSet<Biome> biomes) {
         List<Holder<Biome>> list = biomes.stream().toList();
         return new ImageBiomeSource(list.get(0), list.get(1), list.get(2), list.get(3));
@@ -50,6 +60,14 @@ public class ImageBiomeSource extends BiomeSource {
         this.desert = desert;
         this.forest = forest;
         this.ocean = ocean;
+
+        this.colorToBiome = Map.of(
+                COLOR_OCEAN,  ocean,
+                COLOR_PLAINS, plains,
+                COLOR_FOREST, forest,
+                COLOR_DESERT, desert
+        );
+
         loadImage();
     }
 
@@ -79,28 +97,62 @@ public class ImageBiomeSource extends BiomeSource {
     }
 
     @Override
-    public Holder<Biome> getNoiseBiome(
-            int biomeX,
-            int biomeY,
-            int biomeZ,
-            Climate.Sampler sampler
-    ) {
+    public Holder<Biome> getNoiseBiome(int biomeX, int biomeY, int biomeZ, Climate.Sampler sampler) {
+        int scale = 4; // 1 пиксель = 4 биом-ячейки = 16 блоков (биомы в 4x масштабе)
 
-        int scale = 16;
+        // Центральная точка
+        float fx = (float) biomeX / scale;
+        float fz = (float) biomeZ / scale;
 
-        int px = Math.floorMod(biomeX / scale, image.getWidth());
-        int pz = Math.floorMod(biomeZ / scale, image.getHeight());
+        // Голосование 3x3 соседей с весами
+        Map<Holder<Biome>, Float> votes = new HashMap<>();
 
-        int color = image.getPixel(px, pz);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                int px = Math.floorMod((int)(fx + dx), image.getWidth());
+                int pz = Math.floorMod((int)(fz + dz), image.getHeight());
 
-        int r = ARGB.red(color);
-        int g = ARGB.green(color);
-        int b = ARGB.blue(color);
+                float weight = (dx == 0 && dz == 0) ? 4f  // центр
+                        : (dx == 0 || dz == 0) ? 2f  // стороны
+                          : 1f;                          // углы
 
-        if (b > 150) return this.ocean;
-        if (r > 180) return this.desert;
-        if (g > 120) return this.forest;
+                Holder<Biome> biome = getBiomeForColor(image.getPixel(px, pz));
+                votes.merge(biome, weight, Float::sum);
+            }
+        }
 
-        return this.plains;
+        // Возвращаем биом с наибольшим весом
+        return votes.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .orElse(plains);
+    }
+
+    private Holder<Biome> getBiomeForColor(int argbPixel) {
+        // NativeImage возвращает ABGR, переводим в RGB
+        int r = ARGB.red(argbPixel);
+        int g = ARGB.green(argbPixel);
+        int b = ARGB.blue(argbPixel);
+        int rgb = (r << 16) | (g << 8) | b;
+
+        // Точное совпадение
+        Holder<Biome> exact = colorToBiome.get(rgb);
+        if (exact != null) return exact;
+
+        // Ближайший цвет по евклидову расстоянию
+        int bestDist = Integer.MAX_VALUE;
+        Holder<Biome> best = plains;
+        for (Map.Entry<Integer, Holder<Biome>> entry : colorToBiome.entrySet()) {
+            int c = entry.getKey();
+            int dr = r - ((c >> 16) & 0xFF);
+            int dg = g - ((c >> 8)  & 0xFF);
+            int db = b - ( c        & 0xFF);
+            int dist = dr*dr + dg*dg + db*db;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = entry.getValue();
+            }
+        }
+        return best;
     }
 }
