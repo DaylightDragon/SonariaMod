@@ -14,12 +14,14 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.data.event.GatherDataEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.RegisterEvent;
+import org.daylight.sonariaworld.NeoForgeDistDetector;
 import org.daylight.sonariaworld.Services;
 import org.daylight.sonariaworld.SonariaWorld;
 import net.neoforged.fml.common.Mod;
@@ -75,6 +77,7 @@ public final class SonariaWorldNeoForge {
 
         Services.CLIENT_NETWORK = new NeoForgeClientNetworkBridge();
         Services.SERVER_NETWORK = new NeoForgeServerNetworkBridge();
+        Services.DIST_DETECTOR = new NeoForgeDistDetector();
 
         SonariaWorld.doRegistrations();
         CharactersManager.init(FMLPaths.GAMEDIR.get());

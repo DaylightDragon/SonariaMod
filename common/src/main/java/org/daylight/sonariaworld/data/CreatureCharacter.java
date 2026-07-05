@@ -5,11 +5,10 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import lombok.*;
 import lombok.experimental.Accessors;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.world.entity.EntityType;
-import oshi.util.tuples.Pair;
+import org.daylight.sonariaworld.data.color.ColoringData;
+import org.daylight.sonariaworld.data.enumtypes.AppliedEffect;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 

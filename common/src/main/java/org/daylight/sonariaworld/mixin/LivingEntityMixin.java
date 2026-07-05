@@ -5,10 +5,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
 import org.daylight.sonariaworld.mixinrelated.PossibleGhostEntity;
 import org.daylight.sonariaworld.morph.MorphDimensions;
-import org.daylight.sonariaworld.morph.MorphStateService;
-import org.daylight.sonariaworld.morph.MorphState;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,11 +34,11 @@ public class LivingEntityMixin implements PossibleGhostEntity {
             return;
         }
 
-        MorphState state = MorphStateService.get(player);
+        AbstractPlayerState state = PlayerStateService.get(player);
 //        System.out.println("Overriding getDimensions for state: " + state);
-        if (state != null && state.isMorphed() && state.getEntityIdentifier().isPresent()) {
+        if (state != null && state.isMorphed() && state.getEntityIdentifier() != null) {
             EntityDimensions dimensions = MorphDimensions.get(
-                    BuiltInRegistries.ENTITY_TYPE.getValue(state.getEntityIdentifier().get()),
+                    BuiltInRegistries.ENTITY_TYPE.getValue(state.getEntityIdentifier()),
                     pose
             );
 

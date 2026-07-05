@@ -3,10 +3,9 @@ package org.daylight.sonariaworld.neoforge.network.handler.server;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import org.daylight.sonariaworld.data.CreatureGhostInfo;
-import org.daylight.sonariaworld.data.systems.GhostCreatureManager;
-import org.daylight.sonariaworld.data.systems.ServerPlayerManager;
-import org.daylight.sonariaworld.data.ServerPlayerState;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.network.payload.MorphRotationDistributionPayload;
 import org.daylight.sonariaworld.network.payload.MorphRotationRequestPayload;
 
@@ -21,21 +20,25 @@ public final class ServerMorphRotationHandler {
         // player.level().getServer()
 
         context.enqueueWork(() -> {
-            ServerPlayerState serverState = ServerPlayerManager.get(player);
-            CreatureGhostInfo ghostInfo = serverState.getGhostInfo();
+            AbstractPlayerState serverState = PlayerStateService.get(player);
+            MorphVisualsInfo visualsInfo = serverState.getMorphVisualsInfo();
 
-            ghostInfo.setPlayerWorld(player.level());
-            ghostInfo.setYaw(payload.yaw());
-            ghostInfo.setHeadYaw(payload.headYaw());
-            ghostInfo.setPitch(payload.headPitch());
-            ghostInfo.setHeadPitch(payload.pitch());
-            ghostInfo.setDirty(true);
-            ghostInfo.updateHitboxes();
+            visualsInfo.getMorphPosition().setWorld(player.level());
 
-            GhostCreatureManager.syncGhostRotation(
-                    GhostCreatureManager.get(player),
-                    player
-            );
+            visualsInfo.getMorphPosition().getYaw().setNewAndShift(payload.yaw());
+            visualsInfo.getMorphPosition().getPitch().setNewAndShift(payload.pitch());
+            visualsInfo.getMorphPosition().getRoll().setNewAndShift(payload.roll());
+
+            visualsInfo.getMorphHeadYaw().setNewAndShift(payload.headYaw());
+            visualsInfo.getMorphHeadPitch().setNewAndShift(payload.headPitch());
+
+            visualsInfo.setDirty(true);
+            visualsInfo.updateHitboxes();
+
+//            GhostCreatureManager.syncGhostRotation(
+//                    GhostCreatureManager.get(player),
+//                    player
+//            );
 
 //            System.out.println("Distributing rotation");
             player.level().getChunkSource().sendToTrackingPlayers(
@@ -44,7 +47,9 @@ public final class ServerMorphRotationHandler {
                             payload.playerId(),
                             payload.yaw(),
                             payload.pitch(),
-                            payload.headYaw()
+                            payload.roll(),
+                            payload.headYaw(),
+                            payload.headPitch()
                     ))
             );
         });

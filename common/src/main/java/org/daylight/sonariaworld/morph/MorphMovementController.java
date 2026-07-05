@@ -8,7 +8,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.daylight.sonariaworld.client.data.ClientState;
-import org.daylight.sonariaworld.data.ClientMorphVisualsInfo;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.joml.Vector3fc;
 
 public class MorphMovementController {
@@ -22,7 +24,7 @@ public class MorphMovementController {
         if (player == null) return;
         if (player.level() == null || !player.level().isClientSide()) return;
 
-        MorphState data = MorphStateService.get(player); // MorphData.get(player);
+        AbstractPlayerState data = PlayerStateService.get(player); // MorphData.get(player);
         if (data == null || !data.isMorphed()) return;
 
         LivingEntity morph = ClientMorphManager.getRenderEntity(player);
@@ -86,7 +88,8 @@ public class MorphMovementController {
         // TARGET ROTATION
         // =========================================================
 
-        ClientMorphVisualsInfo clientMorphVisualsInfo = MorphStateService.get(player).getClientMorphVisualsInfo();
+        AbstractPlayerState state = PlayerStateService.get(player);
+        MorphVisualsInfo morphVisualsInfo = state.getMorphVisualsInfo();
 
         float targetYaw;
 
@@ -98,7 +101,7 @@ public class MorphMovementController {
             targetYaw = morph.getYRot();
         }
 
-        float currentYaw = clientMorphVisualsInfo.getMorphYaw(); // ClientState.getClientVisualYaw();
+        float currentYaw = morphVisualsInfo.getMorphPosition().getYaw().getValue(); // ClientState.getClientVisualYaw();
 
         float newYaw = Mth.rotLerp(
                 ROTATION_SPEED,
@@ -107,8 +110,7 @@ public class MorphMovementController {
         );
 
 
-        clientMorphVisualsInfo.setMorphYaw0(currentYaw);
-        clientMorphVisualsInfo.setMorphYaw(newYaw);
+        morphVisualsInfo.getMorphPosition().getYaw().setValues(newYaw, currentYaw);
 
         // pitch in progress. later use that in rendering
 
@@ -116,10 +118,6 @@ public class MorphMovementController {
 //        ClientState.setClientVisualYaw(newYaw);
 
 //        ClientState.setClientSmoothAnimationTargetYaw(newYaw);
-
-        MorphState state = MorphStateService.get(player);
-        if (state == null) return;
-        ClientMorphVisualsInfo visualsInfo = state.getClientMorphVisualsInfo();
 
         ClientState.setClientSmoothAnimationActive(true);
 

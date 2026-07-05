@@ -6,7 +6,11 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import org.daylight.sonariaworld.data.ClientMorphVisualsInfo;
+import org.daylight.sonariaworld.Services;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.ClientPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.mixinrelated.IdHolder;
 
 import java.util.HashMap;
@@ -19,12 +23,10 @@ public final class ClientMorphManager {
     public static LivingEntity getRenderEntity(
             Player player
     ) {
-        MorphState state = MorphStateService.get(player); // MorphData.get(player);
+        if(Services.DIST_DETECTOR.isServer()) return null;
+        ClientPlayerState state = (ClientPlayerState) PlayerStateService.get(player);
 
-//        System.out.println("Morph state: " + state); // c1
-//        System.out.println(state.isMorphed() + " " + state.getEntityId()); // c1
-
-        if (!state.isMorphed() || state.getEntityIdentifier().isEmpty()) {
+        if (!state.isMorphed() || state.getEntityIdentifier() == null) {
             CACHE.remove(((IdHolder)player).sonaria$getId());
             return null;
         }
@@ -45,7 +47,7 @@ public final class ClientMorphManager {
 
         EntityType<?> type =
                 BuiltInRegistries.ENTITY_TYPE
-                        .getValue(state.getEntityIdentifier().get());
+                        .getValue(state.getEntityIdentifier());
 
         if (!(type.create(
                 player.level(),
@@ -59,7 +61,7 @@ public final class ClientMorphManager {
 //        System.out.println("Put cache: " + ((IdHolder)player).sonaria$getId() + " " + entity);
         CACHE.put(((IdHolder)player).sonaria$getId(), entity);
 
-        state.getClientMorphVisualsInfo().updateHitboxes();
+        state.getMorphVisualsInfo().updateHitboxes();
 
         return entity;
     }
@@ -74,19 +76,16 @@ public final class ClientMorphManager {
         entity.setYHeadRot(player.getYHeadRot());
         entity.yHeadRotO = player.yHeadRotO;
 
-        MorphState state = MorphStateService.get(player);
-        ClientMorphVisualsInfo visualsInfo = state.getClientMorphVisualsInfo();
+        AbstractPlayerState state = PlayerStateService.get(player);
+        MorphVisualsInfo visualsInfo = state.getMorphVisualsInfo();
 
-        visualsInfo.setMorphYaw(player.getYRot());
-        visualsInfo.setMorphYaw0(player.yRotO);
-        visualsInfo.setMorphHeadYaw(player.getYHeadRot());
-        visualsInfo.setMorphHeadYaw0(player.yHeadRotO);
-        visualsInfo.setMorphPitch(0);
-        visualsInfo.setMorphPitch0(0);
-//        visualsInfo.setMorphHeadPitch(player.getXRot()); // TODO
-//        visualsInfo.setMorphHeadPitch0(player.xRotO);
-        visualsInfo.setMorphRoll(0);
-        visualsInfo.setMorphRoll0(0);
+        visualsInfo.getMorphPosition().getYaw().setValues(player.getYRot(), player.yRotO); // yaw just as the player's body
+        visualsInfo.getMorphPosition().getPitch().setAll(0f); // body stays at 0 pitch unless falling down or smth
+        visualsInfo.getMorphPosition().getRoll().setAll(0f); // roll is 0 if not Q/E spinning
+
+        // Head values
+        visualsInfo.getMorphHeadYaw().setValues(player.getYHeadRot(), player.yHeadRotO); // yaw of player's head
+        visualsInfo.getMorphHeadPitch().setValues(player.getXRot(), player.xRotO); // same as normal player pitch
     }
 
     public static void fullCleanup() {

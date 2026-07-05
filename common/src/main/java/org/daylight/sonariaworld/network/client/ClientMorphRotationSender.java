@@ -5,9 +5,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.daylight.sonariaworld.Services;
+import org.daylight.sonariaworld.data.ClientPlayerState;
 import org.daylight.sonariaworld.mixinrelated.IdHolder;
-import org.daylight.sonariaworld.morph.MorphStateService;
-import org.daylight.sonariaworld.morph.MorphState;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.network.payload.MorphRotationRequestPayload;
 
 public class ClientMorphRotationSender {
@@ -34,7 +34,7 @@ public class ClientMorphRotationSender {
             return;
         }
 
-        MorphState state = MorphStateService.get(player);
+        ClientPlayerState state = (ClientPlayerState) PlayerStateService.get(player);
         if(!state.isMorphed()) return;
 
         LivingEntity morph = state.getMorphEntity();

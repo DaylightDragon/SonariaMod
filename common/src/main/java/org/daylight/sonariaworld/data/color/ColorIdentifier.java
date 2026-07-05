@@ -1,4 +1,4 @@
-package org.daylight.sonariaworld.data;
+package org.daylight.sonariaworld.data.color;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -7,8 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
-
-import java.util.Optional;
+import org.daylight.sonariaworld.data.enumtypes.SecondaryPalettePreset;
 
 @Getter
 @Setter

@@ -1,5 +1,7 @@
 package org.daylight.sonariaworld.fabric;
 
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
 import org.daylight.sonariaworld.SonariaWorld;
 import net.fabricmc.api.ModInitializer;
 

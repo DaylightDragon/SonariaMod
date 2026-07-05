@@ -6,10 +6,11 @@ import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.ClientPlayerState;
 import org.daylight.sonariaworld.mixinrelated.MorphRenderState;
 import org.daylight.sonariaworld.morph.ClientMorphManager;
-import org.daylight.sonariaworld.morph.MorphStateService;
-import org.daylight.sonariaworld.morph.MorphState;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -32,7 +33,7 @@ public class AvatarRendererMixin {
             return;
         }
 
-        MorphState state = MorphStateService.get(player);
+        ClientPlayerState state = (ClientPlayerState) PlayerStateService.get(player);
         if(!state.isMorphed()) return;
 
         LivingEntity morph = ClientMorphManager.getRenderEntity(player);

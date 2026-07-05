@@ -4,9 +4,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import org.daylight.sonariaworld.data.ClientMorphVisualsInfo;
-import org.daylight.sonariaworld.morph.MorphStateService;
-import org.daylight.sonariaworld.morph.MorphState;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.network.payload.MorphRotationDistributionPayload;
 import org.daylight.sonariaworld.util.PlayerLookup;
 
@@ -24,12 +24,20 @@ public final class ClientMorphRotationHandler {
             Player player = PlayerLookup.client(payload.playerId());
             if (player == null) return;
 
-            MorphState state = MorphStateService.get(player);
-            ClientMorphVisualsInfo clientMorphVisualsInfo = state.getClientMorphVisualsInfo();
+            AbstractPlayerState serverState = PlayerStateService.get(player);
+            MorphVisualsInfo visualsInfo = serverState.getMorphVisualsInfo();
 
-            clientMorphVisualsInfo.setMorphYaw(Mth.wrapDegrees(payload.yaw()));
-            clientMorphVisualsInfo.setMorphHeadYaw(Mth.wrapDegrees(payload.headYaw()));
-            clientMorphVisualsInfo.setMorphPitch(Mth.wrapDegrees(payload.pitch()));
+            visualsInfo.getMorphPosition().setWorld(player.level());
+
+            visualsInfo.getMorphPosition().getYaw().setNewAndShift(payload.yaw());
+            visualsInfo.getMorphPosition().getPitch().setNewAndShift(payload.pitch());
+            visualsInfo.getMorphPosition().getRoll().setNewAndShift(payload.roll());
+
+            visualsInfo.getMorphHeadYaw().setNewAndShift(payload.headYaw());
+            visualsInfo.getMorphHeadPitch().setNewAndShift(payload.headPitch());
+
+            visualsInfo.setDirty(true);
+            visualsInfo.updateHitboxes();
 
 //            System.out.println("New rotation set: " + morphVisualsInfo);
         });

@@ -1,14 +1,17 @@
 package org.daylight.sonariaworld.data.systems;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
 import org.daylight.sonariaworld.Services;
 import org.daylight.sonariaworld.SonariaWorld;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.entity.hitboxes.SpeciesHitboxes;
 import org.daylight.sonariaworld.mixinrelated.IdHolder;
-import org.daylight.sonariaworld.morph.MorphState;
-import org.daylight.sonariaworld.morph.MorphStateService;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.network.payload.MorphSyncPayload;
 
 /***
@@ -20,33 +23,54 @@ public class MorphRequestsManager {
             return;
         }
 
-        MorphStateService.setMorph(
+        PlayerStateService.setMorph(
                 player,
-                BuiltInRegistries.ENTITY_TYPE.getValue(entityId),
+//                BuiltInRegistries.ENTITY_TYPE.getValue(entityId),
                 entityId,
                 variant
         );
 
-        GhostCreatureManager.get(player);
+        saveInitialMorphPos(player, BuiltInRegistries.ENTITY_TYPE.getValue(entityId));
 
         sync(player);
     }
 
+    private static void saveInitialMorphPos(Player player, EntityType<?> type) {
+        MorphVisualsInfo ghostInfo = PlayerStateService.get(player).getMorphVisualsInfo();
+
+        ghostInfo.getMorphPosition().setWorld(player.level());
+
+        ghostInfo.getMorphPosition().getX().setNewAndShift(player.getX());
+        ghostInfo.getMorphPosition().getY().setNewAndShift(player.getY());
+        ghostInfo.getMorphPosition().getZ().setNewAndShift(player.getZ());
+
+        ghostInfo.getMorphPosition().getYaw().setNewAndShift(player.getYRot());
+        ghostInfo.getMorphPosition().getPitch().setNewAndShift(0);
+        ghostInfo.getMorphPosition().getRoll().setNewAndShift(0);
+
+        ghostInfo.getMorphHeadYaw().setNewAndShift(player.getYRot());
+        ghostInfo.getMorphHeadPitch().setNewAndShift(player.getXRot());
+
+        ghostInfo.setHitboxHolder(SpeciesHitboxes.create(type, ghostInfo));
+        ghostInfo.setDirty(true);
+        ghostInfo.updateHitboxes();
+//        ghostInfo.forceUpdateChildren();
+    }
+
     public static void unmorphPlayer(ServerPlayer player) {
-        MorphStateService.clearMorph(player);
-        GhostCreatureManager.clearGhost(player);
+        PlayerStateService.clearMorph(player);
         sync(player);
     }
 
     public static void sync(ServerPlayer player) {
-        MorphState state = MorphStateService.get(player);
+        AbstractPlayerState state = PlayerStateService.get(player);
 
         MorphSyncPayload syncPayload = new MorphSyncPayload(
                 ((IdHolder)player).sonaria$getId(),
-                state.isMorphed() && state.getEntityIdentifier().isPresent()
-                        ? state.getEntityIdentifier().get()
+                state.isMorphed() && state.getEntityIdentifier() != null
+                        ? state.getEntityIdentifier()
                         : Identifier.fromNamespaceAndPath(SonariaWorld.MOD_ID, "none"),
-                state.getVariant(),
+                state.getEntityVariant(),
                 state.isMorphed()
         );
 

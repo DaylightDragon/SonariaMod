@@ -2,9 +2,10 @@ package org.daylight.sonariaworld.data.systems;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
 import org.daylight.sonariaworld.data.CreatureCharacter;
-import org.daylight.sonariaworld.data.CreatureGhostInfo;
-import org.daylight.sonariaworld.data.ServerPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.data.coordinatesystems.CoordinateSystemComponent;
 import org.daylight.sonariaworld.data.coordinatesystems.Hitbox;
 import org.daylight.sonariaworld.data.coordinatesystems.SpatialHash3D;
@@ -21,9 +22,9 @@ public class InteractionManager {
         SpatialHash3D spatialHash = ServerSpatialSystems.getSpatialHash(attacker.level());
         List<Hitbox> possiblyAffected = new ArrayList<>();
 
-        ServerPlayerState state = ServerPlayerManager.get(attacker);
-        if(state.getGhostInfo().getHitboxHolder().isEmpty()) return;
-        a: for(CoordinateSystemComponent component : state.getGhostInfo().getHitboxHolder().get().getHitboxes()) {
+        AbstractPlayerState state = PlayerStateService.get(attacker);
+        if(state.getMorphVisualsInfo().getHitboxHolder().isEmpty()) return;
+        a: for(CoordinateSystemComponent component : state.getMorphVisualsInfo().getHitboxHolder().get().getHitboxes()) {
             if(component instanceof Hitbox hitbox) {
                 if(hitbox.getHitboxType() == Hitbox.HitboxType.ATTACK) {
                     for(Hitbox possiblyAffectedHitbox : spatialHash.query(SpatialHash3D.computeWorldAABB(hitbox))) {
@@ -41,10 +42,10 @@ public class InteractionManager {
         for(Hitbox hitbox : possiblyAffected) {
             if(hitbox.getHitboxType() != Hitbox.HitboxType.DAMAGE_ABSORPTION) continue;
             CoordinateSystemComponent root = hitbox.getRoot();
-            if(root instanceof CreatureGhostInfo creatureGhostInfo) {
-                String victimPlayerId = creatureGhostInfo.getPlayerId();
+            if(root instanceof MorphVisualsInfo creatureVisualsInfo) {
+                String victimPlayerId = creatureVisualsInfo.getState().getPlayerId();
                 if(!attackerPlayerId.equals(victimPlayerId)) {
-                    onEntityDamaged(server, creatureGhostInfo, 10);
+                    onEntityDamaged(server, creatureVisualsInfo, 10);
                     break;
                 }
             } else {
@@ -53,14 +54,14 @@ public class InteractionManager {
         }
     }
 
-    public static void onEntityDamaged(MinecraftServer server, CreatureGhostInfo creatureGhostInfo, float damage) {
-        ServerPlayerState state = ServerPlayerManager.get(creatureGhostInfo.getPlayerId());
+    public static void onEntityDamaged(MinecraftServer server, MorphVisualsInfo creatureGhostInfo, float damage) {
+        AbstractPlayerState state = PlayerStateService.get(creatureGhostInfo.getState().getPlayerId());
         CreatureCharacter survivalStats = state.getCharacter();
         survivalStats.setHp(survivalStats.getHp() - damage);
 
-        System.out.println("Damaged " + creatureGhostInfo.getPlayerId() + " by " + damage + " hp");
+        System.out.println("Damaged " + creatureGhostInfo.getState().getPlayerId() + " by " + damage + " hp");
 
-        Player player = PlayerLookup.server(server, creatureGhostInfo.getPlayerId());
+        Player player = PlayerLookup.server(server, creatureGhostInfo.getState().getPlayerId());
         if(player == null) return;
     }
 }

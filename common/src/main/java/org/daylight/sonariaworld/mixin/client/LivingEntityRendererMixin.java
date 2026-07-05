@@ -13,19 +13,19 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.gizmos.Gizmos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.daylight.sonariaworld.client.OrientedBoxGizmo;
-import org.daylight.sonariaworld.data.ClientMorphVisualsInfo;
-import org.daylight.sonariaworld.data.InterpolatedCoords;
+import org.daylight.sonariaworld.data.AbstractPlayerState;
+import org.daylight.sonariaworld.data.ClientPlayerState;
+import org.daylight.sonariaworld.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.data.coordinatesystems.InterpolatedCoords;
 import org.daylight.sonariaworld.data.coordinatesystems.CoordinateSystemComponent;
 import org.daylight.sonariaworld.data.coordinatesystems.Hitbox;
 import org.daylight.sonariaworld.mixinrelated.MorphRenderState;
-import org.daylight.sonariaworld.morph.MorphStateService;
-import org.daylight.sonariaworld.morph.MorphState;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -52,7 +52,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         Player player = (Player) morphRenderState.sonaria$getRealPlayerEntity();
         if(player == null) return;
 
-        MorphState state = MorphStateService.get(player);
+        ClientPlayerState state = (ClientPlayerState) PlayerStateService.get(player);
         if(!state.isMorphed()) return;
 
         LivingEntity morph = state.getMorphEntity(); // ClientMorphManager.getRenderEntity(player);
@@ -74,16 +74,12 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         float yaw;
         float headYaw;
 //        System.out.println(morphRenderState + " " + player);
-        ClientMorphVisualsInfo clientMorphVisualsInfo = state.getClientMorphVisualsInfo();
+        MorphVisualsInfo morphVisualsInfo = state.getMorphVisualsInfo();
 
-        yaw = Mth.rotLerp(
-                partialTick,
-                clientMorphVisualsInfo.getMorphYaw0(),
-                clientMorphVisualsInfo.getMorphYaw()
-        );
+        yaw = morphVisualsInfo.getMorphPosition().getYaw().getInterpolatedRotation(partialTick);
         headYaw = yaw;
 
-        clientMorphVisualsInfo.setMorphYaw0(yaw);
+        morphVisualsInfo.getMorphPosition().getYaw().setAll(yaw);
 
         morph.setYRot(yaw);
         morph.setYHeadRot(headYaw);
@@ -110,20 +106,12 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         InterpolatedCoords realPlayerCoords = state.getRealPlayerCoords();
         realPlayerCoords.setWorld(player.level());
 
-        realPlayerCoords.setX0(realPlayerCoords.getX());
-        realPlayerCoords.setY0(realPlayerCoords.getY());
-        realPlayerCoords.setZ0(realPlayerCoords.getZ());
-        realPlayerCoords.setYaw0(realPlayerCoords.getYaw());
-        realPlayerCoords.setPitch0(realPlayerCoords.getPitch());
+        realPlayerCoords.getX().setNewAndShift(currentPlayerPosition.x()); // not sure if needed to set again
+        realPlayerCoords.getY().setNewAndShift(currentPlayerPosition.y());
+        realPlayerCoords.getZ().setNewAndShift(currentPlayerPosition.z());
 
-        realPlayerCoords.setX(currentPlayerPosition.x());
-        realPlayerCoords.setY(currentPlayerPosition.y());
-        realPlayerCoords.setZ(currentPlayerPosition.z());
-        realPlayerCoords.setYaw(realPlayerCoords.getYaw());
-        realPlayerCoords.setPitch(realPlayerCoords.getPitch());
-
-        if(isOverMovementShreshold(realPlayerCoords)) {
-            ClientMorphVisualsInfo visualsInfo = state.getClientMorphVisualsInfo();
+        if(sonariaworld$isOverMovementShreshold(realPlayerCoords)) {
+            MorphVisualsInfo visualsInfo = state.getMorphVisualsInfo();
             if(visualsInfo.getHitboxHolder() != null) {
                 visualsInfo.setDirty(true);
                 visualsInfo.updateHitboxes();
@@ -131,26 +119,26 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         }
 
         if(minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.ENTITY_HITBOXES)) {
-            renderHitboxes(player, state, morphActualRenderState, poseStack, submitNodeCollector, cameraRenderState);
+            sonariaworld$renderHitboxes(player, state, morphActualRenderState, poseStack, submitNodeCollector, cameraRenderState);
         }
 
         ci.cancel();
     }
 
     @Unique
-    private boolean isOverMovementShreshold(InterpolatedCoords coords) {
+    private boolean sonariaworld$isOverMovementShreshold(InterpolatedCoords coords) {
         double movementThreshold = 0.0004d;
         float rotationDegreesThreshold = 0.01f;
-        if(Math.abs(coords.getX() - coords.getX0()) >= movementThreshold) return true;
-        if(Math.abs(coords.getY() - coords.getY0()) >= movementThreshold) return true;
-        if(Math.abs(coords.getZ() - coords.getZ0()) >= movementThreshold) return true;
-        if(Math.abs(coords.getYaw() - coords.getYaw0()) >= rotationDegreesThreshold) return true;
-        if(Math.abs(coords.getPitch() - coords.getPitch0()) >= rotationDegreesThreshold) return true;
-        return false;
+        if(coords.getX().getDeltaDistance() >= movementThreshold) return true;
+        if(coords.getY().getDeltaDistance() >= movementThreshold) return true;
+        if(coords.getZ().getDeltaDistance() >= movementThreshold) return true;
+        if(coords.getYaw().getDeltaDistance() >= rotationDegreesThreshold) return true;
+        return coords.getPitch().getDeltaDistance() >= rotationDegreesThreshold;
     }
 
-    private void renderHitboxes(Player player, MorphState state, EntityRenderState morphActualRenderState, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState cameraRenderState) {
-        ClientMorphVisualsInfo visualsInfo = state.getClientMorphVisualsInfo();
+    @Unique
+    private void sonariaworld$renderHitboxes(Player player, AbstractPlayerState state, EntityRenderState morphActualRenderState, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState cameraRenderState) {
+        MorphVisualsInfo visualsInfo = state.getMorphVisualsInfo();
         if(!state.isMorphed()) return;
         if(visualsInfo.getHitboxHolder().isEmpty()) return;
 

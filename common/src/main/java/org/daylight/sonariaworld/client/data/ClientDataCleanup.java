@@ -1,7 +1,7 @@
 package org.daylight.sonariaworld.client.data;
 
 import org.daylight.sonariaworld.morph.ClientMorphManager;
-import org.daylight.sonariaworld.morph.MorphStateService;
+import org.daylight.sonariaworld.data.PlayerStateService;
 import org.daylight.sonariaworld.util.PlayerLookup;
 
 public class ClientDataCleanup {
@@ -9,7 +9,7 @@ public class ClientDataCleanup {
         ClientState.setMovementMode(ClientState.MovementMode.PHYSICAL);
         ClientState.setClientSmoothAnimationActive(false);
 
-        MorphStateService.fullCleanup();
+        PlayerStateService.fullCleanup();
         ClientMorphManager.fullCleanup();
         PlayerLookup.clear();
     }

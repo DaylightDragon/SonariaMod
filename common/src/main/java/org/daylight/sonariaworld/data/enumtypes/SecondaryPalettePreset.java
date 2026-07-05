@@ -1,4 +1,4 @@
-package org.daylight.sonariaworld.data;
+package org.daylight.sonariaworld.data.enumtypes;
 
 import com.mojang.serialization.Codec;
 import lombok.AllArgsConstructor;
