@@ -1,8 +1,6 @@
 package org.daylight.sonariaworld.fabric;
 
-import net.fabricmc.api.EnvType;
-import net.fabricmc.loader.api.FabricLoader;
-import org.daylight.sonariaworld.SonariaWorld;
+import org.daylight.sonariaworld.common.SonariaWorld;
 import net.fabricmc.api.ModInitializer;
 
 public final class SonariaWorldFabric implements ModInitializer {

@@ -1,6 +1,6 @@
 package org.daylight.sonariaworld.neoforge.data;
 
-import org.daylight.sonariaworld.client.data.ClientDataCleanup;
+import org.daylight.sonariaworld.common.client.data.ClientDataCleanup;
 
 public class ClientDataCleanupNeoForge {
     public static void cleanup() {

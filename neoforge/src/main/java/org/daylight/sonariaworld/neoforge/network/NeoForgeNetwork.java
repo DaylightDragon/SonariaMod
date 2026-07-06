@@ -8,7 +8,7 @@ import org.daylight.sonariaworld.neoforge.network.handler.client.ClientMorphRota
 import org.daylight.sonariaworld.neoforge.network.handler.server.ServerPlayerAttackHandler;
 import org.daylight.sonariaworld.neoforge.network.handler.server.ServerMorphHandler;
 import org.daylight.sonariaworld.neoforge.network.handler.server.ServerMorphRotationHandler;
-import org.daylight.sonariaworld.network.payload.*;
+import org.daylight.sonariaworld.common.network.payload.*;
 
 public final class NeoForgeNetwork {
     private NeoForgeNetwork() {

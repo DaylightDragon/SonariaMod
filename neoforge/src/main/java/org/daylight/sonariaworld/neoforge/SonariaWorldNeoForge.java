@@ -15,10 +15,10 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import org.daylight.sonariaworld.Services;
-import org.daylight.sonariaworld.SonariaWorld;
+import org.daylight.sonariaworld.common.Services;
+import org.daylight.sonariaworld.common.SonariaWorld;
 import net.neoforged.fml.common.Mod;
-import org.daylight.sonariaworld.data.systems.CharactersManager;
+import org.daylight.sonariaworld.common.data.systems.CharactersManager;
 import org.daylight.sonariaworld.neoforge.events.ClientEvents;
 import org.daylight.sonariaworld.neoforge.events.GhostPositionSyncListener;
 import org.daylight.sonariaworld.neoforge.events.LifecycleEvents;
@@ -27,7 +27,7 @@ import org.daylight.sonariaworld.neoforge.events.special.KeyHandler;
 import org.daylight.sonariaworld.neoforge.network.NeoForgeClientNetworkBridge;
 import org.daylight.sonariaworld.neoforge.network.NeoForgeNetwork;
 import org.daylight.sonariaworld.neoforge.network.NeoForgeServerNetworkBridge;
-import org.daylight.sonariaworld.registry.EntityRegistry;
+import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.slf4j.Logger;
 
 @Mod(SonariaWorld.MOD_ID)

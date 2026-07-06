@@ -4,16 +4,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-import org.daylight.sonariaworld.data.AbstractPlayerState;
-import org.daylight.sonariaworld.data.PlayerStateService;
-import org.daylight.sonariaworld.data.coordinatesystems.InterpolatedCoords;
-import org.daylight.sonariaworld.mixinrelated.IdHolder;
+import org.daylight.sonariaworld.common.data.AbstractPlayerState;
+import org.daylight.sonariaworld.common.data.PlayerStateService;
+import org.daylight.sonariaworld.common.data.coordinatesystems.InterpolatedCoords;
+import org.daylight.sonariaworld.common.mixinrelated.IdHolder;
 import org.joml.Vector3fc;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Когда-то будет логирование всех передвижений

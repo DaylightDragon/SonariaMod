@@ -4,10 +4,9 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.registries.RegisterEvent;
-import org.daylight.sonariaworld.SonariaWorld;
-import org.daylight.sonariaworld.worldgen.ImageBiomeSource;
+import org.daylight.sonariaworld.common.SonariaWorld;
+import org.daylight.sonariaworld.common.worldgen.ImageBiomeSource;
 
 @EventBusSubscriber(modid = SonariaWorld.MOD_ID)
 public class ModRegistries {

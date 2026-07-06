@@ -11,13 +11,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import org.daylight.sonariaworld.SonariaWorld;
-import org.daylight.sonariaworld.data.CreatureCharacter;
-import org.daylight.sonariaworld.data.systems.CharactersManager;
-import org.daylight.sonariaworld.data.systems.MorphRequestsManager;
-import org.daylight.sonariaworld.data.systems.SpeciesManager;
-import org.daylight.sonariaworld.mixinrelated.IdHolder;
-import org.daylight.sonariaworld.neoforge.network.handler.server.ServerMorphHandler;
+import org.daylight.sonariaworld.common.SonariaWorld;
+import org.daylight.sonariaworld.common.data.CreatureCharacter;
+import org.daylight.sonariaworld.common.data.systems.CharactersManager;
+import org.daylight.sonariaworld.common.data.systems.MorphRequestsManager;
+import org.daylight.sonariaworld.common.data.systems.SpeciesManager;
+import org.daylight.sonariaworld.common.mixinrelated.IdHolder;
 
 import java.util.UUID;
 

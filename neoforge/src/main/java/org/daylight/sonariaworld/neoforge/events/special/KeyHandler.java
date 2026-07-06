@@ -8,10 +8,10 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import org.daylight.sonariaworld.Services;
-import org.daylight.sonariaworld.SonariaWorld;
-import org.daylight.sonariaworld.client.data.ClientState;
-import org.daylight.sonariaworld.network.payload.MorphRequestPayload;
+import org.daylight.sonariaworld.common.Services;
+import org.daylight.sonariaworld.common.SonariaWorld;
+import org.daylight.sonariaworld.common.client.data.ClientState;
+import org.daylight.sonariaworld.common.network.payload.MorphRequestPayload;
 import org.lwjgl.glfw.GLFW;
 
 public class KeyHandler {

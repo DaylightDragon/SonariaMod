@@ -12,8 +12,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import org.daylight.sonariaworld.SonariaWorld;
-import org.daylight.sonariaworld.platform.SonariaWorldPlatform;
+import org.daylight.sonariaworld.common.SonariaWorld;
+import org.daylight.sonariaworld.common.platform.SonariaWorldPlatform;
 
 import java.util.function.Function;
 import java.util.function.Supplier;

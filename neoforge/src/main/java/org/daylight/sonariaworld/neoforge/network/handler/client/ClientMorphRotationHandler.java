@@ -1,14 +1,13 @@
 package org.daylight.sonariaworld.neoforge.network.handler.client;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import org.daylight.sonariaworld.data.AbstractPlayerState;
-import org.daylight.sonariaworld.data.MorphVisualsInfo;
-import org.daylight.sonariaworld.data.PlayerStateService;
-import org.daylight.sonariaworld.network.payload.MorphRotationDistributionPayload;
-import org.daylight.sonariaworld.util.PlayerLookup;
+import org.daylight.sonariaworld.common.data.AbstractPlayerState;
+import org.daylight.sonariaworld.common.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.common.data.PlayerStateService;
+import org.daylight.sonariaworld.common.network.payload.MorphRotationDistributionPayload;
+import org.daylight.sonariaworld.common.util.PlayerLookup;
 
 public final class ClientMorphRotationHandler {
     private ClientMorphRotationHandler() {}

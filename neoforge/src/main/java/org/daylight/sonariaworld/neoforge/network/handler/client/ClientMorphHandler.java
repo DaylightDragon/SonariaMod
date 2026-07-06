@@ -6,12 +6,12 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import org.daylight.sonariaworld.data.AbstractPlayerState;
-import org.daylight.sonariaworld.data.MorphVisualsInfo;
-import org.daylight.sonariaworld.entity.hitboxes.SpeciesHitboxes;
-import org.daylight.sonariaworld.data.PlayerStateService;
-import org.daylight.sonariaworld.network.payload.MorphSyncPayload;
-import org.daylight.sonariaworld.util.PlayerLookup;
+import org.daylight.sonariaworld.common.data.AbstractPlayerState;
+import org.daylight.sonariaworld.common.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.common.entity.hitboxes.SpeciesHitboxes;
+import org.daylight.sonariaworld.common.data.PlayerStateService;
+import org.daylight.sonariaworld.common.network.payload.MorphSyncPayload;
+import org.daylight.sonariaworld.common.util.PlayerLookup;
 
 public final class ClientMorphHandler {
     private ClientMorphHandler() {}

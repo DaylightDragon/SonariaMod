@@ -9,11 +9,11 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
-import org.daylight.sonariaworld.Services;
-import org.daylight.sonariaworld.data.AbstractPlayerState;
-import org.daylight.sonariaworld.data.PlayerStateService;
-import org.daylight.sonariaworld.morph.*;
-import org.daylight.sonariaworld.network.payload.PlayerAttackPayload;
+import org.daylight.sonariaworld.common.Services;
+import org.daylight.sonariaworld.common.data.AbstractPlayerState;
+import org.daylight.sonariaworld.common.data.PlayerStateService;
+import org.daylight.sonariaworld.common.morph.*;
+import org.daylight.sonariaworld.common.network.payload.PlayerAttackPayload;
 
 public class ClientEvents {
     @SubscribeEvent

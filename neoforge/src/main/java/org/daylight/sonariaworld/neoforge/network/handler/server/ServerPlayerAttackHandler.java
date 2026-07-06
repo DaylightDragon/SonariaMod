@@ -2,8 +2,8 @@ package org.daylight.sonariaworld.neoforge.network.handler.server;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import org.daylight.sonariaworld.data.systems.InteractionManager;
-import org.daylight.sonariaworld.network.payload.PlayerAttackPayload;
+import org.daylight.sonariaworld.common.data.systems.InteractionManager;
+import org.daylight.sonariaworld.common.network.payload.PlayerAttackPayload;
 
 public final class ServerPlayerAttackHandler {
     private ServerPlayerAttackHandler() {}

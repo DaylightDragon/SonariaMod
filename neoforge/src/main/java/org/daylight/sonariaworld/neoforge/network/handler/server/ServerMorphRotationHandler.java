@@ -3,11 +3,11 @@ package org.daylight.sonariaworld.neoforge.network.handler.server;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
-import org.daylight.sonariaworld.data.AbstractPlayerState;
-import org.daylight.sonariaworld.data.MorphVisualsInfo;
-import org.daylight.sonariaworld.data.PlayerStateService;
-import org.daylight.sonariaworld.network.payload.MorphRotationDistributionPayload;
-import org.daylight.sonariaworld.network.payload.MorphRotationRequestPayload;
+import org.daylight.sonariaworld.common.data.AbstractPlayerState;
+import org.daylight.sonariaworld.common.data.MorphVisualsInfo;
+import org.daylight.sonariaworld.common.data.PlayerStateService;
+import org.daylight.sonariaworld.common.network.payload.MorphRotationDistributionPayload;
+import org.daylight.sonariaworld.common.network.payload.MorphRotationRequestPayload;
 
 public final class ServerMorphRotationHandler {
     private ServerMorphRotationHandler() {}
