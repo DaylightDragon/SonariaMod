@@ -1,6 +1,7 @@
-package org.daylight.sonariaworld;
+package org.daylight.sonariaworld.neoforge;
 
 import net.neoforged.fml.loading.FMLEnvironment;
+import org.daylight.sonariaworld.DistDetector;
 
 public class NeoForgeDistDetector implements DistDetector {
     private final boolean client = FMLEnvironment.getDist().isClient();
