@@ -12,9 +12,6 @@ import org.daylight.sonariaworld.common.data.coordinatesystems.InterpolatedCoord
 @Accessors(chain = true)
 public class ClientPlayerState extends AbstractPlayerState {
     private LivingEntity morphEntity;
-    private MorphVisualsInfo morphVisualsInfo = new MorphVisualsInfo(this);
-    private InterpolatedCoords realPlayerCoords = new InterpolatedCoords();
-    private EntityDimensions realPlayerDimensions = EntityDimensions.fixed(0.5f, 0.5f); // temp initialization TODO
 
     public ClientPlayerState() {
         super();

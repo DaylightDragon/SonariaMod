@@ -74,9 +74,7 @@ public class MorphVisualsInfo extends CoordinateSystemComponent {
 //        morphPosition.getY().copyFrom(state.getRealPlayerCoords().getY());
 //        morphPosition.getZ().copyFrom(state.getRealPlayerCoords().getZ());
 
-        float partialTick = minecraft
-                .getDeltaTracker()
-                .getGameTimeDeltaPartialTick(false);
+        float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 
         localTransform.position().set(
                 morphPosition.getX().getInterpolated(partialTick),

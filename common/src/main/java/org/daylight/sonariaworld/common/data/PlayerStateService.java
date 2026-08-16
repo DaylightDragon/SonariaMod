@@ -60,7 +60,8 @@ public final class PlayerStateService {
     }
 
     public static void onRealPlayerMovement(ServerPlayer player) {
-//        AbstractPlayerState state = get(player);
+        AbstractPlayerState state = get(player);
+        state.getMorphVisualsInfo().updateHitboxes();
 //
 //        InterpolatedCoords playerCoords = state.getRealPlayerCoords();
 //        InterpolatedCoords morphCoords = state.getMorphVisualsInfo().getMorphPosition();

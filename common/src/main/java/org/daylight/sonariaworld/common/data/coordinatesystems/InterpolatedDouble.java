@@ -101,4 +101,12 @@ public class InterpolatedDouble {
         this.initialized = true;
         return this;
     }
+
+    @Override
+    public String toString() {
+        return "InterpolatedDouble{" +
+                valueO +
+                "->" + value +
+                '}';
+    }
 }

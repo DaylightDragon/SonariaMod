@@ -107,4 +107,12 @@ public class InterpolatedFloat {
         this.initialized = true;
         return this;
     }
+
+    @Override
+    public String toString() {
+        return "InterpolatedFloat{" +
+                valueO +
+                "->" + value +
+                '}';
+    }
 }

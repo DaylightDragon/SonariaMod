@@ -53,6 +53,7 @@ public final class GhostPositionSyncListener {
         coords.getPitch().setNewAndShift(player.getXRot());
         coords.getRoll().setNewAndShift(0);
 
+//        System.out.println("Set realPlayerCoords to:\n" + coords);
 
         if (lastApplied != null
                 && currentPosition.distanceToSqr(lastApplied)

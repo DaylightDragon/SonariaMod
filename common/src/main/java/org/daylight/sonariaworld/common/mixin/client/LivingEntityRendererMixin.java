@@ -104,11 +104,11 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         Vec3 currentPlayerRotation = new Vec3(player.getXRot(partialTick), player.getYRot(partialTick), 0);
 
         InterpolatedCoords realPlayerCoords = state.getRealPlayerCoords();
-        realPlayerCoords.setWorld(player.level());
-
-        realPlayerCoords.getX().setNewAndShift(currentPlayerPosition.x()); // not sure if needed to set again
-        realPlayerCoords.getY().setNewAndShift(currentPlayerPosition.y());
-        realPlayerCoords.getZ().setNewAndShift(currentPlayerPosition.z());
+//        realPlayerCoords.setWorld(player.level());
+//
+//        realPlayerCoords.getX().setNewAndShift(currentPlayerPosition.x()); // not sure if needed to set again
+//        realPlayerCoords.getY().setNewAndShift(currentPlayerPosition.y());
+//        realPlayerCoords.getZ().setNewAndShift(currentPlayerPosition.z());
 
         if(sonariaworld$isOverMovementShreshold(realPlayerCoords)) {
             MorphVisualsInfo visualsInfo = state.getMorphVisualsInfo();
