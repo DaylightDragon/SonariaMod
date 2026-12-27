@@ -14,7 +14,7 @@
       "kind": "HURT"
     },
     {
-      "id": "head_bite",
+      "id": "head",
       "bone": "Head",
       "origin": [-5.05019, 13.32788, 32.46839],
       "size": [10.0, 12.0, 20.0],
