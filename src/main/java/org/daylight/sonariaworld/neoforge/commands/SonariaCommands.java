@@ -27,6 +27,7 @@ import org.daylight.sonariaworld.common.entity.OlatuaEntity;
 import org.daylight.sonariaworld.common.movement.MovementMode;
 import org.daylight.sonariaworld.common.network.payload.TriggerAnimationPayload;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
+import org.daylight.sonariaworld.common.player.PlayerMovementService;
 import org.daylight.sonariaworld.common.player.PlayerProfile;
 import org.daylight.sonariaworld.common.player.PlayerProfileService;
 import org.daylight.sonariaworld.common.player.SessionPhase;
@@ -91,8 +92,9 @@ public final class SonariaCommands {
                 .then(Commands.literal("unmorph").executes(ctx -> unmorph(ctx.getSource())))
                 .then(Commands.literal("attack").executes(ctx -> attack(ctx.getSource())))
                 .then(Commands.literal("mode")
-                    .then(Commands.literal("vanilla").executes(ctx -> mode(ctx.getSource(), MovementMode.VANILLA_LIKE)))
-                    .then(Commands.literal("tank").executes(ctx -> mode(ctx.getSource(), MovementMode.TANK))))
+                    .then(Commands.literal("creature").executes(ctx -> mode(ctx.getSource(), MovementMode.CREATURE)))
+                    .then(Commands.literal("tank").executes(ctx -> mode(ctx.getSource(), MovementMode.TANK)))
+                    .then(Commands.literal("unchanged").executes(ctx -> mode(ctx.getSource(), MovementMode.UNCHANGED))))
                 .then(Commands.literal("anim")
                     .executes(ctx -> listAnimations(ctx.getSource()))
                     .then(Commands.literal("list").executes(ctx -> listAnimations(ctx.getSource())))
@@ -141,7 +143,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode vanilla|tank, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode creature|tank|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -318,18 +320,22 @@ public final class SonariaCommands {
     }
 
     private static int setProfileStat(CommandSourceStack source, String key, float value) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        PlayerProfileService.get(player(source)).setStat(key, value);
+        ServerPlayer player = player(source);
+        PlayerProfileService.get(player).setStat(key, value);
+        PlayerMovementService.apply(player);
         source.sendSuccess(() -> Component.literal("Stat " + key + " = " + value), false);
         return 1;
     }
 
     private static int showProfile(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        PlayerProfile profile = PlayerProfileService.get(player(source));
+        ServerPlayer player = player(source);
+        PlayerProfile profile = PlayerProfileService.get(player);
         source.sendSuccess(() -> Component.literal(
             "Profile: species=" + profile.species()
                 + " variant=" + profile.variant()
                 + " skin=" + profile.skin()
                 + " stats=" + profile.stats()
+                + " movement=" + PlayerMovementService.statsFor(player)
         ), false);
         return 1;
     }

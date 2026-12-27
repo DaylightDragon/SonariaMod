@@ -4,6 +4,8 @@
   "animations": "assets/sonariaworld/geckolib/animations/entity/lissiceous.animation.json",
   "default_animation": "misc.idle",
   "walk_animation": "move.walk",
+  "movement_speed": 0.23,
+  "turn_speed": 6.0,
   "hitboxes": [
     {
       "id": "body",

@@ -8,6 +8,7 @@ import org.daylight.sonariaworld.common.core.animation.AnimationClip;
 import org.daylight.sonariaworld.common.core.animation.GeoModel;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxDefinition;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
+import org.daylight.sonariaworld.common.movement.CreatureMovementStats;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -31,6 +32,8 @@ public final class CreatureDefinition {
     private final List<HitboxDefinition> attackboxes;
     private final float width;
     private final float height;
+    private final float movementSpeed;
+    private final float turnSpeed;
 
     public CreatureDefinition(String id,
                               GeoModel model,
@@ -40,7 +43,9 @@ public final class CreatureDefinition {
                               String attackAnimation,
                               List<HitboxDefinition> hitboxes,
                               float width,
-                              float height) {
+                              float height,
+                              float movementSpeed,
+                              float turnSpeed) {
         this.id = id;
         this.model = model;
         this.animations = Collections.unmodifiableMap(new LinkedHashMap<>(animations));
@@ -61,6 +66,8 @@ public final class CreatureDefinition {
         this.attackboxes = List.copyOf(attack);
         this.width = width;
         this.height = height;
+        this.movementSpeed = movementSpeed;
+        this.turnSpeed = turnSpeed;
     }
 
     public String id() {
@@ -111,6 +118,14 @@ public final class CreatureDefinition {
         return height;
     }
 
+    public float movementSpeed() {
+        return movementSpeed;
+    }
+
+    public float turnSpeed() {
+        return turnSpeed;
+    }
+
     public static CreatureDefinition parse(String id, JsonObject root) {
         String modelPath = root.get("model").getAsString();
         String animationsPath = root.get("animations").getAsString();
@@ -156,7 +171,16 @@ public final class CreatureDefinition {
                 height = dims.get("height").getAsFloat();
             }
         }
-        return new CreatureDefinition(id, model, animations, defaultAnimation, walkAnimation, attackAnimation, hitboxes, width, height);
+        float movementSpeed = root.has("movement_speed")
+            ? root.get("movement_speed").getAsFloat()
+            : CreatureMovementStats.DEFAULT_MOVEMENT_SPEED;
+        float turnSpeed = root.has("turn_speed")
+            ? root.get("turn_speed").getAsFloat()
+            : CreatureMovementStats.DEFAULT_TURN_SPEED_DEGREES_PER_TICK;
+        return new CreatureDefinition(
+            id, model, animations, defaultAnimation, walkAnimation, attackAnimation, hitboxes,
+            width, height, movementSpeed, turnSpeed
+        );
     }
 
     private static Vector3f vec3(JsonArray array, Vector3f fallback) {

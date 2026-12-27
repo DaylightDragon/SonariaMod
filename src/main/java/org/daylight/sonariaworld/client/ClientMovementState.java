@@ -1,9 +1,11 @@
 package org.daylight.sonariaworld.client;
 
+import org.daylight.sonariaworld.common.movement.CreatureMovementStats;
 import org.daylight.sonariaworld.common.movement.MovementMode;
 
 public final class ClientMovementState {
-    private static volatile MovementMode mode = MovementMode.VANILLA_LIKE;
+    private static volatile MovementMode mode = MovementMode.CREATURE;
+    private static volatile CreatureMovementStats stats = CreatureMovementStats.DEFAULT;
     private static float bodyYaw;
     private static int bodyYawPlayerId = Integer.MIN_VALUE;
 
@@ -15,7 +17,15 @@ public final class ClientMovementState {
     }
 
     public static void setMode(MovementMode newMode) {
-        mode = newMode == null ? MovementMode.VANILLA_LIKE : newMode;
+        mode = newMode == null ? MovementMode.CREATURE : newMode;
+    }
+
+    public static CreatureMovementStats stats() {
+        return stats;
+    }
+
+    public static void setStats(CreatureMovementStats newStats) {
+        stats = newStats == null ? CreatureMovementStats.DEFAULT : newStats;
     }
 
     public static float currentBodyYaw() {
@@ -38,6 +48,8 @@ public final class ClientMovementState {
     }
 
     public static void reset() {
+        mode = MovementMode.CREATURE;
+        stats = CreatureMovementStats.DEFAULT;
         bodyYaw = 0.0f;
         bodyYawPlayerId = Integer.MIN_VALUE;
     }

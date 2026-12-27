@@ -21,6 +21,7 @@ import org.daylight.sonariaworld.common.network.payload.BodyYawSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.DebugHitboxPayload;
 import org.daylight.sonariaworld.common.network.payload.MorphSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.MovementModePayload;
+import org.daylight.sonariaworld.common.network.payload.MovementStatsPayload;
 import org.daylight.sonariaworld.common.network.payload.TriggerAnimationPayload;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
 
@@ -34,6 +35,7 @@ public final class NeoForgeNetwork {
         registrar.playToClient(MorphSyncPayload.TYPE, MorphSyncPayload.STREAM_CODEC, NeoForgeNetwork::handleMorphSync);
         registrar.playToClient(TriggerAnimationPayload.TYPE, TriggerAnimationPayload.STREAM_CODEC, NeoForgeNetwork::handleTriggerAnimation);
         registrar.playToClient(MovementModePayload.TYPE, MovementModePayload.STREAM_CODEC, NeoForgeNetwork::handleMovementMode);
+        registrar.playToClient(MovementStatsPayload.TYPE, MovementStatsPayload.STREAM_CODEC, NeoForgeNetwork::handleMovementStats);
         registrar.playToClient(DebugHitboxPayload.TYPE, DebugHitboxPayload.STREAM_CODEC, NeoForgeNetwork::handleDebugHitbox);
         registrar.playToClient(BodyYawSyncPayload.TYPE, BodyYawSyncPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawSync);
         registrar.playToServer(AttackRequestPayload.TYPE, AttackRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleAttackRequest);
@@ -79,6 +81,15 @@ public final class NeoForgeNetwork {
 
     private static void handleMovementMode(MovementModePayload payload, IPayloadContext context) {
         context.enqueueWork(() -> ClientMovementState.setMode(payload.mode()));
+    }
+
+    private static void handleMovementStats(MovementStatsPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> ClientMovementState.setStats(
+            new org.daylight.sonariaworld.common.movement.CreatureMovementStats(
+                payload.movementSpeed(),
+                payload.turnSpeedDegreesPerTick()
+            )
+        ));
     }
 
     private static void handleDebugHitbox(DebugHitboxPayload payload, IPayloadContext context) {

@@ -11,6 +11,7 @@
     "AvatarRenderStateMixin",
     "LivingEntityRendererMixin",
     "LocalInputMixin",
+    "LocalPlayerAccessorMixin",
     "OptionsMixin"
   ],
   "injectors": {

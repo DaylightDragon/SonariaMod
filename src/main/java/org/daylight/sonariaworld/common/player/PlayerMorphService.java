@@ -40,7 +40,7 @@ public final class PlayerMorphService {
     }
 
     public static MovementMode movementMode(Player player) {
-        return MOVEMENT_MODES.getOrDefault(player.getUUID(), MovementMode.VANILLA_LIKE);
+        return MOVEMENT_MODES.getOrDefault(player.getUUID(), MovementMode.CREATURE);
     }
 
     public static float getBodyYaw(Player player) {
@@ -67,6 +67,7 @@ public final class PlayerMorphService {
 
         player.refreshDimensions();
         sync(player);
+        PlayerMovementService.apply(player);
         return true;
     }
 
@@ -78,6 +79,7 @@ public final class PlayerMorphService {
         CreatureRuntimeManager.remove(player.getId());
         player.refreshDimensions();
         sync(player);
+        PlayerMovementService.apply(player);
     }
 
     public static void sync(ServerPlayer player) {
@@ -102,6 +104,7 @@ public final class PlayerMorphService {
     public static void setMovementMode(ServerPlayer player, MovementMode mode) {
         MOVEMENT_MODES.put(player.getUUID(), mode);
         PacketDistributor.sendToPlayer(player, new MovementModePayload(mode));
+        PlayerMovementService.apply(player);
     }
 
     public static void clear() {

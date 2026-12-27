@@ -7,6 +7,14 @@ package org.daylight.sonariaworld.common.movement;
 public record MovementContext(
     float cameraYaw,
     float bodyYaw,
-    float turnSpeedDegreesPerTick
+    CreatureMovementStats stats,
+    MovementInputModifiers inputModifiers
 ) {
+    public float turnSpeedDegreesPerTick() {
+        return stats.turnSpeedDegreesPerTick();
+    }
+
+    public static MovementContext of(float cameraYaw, float bodyYaw, CreatureMovementStats stats) {
+        return new MovementContext(cameraYaw, bodyYaw, stats, MovementInputModifiers.NONE);
+    }
 }

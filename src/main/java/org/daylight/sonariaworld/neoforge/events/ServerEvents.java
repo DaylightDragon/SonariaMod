@@ -14,6 +14,7 @@ import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
 import org.daylight.sonariaworld.common.player.MorphDimensions;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
+import org.daylight.sonariaworld.common.player.PlayerMovementService;
 import org.daylight.sonariaworld.common.player.PlayerProfileService;
 import org.daylight.sonariaworld.common.player.SessionService;
 import org.daylight.sonariaworld.common.player.SpawnService;
@@ -47,10 +48,21 @@ public final class ServerEvents {
     }
 
     @SubscribeEvent
+    public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        PlayerMovementService.apply(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        PlayerMovementService.apply(event.getEntity());
+    }
+
+    @SubscribeEvent
     public static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             DebugHitboxService.remove(player);
             CreatureRuntimeManager.remove(player.getId());
+            PlayerMovementService.clear(player);
             PlayerMorphService.clearPlayer(player);
         }
     }
