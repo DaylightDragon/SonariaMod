@@ -1,4 +1,7 @@
 import dev.kikugie.stonecutter.controller.task.StonecutterTaskMutexService
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.io.File
 
 plugins {
     id("net.neoforged.moddev") version "2.0.148"
@@ -117,6 +120,73 @@ tasks {
         filesMatching("*.mixins.json") { expand("java" to mixinJava) }
 
         exclude("fabric.mod.json", "*.ct", "*.classtweaker")
+
+        doLast {
+            // Remove hitbox marker cubes (hb_/bh_/atk_) from exported geo models before the game sees them.
+            // Hitbox definitions themselves live in data/sonariaworld/creatures/<species>.json.
+            val sourceRoot = layout.projectDirectory.dir("../../src/main/resources").asFile
+            val outputRoot = layout.buildDirectory.dir("resources/main").get().asFile
+            val slurper = JsonSlurper()
+
+            fun vec(value: Any?): DoubleArray? {
+                val list = value as? List<*> ?: return null
+                if (list.size < 3) return null
+                return doubleArrayOf(
+                    (list[0] as Number).toDouble(),
+                    (list[1] as Number).toDouble(),
+                    (list[2] as Number).toDouble()
+                )
+            }
+
+            fun near(a: Double, b: Double, eps: Double = 0.02): Boolean = kotlin.math.abs(a - b) <= eps
+
+            val speciesDir = File(sourceRoot, "data/sonariaworld/creatures")
+            val speciesFiles = speciesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: emptyArray()
+            for (speciesFile in speciesFiles) {
+                val species = slurper.parse(speciesFile) as? MutableMap<*, *> ?: continue
+                val modelPath = species["model"] as? String ?: continue
+                val modelFile = File(outputRoot, modelPath)
+                if (!modelFile.exists()) continue
+
+                val model = slurper.parse(modelFile) as? MutableMap<*, *> ?: continue
+                val geometries = model["minecraft:geometry"] as? List<*> ?: continue
+                val geometry = geometries.firstOrNull() as? MutableMap<*, *> ?: continue
+                val bones = geometry["bones"] as? List<*> ?: continue
+                val hitboxes = species["hitboxes"] as? List<*> ?: continue
+
+                var removed = 0
+                for (hitboxAny in hitboxes) {
+                    val hitbox = hitboxAny as? Map<*, *> ?: continue
+                    val boneName = hitbox["bone"] as? String ?: continue
+                    val origin = vec(hitbox["origin"]) ?: continue
+                    val size = vec(hitbox["size"]) ?: continue
+                    val boneMap = bones
+                        .mapNotNull { it as? MutableMap<*, *> }
+                        .firstOrNull { it["name"] == boneName } ?: continue
+                    val cubes = boneMap["cubes"] as? MutableList<*> ?: continue
+
+                    val expectedGeoOrigin = doubleArrayOf(-(origin[0] + size[0]), origin[1], origin[2])
+                    val iterator = cubes.iterator()
+                    while (iterator.hasNext()) {
+                        val cube = iterator.next() as? Map<*, *> ?: continue
+                        val cubeOrigin = vec(cube["origin"]) ?: continue
+                        val cubeSize = vec(cube["size"]) ?: continue
+                        if (near(cubeSize[0], size[0]) && near(cubeSize[1], size[1]) && near(cubeSize[2], size[2])
+                            && near(cubeOrigin[0], expectedGeoOrigin[0])
+                            && near(cubeOrigin[1], expectedGeoOrigin[1])
+                            && near(cubeOrigin[2], expectedGeoOrigin[2])
+                        ) {
+                            iterator.remove()
+                            removed++
+                            break
+                        }
+                    }
+                }
+                if (removed > 0) {
+                    modelFile.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(model)), Charsets.UTF_8)
+                }
+            }
+        }
     }
 
     named("createMinecraftArtifacts") {

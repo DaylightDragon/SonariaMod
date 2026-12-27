@@ -102,16 +102,17 @@ public final class Transform {
     }
 
     public static Quaternionf quaternionFromBedrockEuler(float xDeg, float yDeg, float zDeg) {
-        // Bedrock/GeckoLib model space flips X/Y for rotations, Z stays positive.
+        // Blockbench cube rotation in GeckoLib pose space (ZYX order, values as authored in Blockbench).
         return new Quaternionf().rotationZYX(
             (float) Math.toRadians(zDeg),
-            (float) Math.toRadians(-yDeg),
-            (float) Math.toRadians(-xDeg)
+            (float) Math.toRadians(yDeg),
+            (float) Math.toRadians(xDeg)
         );
     }
 
     public static Vector3f bedrockToModelSpace(Vector3f bedrockPixels) {
-        return new Vector3f(-bedrockPixels.x / 16.0f, bedrockPixels.y / 16.0f, bedrockPixels.z / 16.0f);
+        // Blockbench/GeckoLib pose-space coordinates match Blockbench pixels, converted to blocks.
+        return new Vector3f(bedrockPixels.x / 16.0f, bedrockPixels.y / 16.0f, bedrockPixels.z / 16.0f);
     }
 
     /** Tiny helper to avoid pulling another class into imports. */
