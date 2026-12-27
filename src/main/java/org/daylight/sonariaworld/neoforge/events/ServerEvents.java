@@ -12,6 +12,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
+import org.daylight.sonariaworld.common.movement.MovementStatsCache;
 import org.daylight.sonariaworld.common.player.MorphDimensions;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
 import org.daylight.sonariaworld.common.player.PlayerMovementService;
@@ -71,6 +72,7 @@ public final class ServerEvents {
     public static void onServerStopped(ServerStoppedEvent event) {
         CreatureRuntimeManager.clear();
         DebugHitboxService.clear();
+        MovementStatsCache.clear();
         PlayerMorphService.clear();
         PlayerProfileService.clear();
         SessionService.clear();

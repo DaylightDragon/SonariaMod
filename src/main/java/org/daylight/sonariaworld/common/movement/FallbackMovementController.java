@@ -1,21 +1,18 @@
 package org.daylight.sonariaworld.common.movement;
 
 /**
- * Default creature movement: behaves like vanilla player movement (camera-relative WASD,
- * body faces the look direction, vanilla input scaling/sneak/item-use/square-movement rules)
- * while the actual ground speed comes from the creature's synced movement stats via the
- * player's MOVEMENT_SPEED attribute.
+ * Technical fallback movement: pure vanilla player-style camera-relative input with immediate
+ * body alignment to the look direction. Does not use creature turn speed; move speed still comes
+ * from the creature stats.
  *
- * This controller is the extension point for future creature-specific movement features
- * (inertia, turn penalties, surface modifiers, stamina, etc.); those should read from
- * MovementContext#stats and stay independent from rendering and Minecraft client classes.
+ * Also hosts the shared vanilla input-shaping helper used by the hybrid and fallback controllers.
  */
-public final class CreatureMovementController implements MovementController {
+public final class FallbackMovementController implements MovementController {
     private static final float VANILLA_INPUT_SCALE = 0.98f;
 
     @Override
     public MovementMode mode() {
-        return MovementMode.CREATURE;
+        return MovementMode.FALLBACK;
     }
 
     @Override
@@ -26,7 +23,7 @@ public final class CreatureMovementController implements MovementController {
 
     /**
      * Applies the vanilla LocalPlayer#modifyInput pipeline to the raw key state and returns
-     * {left/strafe, forward}, both in the range where vanilla interprets positive strafe as left.
+     * {left/strafe, forward}. Positive strafe is left, matching Minecraft's xxa convention.
      */
     static float[] shapeVanillaInput(InputState input, MovementInputModifiers modifiers) {
         float left = input.leftAxis();

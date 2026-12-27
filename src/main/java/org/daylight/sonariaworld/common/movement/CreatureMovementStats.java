@@ -6,7 +6,7 @@ package org.daylight.sonariaworld.common.movement;
  * jump strength, etc.) should be added here and in the creature/profile data instead of
  * hard-coding values in controllers or mixins.
  *
- * movementSpeed is in vanilla attribute units (vanilla player walk speed is 0.1).
+ * movementSpeed is in vanilla movement-speed units (0.1 = vanilla player walk speed).
  * turnSpeedDegreesPerTick is used by steering-based modes such as TANK.
  */
 public record CreatureMovementStats(

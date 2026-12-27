@@ -8,6 +8,7 @@ import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.daylight.sonariaworld.client.debug.ClientHitboxDebugState;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
+import org.daylight.sonariaworld.common.movement.MovementStatsCache;
 import org.daylight.sonariaworld.common.network.payload.BodyYawRequestPayload;
 import org.daylight.sonariaworld.common.player.MorphDimensions;
 
@@ -41,6 +42,7 @@ public final class ClientEvents {
                 ClientMorphManager.clear();
                 ClientHitboxDebugState.clear();
                 ClientBodyYawService.clear();
+                MovementStatsCache.clear();
             }
             return;
         }

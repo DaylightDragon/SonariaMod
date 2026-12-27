@@ -84,12 +84,18 @@ public final class NeoForgeNetwork {
     }
 
     private static void handleMovementStats(MovementStatsPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> ClientMovementState.setStats(
-            new org.daylight.sonariaworld.common.movement.CreatureMovementStats(
+        context.enqueueWork(() -> {
+            var stats = new org.daylight.sonariaworld.common.movement.CreatureMovementStats(
                 payload.movementSpeed(),
                 payload.turnSpeedDegreesPerTick()
-            )
-        ));
+            );
+            ClientMovementState.setStats(stats);
+            if (payload.active()) {
+                org.daylight.sonariaworld.common.movement.MovementStatsCache.set(payload.entityId(), stats);
+            } else {
+                org.daylight.sonariaworld.common.movement.MovementStatsCache.remove(payload.entityId());
+            }
+        });
     }
 
     private static void handleDebugHitbox(DebugHitboxPayload payload, IPayloadContext context) {
