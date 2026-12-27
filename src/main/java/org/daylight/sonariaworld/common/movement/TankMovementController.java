@@ -3,15 +3,17 @@ package org.daylight.sonariaworld.common.movement;
 /**
  * Tank controls:
  * - WASD defines a target direction relative to the camera/look yaw.
- * - The actual body yaw rotates toward that target along the shortest path with limited speed.
+ * - The actual body yaw rotates toward that target along the shortest path.
  * - The camera is never rotated by this controller.
  * - While any movement key is held, walking happens along the current actual body facing.
+ *
+ * Turn speed is derived from the remaining angle (0..180 degrees):
+ * near the target it behaves like a lerp/exponential ease-out, while for large angles
+ * it uses the constant maximum angular speed. The blend is a smoothstep over the 0..180 scale.
  */
 public final class TankMovementController implements MovementController {
-    /**
-     * Inside the last part of the turn the remaining angle is multiplied by this factor each tick
-     * (which produces an ease-out), while outside that zone rotation uses the full configured speed.
-     */
+    private static final float MAX_REMAINING_ANGLE = 180.0f;
+    /** Multiplier of the remaining angle in the lerp/ease-out part. */
     private static final float APPROACH_LERP_FACTOR = 0.25f;
     private static final float SNAP_THRESHOLD_DEGREES = 0.15f;
 
@@ -31,14 +33,27 @@ public final class TankMovementController implements MovementController {
         // Target world yaw derived from WASD relative to the camera look yaw.
         float targetYaw = context.cameraYaw() - (float) Math.toDegrees(Math.atan2(left, forward));
         float delta = wrapDegrees(targetYaw - context.bodyYaw());
+        float angle = Math.abs(delta);
 
-        // Constant angular speed for most of the turn, then a lerp-like ease-out near the target.
-        float maxStep = context.turnSpeedDegreesPerTick();
-        float step = delta * APPROACH_LERP_FACTOR;
-        step = Math.clamp(step, -maxStep, maxStep);
-        if (Math.abs(delta) <= SNAP_THRESHOLD_DEGREES) {
-            step = delta;
+        float stepMagnitude;
+        if (angle <= SNAP_THRESHOLD_DEGREES) {
+            stepMagnitude = angle;
+        } else {
+            float maxStep = context.turnSpeedDegreesPerTick();
+
+            // Normalize the remaining angle to the 0..180 degree scale.
+            float t = Math.clamp(angle / MAX_REMAINING_ANGLE, 0.0f, 1.0f);
+            // Smooth blend: 0 -> lerp-like easing near target, 1 -> constant angular speed.
+            float staticWeight = t * t * (3.0f - 2.0f * t);
+            float lerpStep = angle * APPROACH_LERP_FACTOR;
+            stepMagnitude = lerpStep + (maxStep - lerpStep) * staticWeight;
+
+            // Never exceed max angular speed and never overshoot the target.
+            stepMagnitude = Math.min(stepMagnitude, maxStep);
+            stepMagnitude = Math.min(stepMagnitude, angle);
         }
+
+        float step = Math.copySign(stepMagnitude, delta);
         float newBodyYaw = wrapDegrees(context.bodyYaw() + step);
 
         // Walk along the current actual body facing direction.
