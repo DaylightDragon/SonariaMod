@@ -4,7 +4,6 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
 import net.neoforged.neoforge.common.NeoForge;
 import org.daylight.sonariaworld.SonariaWorldCommon;
-import org.daylight.sonariaworld.client.debug.HitboxDebugRenderer;
 import org.daylight.sonariaworld.client.render.LissiceousEntityRenderer;
 import org.daylight.sonariaworld.client.render.OlatuaEntityRenderer;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
@@ -25,6 +24,5 @@ public final class ClientSetup {
 
         NeoForge.EVENT_BUS.addListener(ClientEvents::onEntitySize);
         NeoForge.EVENT_BUS.addListener(ClientEvents::onClientTick);
-        NeoForge.EVENT_BUS.addListener(HitboxDebugRenderer::onRenderLevelStage);
     }
 }

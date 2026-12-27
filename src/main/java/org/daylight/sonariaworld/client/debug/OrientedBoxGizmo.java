@@ -52,12 +52,12 @@ public record OrientedBoxGizmo(
     }
 
     public static int hurtColor(boolean active) {
-        return ARGB.colorFromFloat(active ? 1.0f : 0.75f, 0.25f, 0.85f, 0.45f);
+        return ARGB.colorFromFloat(1.0f, 0.15f, 0.95f, 0.35f);
     }
 
     public static int attackColor(boolean active) {
         return active
-            ? ARGB.colorFromFloat(1.0f, 1.0f, 0.25f, 0.15f)
-            : ARGB.colorFromFloat(0.55f, 1.0f, 0.55f, 0.15f);
+            ? ARGB.colorFromFloat(1.0f, 1.0f, 0.2f, 0.1f)
+            : ARGB.colorFromFloat(0.85f, 1.0f, 0.55f, 0.1f);
     }
 }

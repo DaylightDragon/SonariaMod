@@ -1,6 +1,7 @@
 package org.daylight.sonariaworld.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.CameraType;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
@@ -44,6 +45,13 @@ public final class ClientEvents {
             return;
         }
         ClientMorphManager.tickClient(mc.level);
+        ClientHitboxDebugState.renderAll();
+
+        // Front camera is disabled while morphed; if the morph state arrived while already in it, leave it.
+        if (mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT
+            && ClientMorphService.get(mc.player).morphed()) {
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+        }
 
         Player player = mc.player;
         float bodyYaw = ClientMovementState.getOrInitBodyYaw(player.getId(), player.getYRot());

@@ -31,7 +31,14 @@ public final class ClientHitboxDebugState {
         BOXES.clear();
     }
 
+    public static boolean isEmpty() {
+        return BOXES.isEmpty();
+    }
+
     public static void renderAll() {
+        if (BOXES.isEmpty()) {
+            return;
+        }
         for (List<DebugHitboxPayload.DebugBox> boxes : BOXES.values()) {
             for (DebugHitboxPayload.DebugBox box : boxes) {
                 int color = box.kind() == 1

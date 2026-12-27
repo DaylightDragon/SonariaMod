@@ -26,7 +26,7 @@ public final class TankMovementController implements MovementController {
     @Override
     public MovementCommand evaluate(InputState input, MovementContext context) {
         float forward = input.forwardAxis();
-        float left = input.leftAxis();
+        float left = input.leftAxis() * context.strafeSign();
         if (forward == 0.0f && left == 0.0f) {
             return new MovementCommand(0.0f, 0.0f, context.bodyYaw(), input.jump(), input.sprint());
         }

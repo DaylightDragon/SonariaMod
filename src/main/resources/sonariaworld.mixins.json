@@ -10,7 +10,8 @@
     "AvatarRendererMixin",
     "AvatarRenderStateMixin",
     "LivingEntityRendererMixin",
-    "LocalInputMixin"
+    "LocalInputMixin",
+    "OptionsMixin"
   ],
   "injectors": {
     "defaultRequire": 1
