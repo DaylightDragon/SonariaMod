@@ -20,11 +20,20 @@ public final class CreatureMovementController implements MovementController {
 
     @Override
     public MovementCommand evaluate(InputState input, MovementContext context) {
+        float[] shaped = shapeVanillaInput(input, context.inputModifiers());
+        return new MovementCommand(shaped[0], shaped[1], context.cameraYaw(), input.jump(), input.sprint());
+    }
+
+    /**
+     * Applies the vanilla LocalPlayer#modifyInput pipeline to the raw key state and returns
+     * {left/strafe, forward}, both in the range where vanilla interprets positive strafe as left.
+     */
+    static float[] shapeVanillaInput(InputState input, MovementInputModifiers modifiers) {
         float left = input.leftAxis();
         float forward = input.forwardAxis();
         float lengthSq = left * left + forward * forward;
         if (lengthSq <= 1.0e-7f) {
-            return new MovementCommand(0.0f, 0.0f, context.cameraYaw(), input.jump(), input.sprint());
+            return new float[]{0.0f, 0.0f};
         }
 
         // KeyboardInput normalizes the raw move vector.
@@ -32,9 +41,7 @@ public final class CreatureMovementController implements MovementController {
         left *= invLength;
         forward *= invLength;
 
-        // Mirror vanilla LocalPlayer#modifyInput.
         float moveLength = VANILLA_INPUT_SCALE;
-        MovementInputModifiers modifiers = context.inputModifiers();
         if (modifiers.usingItem()) {
             moveLength *= modifiers.itemUseSpeedMultiplier();
         }
@@ -42,10 +49,7 @@ public final class CreatureMovementController implements MovementController {
             moveLength *= modifiers.sneakingSpeedFactor();
         }
         moveLength = modifyInputSpeedForSquareMovement(left, forward, moveLength);
-        left *= moveLength;
-        forward *= moveLength;
-
-        return new MovementCommand(left, forward, context.cameraYaw(), input.jump(), input.sprint());
+        return new float[]{left * moveLength, forward * moveLength};
     }
 
     private static float modifyInputSpeedForSquareMovement(float dirX, float dirY, float length) {

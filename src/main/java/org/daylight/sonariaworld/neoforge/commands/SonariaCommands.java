@@ -93,6 +93,8 @@ public final class SonariaCommands {
                 .then(Commands.literal("attack").executes(ctx -> attack(ctx.getSource())))
                 .then(Commands.literal("mode")
                     .then(Commands.literal("creature").executes(ctx -> mode(ctx.getSource(), MovementMode.CREATURE)))
+                    .then(Commands.literal("assisted").executes(ctx -> mode(ctx.getSource(), MovementMode.ASSISTED)))
+                    .then(Commands.literal("hybrid").executes(ctx -> mode(ctx.getSource(), MovementMode.ASSISTED)))
                     .then(Commands.literal("tank").executes(ctx -> mode(ctx.getSource(), MovementMode.TANK)))
                     .then(Commands.literal("unchanged").executes(ctx -> mode(ctx.getSource(), MovementMode.UNCHANGED))))
                 .then(Commands.literal("anim")
@@ -143,7 +145,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode creature|tank|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode creature|assisted|tank|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }

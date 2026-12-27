@@ -48,7 +48,7 @@ public abstract class LocalInputMixin {
         );
 
         float bodyYaw;
-        if (mode == MovementMode.TANK) {
+        if (mode.hasIndependentBodyYaw()) {
             bodyYaw = ClientMovementState.getOrInitBodyYaw(self.getId(), cameraYaw);
         } else {
             bodyYaw = cameraYaw;
@@ -75,7 +75,7 @@ public abstract class LocalInputMixin {
         self.zza = command.moveForward();
         ((JumpingAccessor) (Object) this).sonaria$setJumping(command.jump());
 
-        if (mode == MovementMode.TANK) {
+        if (mode.hasIndependentBodyYaw()) {
             float newBodyYaw = command.bodyYaw();
             ClientMovementState.setBodyYaw(self.getId(), newBodyYaw);
             self.yBodyRotO = self.yBodyRot;
