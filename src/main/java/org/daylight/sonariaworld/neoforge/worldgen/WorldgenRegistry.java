@@ -1,0 +1,32 @@
+package org.daylight.sonariaworld.neoforge.worldgen;
+
+import com.mojang.serialization.MapCodec;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import org.daylight.sonariaworld.SonariaWorldCommon;
+
+/**
+ * Codec / feature type registrations used by the code-driven worldgen (datapack JSON refers to these ids).
+ */
+public final class WorldgenRegistry {
+    public static final DeferredRegister<MapCodec<? extends ChunkGenerator>> CHUNK_GENERATORS =
+        DeferredRegister.create(Registries.CHUNK_GENERATOR, SonariaWorldCommon.MOD_ID);
+    public static final DeferredRegister<MapCodec<? extends Feature>> FEATURE_TYPES =
+        DeferredRegister.create(Registries.FEATURE_TYPE, SonariaWorldCommon.MOD_ID);
+
+    static {
+        CHUNK_GENERATORS.register("arch_desert", () -> ArchDesertChunkGenerator.CODEC);
+        FEATURE_TYPES.register("palm_tree", () -> PalmTreeFeature.CODEC);
+    }
+
+    private WorldgenRegistry() {
+    }
+
+    public static void register(IEventBus modEventBus) {
+        CHUNK_GENERATORS.register(modEventBus);
+        FEATURE_TYPES.register(modEventBus);
+    }
+}

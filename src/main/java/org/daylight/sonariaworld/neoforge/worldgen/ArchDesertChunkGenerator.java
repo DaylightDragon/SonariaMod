@@ -1,0 +1,305 @@
+package org.daylight.sonariaworld.neoforge.worldgen;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.util.Util;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.NoiseColumn;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
+import java.util.stream.Stream;
+
+/**
+ * Code-driven chunk generator for the "Arch Desert" test world.
+ *
+ * <p>Terrain, arches, oases and strata are evaluated analytically from {@link ArchDesertField}, so chunk borders
+ * are seamless without any cross-chunk communication. No noise carvers or surface rules are involved, which is
+ * what keeps the landscape free of tiny accidental holes.
+ */
+public final class ArchDesertChunkGenerator extends ChunkGenerator {
+    public static final MapCodec<ArchDesertChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
+        instance -> instance.group(
+            BiomeSource.CODEC.fieldOf("biome_source").forGetter(ChunkGenerator::getBiomeSource)
+        ).apply(instance, instance.stable(ArchDesertChunkGenerator::new))
+    );
+
+    private static final BlockState[] STATES = createStates();
+    private static final BlockState ARCH_STATE_FALLBACK = Blocks.SANDSTONE.defaultBlockState();
+
+    private static BlockState[] createStates() {
+        BlockState[] states = new BlockState[ArchDesertField.MATERIAL_COUNT];
+        states[ArchDesertField.BEDROCK] = Blocks.BEDROCK.defaultBlockState();
+        states[ArchDesertField.STONE] = Blocks.STONE.defaultBlockState();
+        states[ArchDesertField.RED_SAND] = Blocks.RED_SAND.defaultBlockState();
+        states[ArchDesertField.SAND] = Blocks.SAND.defaultBlockState();
+        states[ArchDesertField.SANDSTONE] = Blocks.SANDSTONE.defaultBlockState();
+        states[ArchDesertField.RED_SANDSTONE] = Blocks.RED_SANDSTONE.defaultBlockState();
+        states[ArchDesertField.SMOOTH_SANDSTONE] = Blocks.SMOOTH_SANDSTONE.defaultBlockState();
+        states[ArchDesertField.CUT_SANDSTONE] = Blocks.CUT_SANDSTONE.defaultBlockState();
+        states[ArchDesertField.TERRACOTTA] = Blocks.TERRACOTTA.defaultBlockState();
+        states[ArchDesertField.RED_TERRACOTTA] = Blocks.DYED_TERRACOTTA.red().defaultBlockState();
+        states[ArchDesertField.ORANGE_TERRACOTTA] = Blocks.DYED_TERRACOTTA.orange().defaultBlockState();
+        states[ArchDesertField.BROWN_TERRACOTTA] = Blocks.DYED_TERRACOTTA.brown().defaultBlockState();
+        states[ArchDesertField.LIGHT_GRAY_TERRACOTTA] = Blocks.DYED_TERRACOTTA.lightGray().defaultBlockState();
+        states[ArchDesertField.WHITE_TERRACOTTA] = Blocks.DYED_TERRACOTTA.white().defaultBlockState();
+        states[ArchDesertField.YELLOW_TERRACOTTA] = Blocks.DYED_TERRACOTTA.yellow().defaultBlockState();
+        states[ArchDesertField.WATER] = Blocks.WATER.defaultBlockState();
+        states[ArchDesertField.CLAY] = Blocks.CLAY.defaultBlockState();
+        return states;
+    }
+
+    public ArchDesertChunkGenerator(BiomeSource biomeSource) {
+        super(biomeSource);
+    }
+
+    @Override
+    protected MapCodec<? extends ChunkGenerator> codec() {
+        return CODEC;
+    }
+
+    /**
+     * No vanilla structures in the isolated test world: structures would be placed with vanilla height rules on top
+     * of the analytic arches. Custom landmarks can be added later explicitly.
+     */
+    @Override
+    public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long legacyLevelSeed) {
+        return ChunkGeneratorStructureState.createForFlat(randomState, legacyLevelSeed, this.getOrigin(randomState), this.biomeSource, Stream.empty());
+    }
+
+    /** Picks a calm spawn origin (no arch in the 3x3 neighbourhood and no oasis in the spawn chunk area). */
+    @Override
+    public ChunkPos getOrigin(RandomState randomState) {
+        ArchDesertField field = new ArchDesertField(randomState.seed());
+        for (int ring = 0; ring <= 4; ring++) {
+            for (int cx = -ring; cx <= ring; cx++) {
+                for (int cz = -ring; cz <= ring; cz++) {
+                    if (ring > 0 && Math.abs(cx) != ring && Math.abs(cz) != ring) {
+                        continue;
+                    }
+                    if (!isArchFree(field, cx, cz)) {
+                        continue;
+                    }
+                    boolean neighboursFree = true;
+                    for (int ox = -1; ox <= 1 && neighboursFree; ox++) {
+                        for (int oz = -1; oz <= 1; oz++) {
+                            if ((ox != 0 || oz != 0) && !isArchFree(field, cx + ox, cz + oz)) {
+                                neighboursFree = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!neighboursFree) {
+                        continue;
+                    }
+                    int centerX = cx * ArchDesertField.ARCH_CELL + ArchDesertField.ARCH_CELL / 2;
+                    int centerZ = cz * ArchDesertField.ARCH_CELL + ArchDesertField.ARCH_CELL / 2;
+                    if (!field.oasesNear(centerX - 40, centerZ - 40, centerX + 40, centerZ + 40).isEmpty()) {
+                        continue;
+                    }
+                    return new ChunkPos(SectionPos.blockToSectionCoord(centerX), SectionPos.blockToSectionCoord(centerZ));
+                }
+            }
+        }
+        return ChunkPos.ZERO;
+    }
+
+    private static boolean isArchFree(ArchDesertField field, long cellX, long cellZ) {
+        return field.archSiteAt(cellX, cellZ) == null;
+    }
+
+    @Override
+    public CompletableFuture<ChunkAccess> buildTerrain(
+        ChunkAccess chunk,
+        Blender blender,
+        RandomState randomState,
+        StructureManager structureManager,
+        @Nullable WorldGenRegion carverBiomeRegion,
+        Set<Holder<Biome>> possibleBiomes
+    ) {
+        long seed = randomState.seed();
+        return CompletableFuture.supplyAsync(() -> buildChunk(chunk, seed), Util.backgroundExecutor().forName("sonariaArchDesert"));
+    }
+
+    private static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
+        ArchDesertField field = new ArchDesertField(seed);
+        ChunkPos chunkPos = chunk.getPos();
+        int minX = chunkPos.getMinBlockX();
+        int minZ = chunkPos.getMinBlockZ();
+        int maxX = minX + 15;
+        int maxZ = minZ + 15;
+
+        List<ArchDesertField.Oasis> oases = field.oasesNear(minX - 4, minZ - 4, maxX + 4, maxZ + 4);
+        List<ArchDesertField.Arc> arcs = field.arcsNear(minX, minZ, maxX, maxZ);
+
+        ArchDesertField.ColumnPlan[][] plans = new ArchDesertField.ColumnPlan[16][16];
+        BlockPos.MutableBlockPos postPos = new BlockPos.MutableBlockPos();
+
+        LevelChunkSection[] sections = chunk.getSections();
+        for (LevelChunkSection section : sections) {
+            section.acquire();
+        }
+        try {
+            // 1. Solid terrain, strata and oasis water.
+            for (int lx = 0; lx < 16; lx++) {
+                int x = minX + lx;
+                for (int lz = 0; lz < 16; lz++) {
+                    int z = minZ + lz;
+                    ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
+                    plans[lx][lz] = plan;
+                    int top = plan.topSolid();
+                    int waterLevel = plan.waterLevel();
+                    int fillTo = Math.max(top, waterLevel == Integer.MIN_VALUE ? top : waterLevel);
+                    for (int y = ArchDesertField.MIN_Y; y <= fillTo; y++) {
+                        int material = field.terrainMaterial(plan, x, y, z);
+                        if (material == ArchDesertField.AIR) {
+                            continue;
+                        }
+                        setBlock(chunk, sections, lx, y, lz, STATES[material], ARCH_STATE_FALLBACK);
+                        if (material == ArchDesertField.WATER) {
+                            chunk.markPosForPostProcessing(postPos.set(x, y, z));
+                        }
+                    }
+                }
+            }
+
+            // 2. Arch rock is filled only above the terrain surface (the terrain already fills everything below).
+            for (int a = 0; a < arcs.size(); a++) {
+                ArchDesertField.Arc arc = arcs.get(a);
+                int fromX = Math.max(minX, (int) Math.floor(arc.minX));
+                int toX = Math.min(maxX, (int) Math.ceil(arc.maxX));
+                int fromZ = Math.max(minZ, (int) Math.floor(arc.minZ));
+                int toZ = Math.min(maxZ, (int) Math.ceil(arc.maxZ));
+                int fromY = Math.max(ArchDesertField.MIN_Y, (int) Math.floor(arc.minY));
+                int toY = Math.min(ArchDesertField.MAX_Y, (int) Math.ceil(arc.maxY));
+                for (int x = fromX; x <= toX; x++) {
+                    int lx = x - minX;
+                    for (int z = fromZ; z <= toZ; z++) {
+                        int lz = z - minZ;
+                        ArchDesertField.ColumnPlan plan = plans[lx][lz];
+                        int surface = plan.topSolid();
+                        if (plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface) {
+                            surface = plan.waterLevel();
+                        }
+                        int startY = Math.max(fromY, surface + 1);
+                        for (int y = startY; y <= toY; y++) {
+                            if (arc.contains(x + 0.5, y + 0.5, z + 0.5)) {
+                                setBlock(chunk, sections, lx, y, lz, STATES[field.strataMaterial(x, y, z)], ARCH_STATE_FALLBACK);
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            for (LevelChunkSection section : sections) {
+                section.release();
+            }
+        }
+        return chunk;
+    }
+
+    private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int localX, int y, int localZ,
+                                 BlockState state, BlockState fallback) {
+        if (state == null) {
+            state = fallback;
+        }
+        if (chunk.isOutsideBuildHeight(y)) {
+            return;
+        }
+        LevelChunkSection section = sections[chunk.getSectionIndex(y)];
+        section.setBlockState(localX, SectionPos.sectionRelative(y), localZ, state, false);
+    }
+
+    @Override
+    public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
+        int minY = heightAccessor.getMinY();
+        NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
+        ArchDesertField field = new ArchDesertField(randomState.seed());
+        List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
+        List<ArchDesertField.Arc> arcs = field.arcsNear(x, z, x, z);
+        ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
+        int fromY = Math.max(minY, ArchDesertField.MIN_Y);
+        int toY = Math.min(heightAccessor.getMaxY(), ArchDesertField.MAX_Y);
+        for (int y = fromY; y <= toY; y++) {
+            int material = field.terrainMaterial(plan, x, y, z);
+            if (material == ArchDesertField.AIR) {
+                for (int i = 0; i < arcs.size(); i++) {
+                    if (arcs.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
+                        material = field.strataMaterial(x, y, z);
+                        break;
+                    }
+                }
+            }
+            if (material == ArchDesertField.AIR) {
+                continue;
+            }
+            if (material == ArchDesertField.WATER) {
+                column.setFluid(y, STATES[ArchDesertField.WATER]);
+            } else {
+                column.setSolid(y);
+            }
+        }
+        return column;
+    }
+
+    @Override
+    public int getSeaLevel() {
+        return ArchDesertField.SEA_LEVEL;
+    }
+
+    @Override
+    public int getMinY() {
+        return ArchDesertField.MIN_Y;
+    }
+
+    @Override
+    public int getGenDepth() {
+        return ArchDesertField.GEN_DEPTH;
+    }
+
+    @Override
+    public int getSpawnHeight(LevelHeightAccessor heightAccessor) {
+        return 76;
+    }
+
+    @Override
+    public void spawnOriginalMobs(WorldGenRegion region) {
+        ChunkPos center = region.getCenter();
+        BlockPos sourcePos = center.getWorldPosition().atY(region.getMaxY());
+        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
+        random.setDecorationSeed(region.getSeed(), center.getMinBlockX(), center.getMinBlockZ());
+        NaturalSpawner.spawnMobsForChunkGeneration(region, sourcePos, center, random);
+    }
+
+    @Override
+    public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos, SamplerContext samplerContext) {
+        addFact.accept("Sonaria generator", "arch_desert (analytic arches + oases)");
+    }
+}

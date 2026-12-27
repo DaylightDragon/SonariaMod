@@ -1,3 +1,5 @@
 {
-  "modmenu.descriptionTranslation.sonariaworld": "SonariaWorld"
+  "modmenu.descriptionTranslation.sonariaworld": "SonariaWorld",
+  "generator.sonariaworld.arch_desert": "Sandstone Arch Desert",
+  "biome.sonariaworld.arch_desert": "Sandstone Arch Desert"
 }

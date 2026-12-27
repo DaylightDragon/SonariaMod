@@ -34,6 +34,7 @@ import org.daylight.sonariaworld.common.player.SessionPhase;
 import org.daylight.sonariaworld.common.player.SessionService;
 import org.daylight.sonariaworld.common.player.SpawnService;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
+import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
 import java.util.List;
@@ -136,6 +137,15 @@ public final class SonariaCommands {
                         .then(Commands.argument("species", StringArgument.word())
                             .suggests(SUGGEST_SPECIES)
                             .executes(ctx -> spawnMob(ctx.getSource(), StringArgument.getString(ctx, "species"))))))
+                .then(Commands.literal("worldgen")
+                    .then(Commands.literal("arch")
+                        .executes(ctx -> gotoArch(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoArch(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("oasis")
+                        .executes(ctx -> gotoOasis(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoOasis(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -144,7 +154,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -387,6 +397,57 @@ public final class SonariaCommands {
         entity.setPos(player.getX() + 2.0, player.getY(), player.getZ());
         level.addFreshEntity(entity);
         source.sendSuccess(() -> Component.literal("Spawned " + species + " (" + entity.getId() + ")"), false);
+        return 1;
+    }
+
+    private static int gotoArch(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        ArchDesertField field = new ArchDesertField(level.getSeed());
+        ArchDesertField.ArchSite site = field.nearestArchSite(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        if (site == null) {
+            source.sendFailure(Component.literal("No arch site found within " + cellRadius + " grid cells"));
+            return 0;
+        }
+        // Stand in front of the arch opening, on the perpendicular bisector of the main span, looking through it.
+        double nx = -Math.sin(site.yaw());
+        double nz = Math.cos(site.yaw());
+        double distance = site.radius() * 2.6 + 7.0;
+        double viewX = site.centerX() + nx * distance;
+        double viewZ = site.centerZ() + nz * distance;
+        int blockX = (int) Math.floor(viewX);
+        int blockZ = (int) Math.floor(viewZ);
+        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
+        double viewY = Math.max(topY + 1, ArchDesertField.SEA_LEVEL) + 0.5;
+        float yawToArch = (float) Math.toDegrees(Math.atan2(site.centerZ() - viewZ, site.centerX() - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yawToArch, 8.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest arch [%s] at (%.0f, y~%.0f, %.0f), arcs=%d, span=%.0f, R=%.1f, clearance=%.1f. Teleported in front of the opening (view %.0f, %.0f).",
+            site.style(), site.centerX(), field.baseHeight((int) site.centerX(), (int) site.centerZ()), site.centerZ(),
+            site.arcs().size(), site.halfSpan() * 2.0, site.radius(), site.clearance(), viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoOasis(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        ArchDesertField field = new ArchDesertField(level.getSeed());
+        ArchDesertField.Oasis oasis = field.nearestOasis(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        if (oasis == null) {
+            source.sendFailure(Component.literal("No oasis found within " + cellRadius + " grid cells"));
+            return 0;
+        }
+        double distance = oasis.radius * 1.55 + 4.0;
+        double viewX = oasis.centerX + distance;
+        double viewZ = oasis.centerZ;
+        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yawToOasis = (float) Math.toDegrees(Math.atan2(oasis.centerZ - viewZ, oasis.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, topY + 1.0, viewZ, java.util.Set.of(), yawToOasis, 15.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest oasis at (%.0f, water y=%d, %.0f), pond radius=%.1f. Teleported to the shore.",
+            oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius
+        )), false);
         return 1;
     }
 }

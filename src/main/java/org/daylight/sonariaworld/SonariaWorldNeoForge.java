@@ -12,6 +12,7 @@ import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.neoforge.commands.SonariaCommands;
 import org.daylight.sonariaworld.neoforge.events.ServerEvents;
 import org.daylight.sonariaworld.neoforge.network.NeoForgeNetwork;
+import org.daylight.sonariaworld.neoforge.worldgen.WorldgenRegistry;
 
 @Mod(SonariaWorldCommon.MOD_ID)
 public final class SonariaWorldNeoForge {
@@ -20,6 +21,7 @@ public final class SonariaWorldNeoForge {
 
         CreatureDefinitions.init();
         EntityRegistry.ENTITY_TYPES.register(modEventBus);
+        WorldgenRegistry.register(modEventBus);
         modEventBus.addListener(NeoForgeNetwork::register);
         modEventBus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent event) ->
             EntityRegistry.registerAttributes(event::put));
