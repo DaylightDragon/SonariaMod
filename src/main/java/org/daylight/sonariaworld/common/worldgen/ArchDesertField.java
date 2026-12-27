@@ -47,9 +47,9 @@ public final class ArchDesertField {
 
     // Fraction of the pre-noise cup volume (the merged solid cups before carving) that should remain as rock after
     // the spatial noise layers carve it. The rest is air, so air is always the larger share of the carved body.
-    private static final double MIN_SOLID_FRACTION = 0.28;
-    private static final double MAX_SOLID_FRACTION = 0.46;
-    private static final double TARGET_SOLID_FRACTION = 0.37;
+    private static final double MIN_SOLID_FRACTION = 0.30;
+    private static final double MAX_SOLID_FRACTION = 0.48;
+    private static final double TARGET_SOLID_FRACTION = 0.39;
 
     // Material ids (mapped to vanilla block states by the NeoForge chunk generator).
     public static final int AIR = 0;
@@ -1081,6 +1081,7 @@ public final class ArchDesertField {
         final Cup[] cups;
         private final SeedNoise noise;
         private final SculptLayers sculpt;
+        private final CaveLayers caves;
         private double carveStrength;
         private double carveOffset;
 
@@ -1104,6 +1105,7 @@ public final class ArchDesertField {
             double baseScale = 0.5 * (main.radiusU + main.radiusV);
             double sculptScale = (knob ? 0.62 : 1.0) * baseScale;
             this.sculpt = new SculptLayers(rng, sculptScale);
+            this.caves = knob ? null : new CaveLayers(rng, baseScale);
             if (knob) {
                 this.carveStrength = 0.22 + rng.nextDouble() * 0.25;
                 this.carveOffset = 0.02 + rng.nextDouble() * 0.05;
@@ -1191,7 +1193,13 @@ public final class ArchDesertField {
 
         boolean solidWithG(double g, double px, double py, double pz) {
             double n = this.sculpt.value(this.noise, px, py, pz);
-            return g > this.carveOffset + this.carveStrength * n;
+            if (this.caves == null) {
+                return g > this.carveOffset + this.carveStrength * n;
+            }
+            double protect = this.caves.protection(this.noise, px, py, pz);
+            double threshold = (this.carveOffset + this.carveStrength * n) * (1.0 - 0.85 * protect);
+            boolean solid = g > threshold;
+            return this.caves.apply(solid, this.noise, px, py, pz, protect);
         }
 
         /**
@@ -1214,13 +1222,14 @@ public final class ArchDesertField {
             if (this.knob) {
                 return;
             }
-            double bestFloating = Double.MAX_VALUE;
+            double bestScore = Double.MAX_VALUE;
             double bOffX = this.sculpt.offX;
             double bOffY = this.sculpt.offY;
             double bOffZ = this.sculpt.offZ;
             double bStrength = this.carveStrength;
             double bOffset = this.carveOffset;
-            for (int outer = 0; outer < 8; outer++) {
+            double[] bCaves = this.caves == null ? null : this.caves.snapshot();
+            for (int outer = 0; outer < 10; outer++) {
                 double bestOffset = this.carveOffset;
                 double bestError = Double.MAX_VALUE;
                 for (int attempt = 0; attempt < 7; attempt++) {
@@ -1237,23 +1246,32 @@ public final class ArchDesertField {
                     if (adjust > -0.03 && adjust < 0.03) {
                         adjust = fraction > TARGET_SOLID_FRACTION ? 0.03 : -0.03;
                     }
-                    this.carveOffset = clamp(this.carveOffset + adjust, -0.5, 1.8);
+                    this.carveOffset = clamp(this.carveOffset + adjust, -0.5, 3.2);
                 }
                 this.carveOffset = bestOffset;
+                double fraction = field.sampleSolidFraction(this);
                 double floating = field.floatingFraction(this, 3);
-                if (floating < bestFloating) {
-                    bestFloating = floating;
+                boolean inRange = fraction >= MIN_SOLID_FRACTION && fraction <= MAX_SOLID_FRACTION;
+                double score = (inRange ? 0.0 : 10.0 + Math.abs(fraction - TARGET_SOLID_FRACTION)) + floating;
+                if (score < bestScore) {
+                    bestScore = score;
                     bOffX = this.sculpt.offX;
                     bOffY = this.sculpt.offY;
                     bOffZ = this.sculpt.offZ;
                     bStrength = this.carveStrength;
                     bOffset = this.carveOffset;
+                    if (this.caves != null) {
+                        bCaves = this.caves.snapshot();
+                    }
                 }
-                if (floating <= 0.002) {
+                if (inRange && floating <= 0.003) {
                     return;
                 }
                 // Try another noise phase with a slightly gentler carve strength to keep pieces attached.
                 this.sculpt.randomizeOffsets(rng);
+                if (this.caves != null) {
+                    this.caves.softenAndRandomize(rng);
+                }
                 this.carveOffset = 0.35 + rng.nextDouble() * 0.25;
                 this.carveStrength *= 0.90;
             }
@@ -1262,9 +1280,185 @@ public final class ArchDesertField {
             this.sculpt.offZ = bOffZ;
             this.carveStrength = bStrength;
             this.carveOffset = bOffset;
+            if (this.caves != null) {
+                this.caves.restore(bCaves);
+            }
+        }    }
+
+    /**
+     * Interior cave system carved through the sculpted body:
+     * <ul>
+     *     <li>large tunnels: intersection of two low-frequency 3D noise iso-surfaces (|a|&lt;w and |b|&lt;w),
+     *     producing a few wide winding through-paths that exit at the surface on different levels;</li>
+     *     <li>medium branches (same two-noise intersection at a smaller scale, gated by a low-frequency mask so
+     *     they stay sparse) and blob chambers (c &gt; t);</li>
+     *     <li>alternating fill layer: negative peaks of a small noise field put rock / shelves / bridges back into
+     *     carved air inside the cup, connecting levels and splitting passages.</li>
+     * </ul>
+     */
+    static final class CaveLayers {
+        final double largeFreq;
+        final double midFreq;
+        final double chamberFreq;
+        final double fillFreq;
+        final double maskFreq;
+        final double zoneFreq;
+        double branchMaskThreshold;
+        double zoneThreshold;
+        double largeWidth;
+        double midWidth;
+        double chamberThreshold;
+        double fillThreshold;
+        final double[] largeOff = new double[6];
+        final double[] midOff = new double[6];
+        final double[] chamberOff = new double[3];
+        final double[] fillOff = new double[3];
+        final double[] maskOff = new double[3];
+        final double[] zoneOff = new double[3];
+
+        CaveLayers(SiteRandom rng, double size) {
+            double largeWL = clamp(size * (2.1 + rng.nextDouble() * 0.8), 44.0, 72.0);
+            double midWL = clamp(largeWL * (0.36 + rng.nextDouble() * 0.10), 18.0, 32.0);
+            double chamberWL = clamp(largeWL * (0.55 + rng.nextDouble() * 0.20), 24.0, 44.0);
+            double fillWL = clamp(midWL * (0.40 + rng.nextDouble() * 0.15), 8.0, 15.0);
+            double maskWL = midWL * (1.1 + rng.nextDouble() * 0.5);
+            double zoneWL = clamp(size * (0.9 + rng.nextDouble() * 0.4), 20.0, 44.0);
+            this.largeFreq = 1.0 / largeWL;
+            this.midFreq = 1.0 / midWL;
+            this.chamberFreq = 1.0 / chamberWL;
+            this.fillFreq = 1.0 / fillWL;
+            this.maskFreq = 1.0 / maskWL;
+            this.zoneFreq = 1.0 / zoneWL;
+            this.largeWidth = 0.15 + rng.nextDouble() * 0.04;
+            this.midWidth = 0.14 + rng.nextDouble() * 0.04;
+            this.chamberThreshold = 0.46 + rng.nextDouble() * 0.12;
+            this.fillThreshold = 0.42 + rng.nextDouble() * 0.12;
+            this.branchMaskThreshold = 0.04 + rng.nextDouble() * 0.12;
+            this.zoneThreshold = 0.02 + rng.nextDouble() * 0.14;
+            this.randomizeOffsets(rng);
+        }
+
+        void randomizeOffsets(SiteRandom rng) {
+            for (int i = 0; i < 6; i++) {
+                this.largeOff[i] = rng.nextDouble() * 320.0 - 160.0;
+                this.midOff[i] = rng.nextDouble() * 320.0 - 160.0;
+            }
+            for (int i = 0; i < 3; i++) {
+                this.chamberOff[i] = rng.nextDouble() * 320.0 - 160.0;
+                this.fillOff[i] = rng.nextDouble() * 320.0 - 160.0;
+                this.maskOff[i] = rng.nextDouble() * 320.0 - 160.0;
+                this.zoneOff[i] = rng.nextDouble() * 320.0 - 160.0;
+            }
+        }
+
+        /** Reroll phases and make the cave network slightly gentler / more connected for a retry. */
+        void softenAndRandomize(SiteRandom rng) {
+            this.randomizeOffsets(rng);
+            this.largeWidth *= 0.92;
+            this.midWidth *= 0.92;
+            this.chamberThreshold += 0.03;
+            this.fillThreshold = Math.max(0.28, this.fillThreshold - 0.03);
+            this.zoneThreshold += 0.03;
+        }
+
+        double[] snapshot() {
+            double[] out = new double[30];
+            System.arraycopy(this.largeOff, 0, out, 0, 6);
+            System.arraycopy(this.midOff, 0, out, 6, 6);
+            System.arraycopy(this.chamberOff, 0, out, 12, 3);
+            System.arraycopy(this.fillOff, 0, out, 15, 3);
+            System.arraycopy(this.maskOff, 0, out, 18, 3);
+            out[21] = this.largeWidth;
+            out[22] = this.midWidth;
+            out[23] = this.chamberThreshold;
+            out[24] = this.fillThreshold;
+            out[25] = this.branchMaskThreshold;
+            System.arraycopy(this.zoneOff, 0, out, 26, 3);
+            out[29] = this.zoneThreshold;
+            return out;
+        }
+
+        void restore(double[] state) {
+            System.arraycopy(state, 0, this.largeOff, 0, 6);
+            System.arraycopy(state, 6, this.midOff, 0, 6);
+            System.arraycopy(state, 12, this.chamberOff, 0, 3);
+            System.arraycopy(state, 15, this.fillOff, 0, 3);
+            System.arraycopy(state, 18, this.maskOff, 0, 3);
+            this.largeWidth = state[21];
+            this.midWidth = state[22];
+            this.chamberThreshold = state[23];
+            this.fillThreshold = state[24];
+            this.branchMaskThreshold = state[25];
+            System.arraycopy(state, 26, this.zoneOff, 0, 3);
+            this.zoneThreshold = state[29];
+        }
+
+        /**
+         * Large-scale protection mask: 1 in "intact" zones where smaller-scale carving and outer erosion are mostly
+         * forbidden, 0 in fully cave-riddled zones. Soft transition avoids hard seams.
+         */
+        double protection(SeedNoise noise, double x, double y, double z) {
+            double zone = noise.noise3(
+                (x + this.zoneOff[0]) * this.zoneFreq,
+                (y + this.zoneOff[1]) * this.zoneFreq,
+                (z + this.zoneOff[2]) * this.zoneFreq);
+            return smoothstep(this.zoneThreshold - 0.07, this.zoneThreshold + 0.07, zone);
+        }
+
+        boolean apply(boolean baseSolid, SeedNoise noise, double x, double y, double z, double protect) {
+            boolean solid = baseSolid;
+            if (solid && this.carvedByTunnels(noise, x, y, z, protect)) {
+                solid = false;
+            }
+            if (!solid) {
+                double f = this.fillFreq;
+                double fill = noise.noise3(
+                    (x + this.fillOff[0]) * f,
+                    (y + this.fillOff[1]) * f,
+                    (z + this.fillOff[2]) * f);
+                if (fill < -this.fillThreshold) {
+                    solid = true;
+                }
+            }
+            return solid;
+        }
+
+        private boolean carvedByTunnels(SeedNoise noise, double x, double y, double z, double protect) {
+            // Largest scale: wide through-going tunnels are allowed everywhere (they are the coarse pass).
+            double f = this.largeFreq;
+            double a = noise.noise3((x + this.largeOff[0]) * f, (y + this.largeOff[1]) * f, (z + this.largeOff[2]) * f);
+            if (a > -this.largeWidth && a < this.largeWidth) {
+                double b = noise.noise3((x + this.largeOff[3]) * f, (y + this.largeOff[4]) * f, (z + this.largeOff[5]) * f);
+                if (b > -this.largeWidth && b < this.largeWidth) {
+                    return true;
+                }
+            }
+            // Smaller scales are progressively forbidden inside protected zones, keeping intact rock masses.
+            double detail = 1.0 - protect;
+            if (detail <= 0.05) {
+                return false;
+            }
+            double fm = this.maskFreq;
+            double mask = noise.noise3((x + this.maskOff[0]) * fm, (y + this.maskOff[1]) * fm, (z + this.maskOff[2]) * fm);
+            if (mask > this.branchMaskThreshold) {
+                double wMid = this.midWidth * detail;
+                f = this.midFreq;
+                a = noise.noise3((x + this.midOff[0]) * f, (y + this.midOff[1]) * f, (z + this.midOff[2]) * f);
+                if (a > -wMid && a < wMid) {
+                    double b = noise.noise3((x + this.midOff[3]) * f, (y + this.midOff[4]) * f, (z + this.midOff[5]) * f);
+                    if (b > -wMid && b < wMid) {
+                        return true;
+                    }
+                }
+            }
+            f = this.chamberFreq;
+            double chamber = noise.noise3(
+                (x + this.chamberOff[0]) * f,
+                (y + this.chamberOff[1]) * f,
+                (z + this.chamberOff[2]) * f);
+            return chamber > this.chamberThreshold + 0.45 * protect;
         }
     }
-
     /**
      * Three spatial noise layers used to sculpt the inside of the merged cups: large (holes / windows / big bays),
      * medium (secondary pockets and ribs) and small (surface relief). Returns large + 0.38*mid + 0.14*small,
