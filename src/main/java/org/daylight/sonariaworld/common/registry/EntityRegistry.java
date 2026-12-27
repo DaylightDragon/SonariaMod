@@ -12,6 +12,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.daylight.sonariaworld.SonariaWorldCommon;
+import org.daylight.sonariaworld.common.entity.LissiceousEntity;
 import org.daylight.sonariaworld.common.entity.OlatuaEntity;
 import org.daylight.sonariaworld.common.creature.CreatureBearer;
 
@@ -27,11 +28,23 @@ public final class EntityRegistry {
             .build(ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(SonariaWorldCommon.MOD_ID, "olatua")))
     );
 
+    public static final DeferredHolder<EntityType<?>, EntityType<LissiceousEntity>> LISSICEOUS = ENTITY_TYPES.register(
+        "lissiceous",
+        () -> EntityType.Builder.of(LissiceousEntity::new, MobCategory.CREATURE)
+            .sized(1.2f, 1.75f)
+            .build(ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(SonariaWorldCommon.MOD_ID, "lissiceous")))
+    );
+
     private EntityRegistry() {
     }
 
     public static void registerAttributes(BiConsumer<EntityType<? extends net.minecraft.world.entity.LivingEntity>, AttributeSupplier> registrar) {
         registrar.accept(OLATUA.get(), PathfinderMob.createMobAttributes()
+            .add(Attributes.MAX_HEALTH, 20.0D)
+            .add(Attributes.MOVEMENT_SPEED, 0.23D)
+            .add(Attributes.FOLLOW_RANGE, 16.0D)
+            .build());
+        registrar.accept(LISSICEOUS.get(), PathfinderMob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 20.0D)
             .add(Attributes.MOVEMENT_SPEED, 0.23D)
             .add(Attributes.FOLLOW_RANGE, 16.0D)

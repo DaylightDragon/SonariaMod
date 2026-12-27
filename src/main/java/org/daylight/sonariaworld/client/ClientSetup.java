@@ -5,6 +5,7 @@ import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
 import net.neoforged.neoforge.common.NeoForge;
 import org.daylight.sonariaworld.SonariaWorldCommon;
 import org.daylight.sonariaworld.client.debug.HitboxDebugRenderer;
+import org.daylight.sonariaworld.client.render.LissiceousEntityRenderer;
 import org.daylight.sonariaworld.client.render.OlatuaEntityRenderer;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
 
@@ -19,6 +20,7 @@ public final class ClientSetup {
         DependentDeferredRegister.EntityRenderers renderers =
             DependentDeferredRegister.createEntityRenderers(SonariaWorldCommon.MOD_ID);
         renderers.registerRenderer(EntityRegistry.OLATUA, OlatuaEntityRenderer::new);
+        renderers.registerRenderer(EntityRegistry.LISSICEOUS, LissiceousEntityRenderer::new);
         renderers.register(modEventBus);
 
         NeoForge.EVENT_BUS.addListener(ClientEvents::onEntitySize);

@@ -131,6 +131,9 @@ public final class CreatureDefinition {
                 Vector3f origin = vec3(object.getAsJsonArray("origin"), new Vector3f());
                 Vector3f size = vec3(object.getAsJsonArray("size"), new Vector3f(1, 1, 1));
                 Vector3f rotation = vec3(object.getAsJsonArray("rotation"), new Vector3f());
+                Vector3f pivot = object.has("pivot")
+                    ? vec3(object.getAsJsonArray("pivot"), null)
+                    : null;
                 HitboxKind kind = HitboxKind.valueOf(object.has("kind") ? object.get("kind").getAsString() : "HURT");
                 float damage = object.has("damage") ? object.get("damage").getAsFloat() : 0.0f;
                 String attackAnim = object.has("attack_animation")
@@ -138,7 +141,7 @@ public final class CreatureDefinition {
                     : attackAnimation;
                 float activeFrom = object.has("active_from") ? object.get("active_from").getAsFloat() : 0.0f;
                 float activeTo = object.has("active_to") ? object.get("active_to").getAsFloat() : Float.MAX_VALUE;
-                hitboxes.add(new HitboxDefinition(hitboxId, bone, origin, size, rotation, kind, damage, attackAnim, activeFrom, activeTo));
+                hitboxes.add(new HitboxDefinition(hitboxId, bone, origin, size, rotation, pivot, kind, damage, attackAnim, activeFrom, activeTo));
             }
         }
 

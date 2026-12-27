@@ -25,7 +25,7 @@ public final class CreatureDefinitions {
         if (!DEFINITIONS.isEmpty()) {
             return;
         }
-        for (String id : List.of("olatua")) {
+        for (String id : List.of("olatua", "lissiceous")) {
             try {
                 JsonObject json = AnimationAssets.readJson("data/sonariaworld/creatures/" + id + ".json");
                 DEFINITIONS.put(id, CreatureDefinition.parse(id, json));

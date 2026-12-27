@@ -9,6 +9,9 @@ import org.joml.Vector3f;
 /**
  * Static hitbox definition. Positions/sizes are in Blockbench model space (pixels, y up),
  * bound to a skeleton bone. The runtime converts it to a world-space OBB every tick.
+ *
+ * rotationDegrees are applied around pivotPixels when set (matching Blockbench cube pivot),
+ * otherwise around the cube center.
  */
 public record HitboxDefinition(
     String id,
@@ -16,6 +19,7 @@ public record HitboxDefinition(
     Vector3f originPixels,
     Vector3f sizePixels,
     Vector3f rotationDegrees,
+    Vector3f pivotPixels,
     HitboxKind kind,
     float damage,
     String attackAnimation,
@@ -26,10 +30,19 @@ public record HitboxDefinition(
      * Rest-pose transform in GeckoLib-style model space (blocks, X mirrored).
      */
     public Transform restTransform() {
-        Vector3f centerPixels = new Vector3f(originPixels).add(new Vector3f(sizePixels).mul(0.5f));
         Transform t = new Transform();
-        t.position.set(Transform.bedrockToModelSpace(centerPixels));
+        Vector3f centerModel = Transform.bedrockToModelSpace(
+            new Vector3f(originPixels).add(new Vector3f(sizePixels).mul(0.5f))
+        );
         t.rotation.set(Transform.quaternionFromBedrockEuler(rotationDegrees.x, rotationDegrees.y, rotationDegrees.z));
+
+        if (pivotPixels != null) {
+            Vector3f pivotModel = Transform.bedrockToModelSpace(pivotPixels);
+            Vector3f offset = new Vector3f(centerModel).sub(pivotModel);
+            t.rotation.transform(offset);
+            centerModel = new Vector3f(pivotModel).add(offset);
+        }
+        t.position.set(centerModel);
         return t;
     }
 

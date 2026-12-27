@@ -15,6 +15,8 @@ import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -363,13 +365,21 @@ public final class SonariaCommands {
         }
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
-        if ("olatua".equals(species)) {
-            OlatuaEntity entity = new OlatuaEntity(EntityRegistry.OLATUA.get(), level);
-            entity.setPos(player.getX() + 2.0, player.getY(), player.getZ());
-            level.addFreshEntity(entity);
-            source.sendSuccess(() -> Component.literal("Spawned olatua (" + entity.getId() + ")"), false);
-            return 1;
+        net.minecraft.resources.Identifier typeId = net.minecraft.resources.Identifier.fromNamespaceAndPath(
+            org.daylight.sonariaworld.SonariaWorldCommon.MOD_ID, species);
+        EntityType<?> type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(typeId);
+        if (type == null) {
+            source.sendFailure(Component.literal("Species has no entity type: " + species));
+            return 0;
         }
-        return 0;
+        Entity entity = type.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        if (entity == null) {
+            source.sendFailure(Component.literal("Failed to create entity for " + species));
+            return 0;
+        }
+        entity.setPos(player.getX() + 2.0, player.getY(), player.getZ());
+        level.addFreshEntity(entity);
+        source.sendSuccess(() -> Component.literal("Spawned " + species + " (" + entity.getId() + ")"), false);
+        return 1;
     }
 }
