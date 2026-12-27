@@ -2,6 +2,8 @@ package org.daylight.sonariaworld.common.worldgen;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Pure analytic world description for the first Sonaria desert biome ("Arch Desert").
@@ -10,8 +12,10 @@ import java.util.List;
  * chunks agree without any cross-chunk communication. It describes:
  * <ul>
  *     <li>smooth, low-frequency dunes and hills (no high-frequency surface noise);</li>
- *     <li>large natural sandstone arches / vaults built from swept tubes along curved quadratic Bezier spans,
- *     rooted in the terrain so every opening underneath is guaranteed to be large and walkable;</li>
+ *     <li>frequent small rock cups (low, rounded bumps 3-6 blocks high) forming the random height relief;</li>
+ *     <li>rarer large sculpted rock formations: a main upside-down cup / hill plus 0-3 smaller sibling cups that
+ *     merge with it before carving; top and side wave noise deforms the cup boundaries, then three spatial 3D
+ *     noise layers carve and re-fill the whole merged solid volume (large voids / windows, medium bays, fine relief);</li>
  *     <li>small, closed oasis basins with a fixed local water table;</li>
  *     <li>a layered red / orange / pale sandstone-strata palette;</li>
  *     <li>bedrock and deep stone.</li>
@@ -25,21 +29,27 @@ public final class ArchDesertField {
     public static final int MAX_Y = MIN_Y + GEN_DEPTH - 1;
     public static final int SEA_LEVEL = 63;
 
-    public static final int ARCH_CELL = 168;
-    public static final int OASIS_CELL = 112;
-    public static final double ARCH_CHANCE = 0.80;
-    public static final double OASIS_CHANCE = 0.55;
-    private static final int ARCH_FOOTPRINT_MARGIN = 68;
+    public static final int ARCH_CELL = 200;
+    public static final int KNOB_CELL = 44;
+    public static final int OASIS_CELL = 120;
+    public static final double ARCH_CHANCE = 0.42;
+    public static final double KNOB_CHANCE = 0.50;
+    public static final double OASIS_CHANCE = 0.50;
+    private static final int ARCH_FOOTPRINT_MARGIN = 118;
+    private static final int KNOB_MARGIN = 54;
     private static final int OASIS_QUERY_MARGIN = 24;
+    private static final int CACHE_LIMIT = 8192;
 
     /** Dimensionless elliptical distance below which the oasis basin / shore alters terrain. */
     public static final double OASIS_INFLUENCE = 1.6;
     private static final double ROCK_SLOPE_THRESHOLD = 0.66;
     private static final int STRATA_MIN_Y = 28;
-    /** Hard lower bound for the local tube radius after boundary waves; keeps every arch section solid and connected. */
-    private static final double MIN_ROCK_RADIUS = 1.65;
-    /** Fraction of the local tube radius that is always kept solid as a connective core against noise erosion. */
-    private static final double CORE_RADIUS_FRACTION = 0.50;
+
+    // Fraction of the sampled formation envelope (union of cup reaches above terrain) that should end up as
+    // solid rock. The rest is air, so air is always the larger share of the sculpted envelope.
+    private static final double MIN_SOLID_FRACTION = 0.26;
+    private static final double MAX_SOLID_FRACTION = 0.47;
+    private static final double TARGET_SOLID_FRACTION = 0.37;
 
     // Material ids (mapped to vanilla block states by the NeoForge chunk generator).
     public static final int AIR = 0;
@@ -84,6 +94,7 @@ public final class ArchDesertField {
     private static final long NOISE_SALT = 0x51A7C0DEL;
     private static final long OASIS_SALT = 0x0A515EEDL;
     private static final long ARCH_SALT = 0xA2C4E55L;
+    private static final long KNOB_SALT = 0x6B0B5A17L;
     private static final long BEDROCK_SALT = 0xB3D20C0AL;
 
     static {
@@ -103,6 +114,8 @@ public final class ArchDesertField {
 
     private final long seed;
     private final SeedNoise noise;
+    private final ConcurrentHashMap<Long, Optional<Formation>> formationCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<Formation>> knobCache = new ConcurrentHashMap<>();
 
     public ArchDesertField(long seed) {
         this.seed = seed;
@@ -120,6 +133,16 @@ public final class ArchDesertField {
     /** Smooth rolling dunes and hills. Continuous for all (x, z); range is roughly 50..90. */
     public double baseHeight(int x, int z) {
         return baseHeightCont(x, z);
+    }
+
+    double baseHeightCont(double x, double z) {
+        double wx = x + 34.0 * fbm2(x * 0.0034 + 11.3, z * 0.0034 - 7.1, 2);
+        double wz = z + 34.0 * fbm2(x * 0.0034 - 23.7, z * 0.0034 + 5.9, 2);
+        double macro = fbm2(wx * 0.0042, wz * 0.0042, 3);
+        double hills = fbm2(wx * 0.0105 + 41.7, wz * 0.0105 - 17.3, 2);
+        double dune = noise.noise2(wx * 0.021 + 9.1, wz * 0.021 + 3.3);
+        double ridge = 1.0 - Math.abs(dune);
+        return 70.0 + 15.0 * macro + 4.2 * hills + 2.6 * (ridge - 0.55);
     }
 
     private double fbm2(double x, double y, int octaves) {
@@ -179,8 +202,8 @@ public final class ArchDesertField {
         if (rng.nextDouble() > OASIS_CHANCE) {
             return null;
         }
-        double centerX = cellX * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
-        double centerZ = cellZ * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
+        double centerX = cellX * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
+        double centerZ = cellZ * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
         double radius = 5.5 + rng.nextDouble() * 4.0;
         double aspect = 0.80 + rng.nextDouble() * 0.40;
         double angle = rng.nextDouble() * Math.PI;
@@ -202,17 +225,6 @@ public final class ArchDesertField {
         double centerHeight = baseHeightCont(centerX, centerZ);
         double floorY = Math.min(waterLevel - 2.1, centerHeight - 0.4);
         return new Oasis(centerX, centerZ, radius, aspect, cos, sin, waterLevel, floorY);
-    }
-
-    private double baseHeightCont(double x, double z) {
-        // Continuous height field used for per-block columns and sub-block site construction.
-        double wx = x + 34.0 * fbm2(x * 0.0034 + 11.3, z * 0.0034 - 7.1, 2);
-        double wz = z + 34.0 * fbm2(x * 0.0034 - 23.7, z * 0.0034 + 5.9, 2);
-        double macro = fbm2(wx * 0.0042, wz * 0.0042, 3);
-        double hills = fbm2(wx * 0.0105 + 41.7, wz * 0.0105 - 17.3, 2);
-        double dune = noise.noise2(wx * 0.021 + 9.1, wz * 0.021 + 3.3);
-        double ridge = 1.0 - Math.abs(dune);
-        return 70.0 + 15.0 * macro + 4.2 * hills + 2.6 * (ridge - 0.55);
     }
 
     /** Finds the oasis whose centre is closest to the query point, searching at most maxCellRadius grid cells. */
@@ -289,7 +301,7 @@ public final class ArchDesertField {
         return new ColumnPlan(base, height, topSolid, waterLevel, active, activeS, exposedRock, sandMaterial, sandCapDepth);
     }
 
-    /** Material of a terrain column (ignores arches). Returns AIR above the terrain and WATER inside oasis pools. */
+    /** Material of a terrain column (ignores rock formations). Returns AIR above the terrain and WATER in oasis pools. */
     public int terrainMaterial(ColumnPlan plan, int x, int y, int z) {
         if (y > plan.topSolid) {
             if (plan.waterLevel != Integer.MIN_VALUE && y <= plan.waterLevel) {
@@ -353,12 +365,12 @@ public final class ArchDesertField {
     }
 
     /** Convenience sampler for previews / diagnostics. Prefer the batched generator path for real chunk builds. */
-    public int materialAt(int x, int y, int z, List<Oasis> oases, List<Arc> arcs) {
+    public int materialAt(int x, int y, int z, List<Oasis> oases, List<Formation> formations) {
         ColumnPlan plan = planColumn(x, z, oases);
         int material = terrainMaterial(plan, x, y, z);
-        if (material == AIR && arcs != null) {
-            for (int i = 0; i < arcs.size(); i++) {
-                if (arcs.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
+        if (material == AIR && formations != null) {
+            for (int i = 0; i < formations.size(); i++) {
+                if (formations.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
                     return strataMaterial(x, y, z);
                 }
             }
@@ -367,293 +379,208 @@ public final class ArchDesertField {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Arches / vaults
+    // Sculpted upside-down-cup formations
     // ---------------------------------------------------------------------------------------------
 
-    public ArchSite archSiteAt(long cellX, long cellZ) {
+    /** Main formation sites (large sculpted cups with possible satellites). */
+    public Formation formationAt(long cellX, long cellZ) {
+        long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+        Optional<Formation> cached = this.formationCache.get(key);
+        if (cached == null) {
+            if (this.formationCache.size() > CACHE_LIMIT) {
+                this.formationCache.clear();
+            }
+            Formation computed = computeFormation(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.formationCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    /** Small frequent cup sites (low rock bumps supplying random height relief). */
+    public Formation knobAt(long cellX, long cellZ) {
+        long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+        Optional<Formation> cached = this.knobCache.get(key);
+        if (cached == null) {
+            if (this.knobCache.size() > CACHE_LIMIT) {
+                this.knobCache.clear();
+            }
+            Formation computed = computeKnob(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.knobCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private Formation computeFormation(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, ARCH_SALT, cellX, cellZ), 0xD1B54A32L, 0L, 0L));
         if (rng.nextDouble() > ARCH_CHANCE) {
             return null;
         }
-        double centerX = cellX * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 22.0;
-        double centerZ = cellZ * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 22.0;
+        double centerX = cellX * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
+        double centerZ = cellZ * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
 
-        // Pick one of three silhouettes: classic bridge, tall slender window arch, or a wave / dragon-back bridge.
         double styleRoll = rng.nextDouble();
-        ArchStyle style;
-        double radius;
-        double clearance;
-        double halfSpan;
-        double yWaveMax;
-        double xzWaveMax;
-        if (styleRoll < 0.42) {
-            style = ArchStyle.BRIDGE;
-            radius = 3.5 + rng.nextDouble() * 1.7;
-            clearance = 15.0 + rng.nextDouble() * 11.0;
-            halfSpan = 13.0 + rng.nextDouble() * 8.0;
-            yWaveMax = 0.8 + rng.nextDouble() * 1.4;
-            xzWaveMax = 1.0 + rng.nextDouble() * 2.5;
-            halfSpan = Math.max(halfSpan, radius * 1.45 + 5.5);
-        } else if (styleRoll < 0.68) {
-            style = ArchStyle.TALL;
-            radius = 3.1 + rng.nextDouble() * 1.4;
-            clearance = 22.0 + rng.nextDouble() * 14.0;
-            halfSpan = 10.5 + rng.nextDouble() * 4.5;
-            yWaveMax = 0.8 + rng.nextDouble() * 1.6;
-            xzWaveMax = 0.8 + rng.nextDouble() * 1.6;
-            halfSpan = Math.max(halfSpan, radius * 1.35 + 6.5);
+        FormationStyle style;
+        double radiusU;
+        double radiusV;
+        double height;
+        double topExp;
+        if (styleRoll < 0.55) {
+            style = FormationStyle.CUP;
+            radiusU = 18.0 + rng.nextDouble() * 12.0;
+            radiusV = 14.0 + rng.nextDouble() * 9.0;
+            height = 24.0 + rng.nextDouble() * 16.0;
+            topExp = 2.6 + rng.nextDouble() * 1.2;
+        } else if (styleRoll < 0.80) {
+            style = FormationStyle.FIN;
+            radiusU = 25.0 + rng.nextDouble() * 11.0;
+            radiusV = 9.0 + rng.nextDouble() * 5.0;
+            height = 22.0 + rng.nextDouble() * 12.0;
+            topExp = 2.4 + rng.nextDouble() * 0.9;
         } else {
-            style = ArchStyle.WAVE;
-            radius = 3.2 + rng.nextDouble() * 1.4;
-            clearance = 14.5 + rng.nextDouble() * 4.0;
-            halfSpan = 17.0 + rng.nextDouble() * 10.0;
-            yWaveMax = 3.0 + rng.nextDouble() * 3.2;
-            xzWaveMax = 2.5 + rng.nextDouble() * 3.5;
-            halfSpan = Math.max(halfSpan, radius * 1.45 + 6.5);
+            style = FormationStyle.MESA;
+            radiusU = 22.0 + rng.nextDouble() * 12.0;
+            radiusV = 17.0 + rng.nextDouble() * 11.0;
+            height = 16.0 + rng.nextDouble() * 10.0;
+            topExp = 3.8 + rng.nextDouble() * 1.6;
         }
+        // Global size variation: small outcrops next to broad massifs.
+        double sizeScale = 0.80 + rng.nextDouble() * 0.40;
+        radiusU *= sizeScale;
+        radiusV *= sizeScale;
+        height *= sizeScale;
+        // Random orientation with a very gentle regional bias.
+        double yaw = this.noise.noise2(centerX * 0.0020 + 4.1, centerZ * 0.0020 - 6.3) * 0.9
+            + rng.nextDouble() * Math.PI;
 
-        double yaw = 0.48
-            + 0.38 * noise.noise2(centerX * 0.0023 + 9.4, centerZ * 0.0023 - 3.1)
-            + (rng.nextDouble() - 0.5) * 0.65;
-        double bend = (rng.nextDouble() * 2.0 - 1.0) * 0.16 * halfSpan;
-        double warpPhase = rng.nextDouble() * 64.0;
-        double asymmetry = (rng.nextDouble() - 0.5) * 0.34;
+        double baseY = baseHeightCont(centerX, centerZ);
+        Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
 
-        // 58% single, 30% twin (two parallel spans), 12% gallery (three spans sharing the same rock field).
-        double extraRoll = rng.nextDouble();
-        int extraCount = extraRoll < 0.58 ? 0 : (extraRoll < 0.88 ? 1 : 2);
-
-        List<Arc> arcs = new ArrayList<>(1 + extraCount);
-        arcs.add(buildArcChecked(centerX, centerZ, yaw, halfSpan, radius, clearance, bend, warpPhase, asymmetry, yWaveMax, xzWaveMax, rng));
-        if (extraCount > 0) {
-            double dx = Math.cos(yaw);
-            double dz = Math.sin(yaw);
-            double nx = -dz;
-            double nz = dx;
-            double side0 = rng.nextBoolean() ? 1.0 : -1.0;
-            for (int k = 0; k < extraCount; k++) {
-                double side = k == 0 ? side0 : -side0;
-                double radius2 = radius * (0.72 + rng.nextDouble() * 0.18);
-                double clearance2;
-                if (style == ArchStyle.TALL) {
-                    clearance2 = Math.max(12.0, clearance * (0.62 + rng.nextDouble() * 0.28));
-                } else if (style == ArchStyle.WAVE) {
-                    clearance2 = Math.max(11.0, clearance * (0.78 + rng.nextDouble() * 0.25));
-                } else {
-                    clearance2 = Math.max(11.0, clearance * (0.68 + rng.nextDouble() * 0.25));
-                }
-                double halfSpan2 = Math.max(halfSpan * (0.62 + rng.nextDouble() * 0.20), radius2 * 1.35 + 6.0);
-                double separation = (radius + radius2) * (1.40 + rng.nextDouble() * 0.25);
-                double axisShift = (rng.nextDouble() - 0.5) * 0.24 * halfSpan;
-                double yaw2 = yaw + (rng.nextDouble() - 0.5) * 0.14;
-                double bend2 = (rng.nextDouble() * 2.0 - 1.0) * 0.12 * halfSpan2;
-                double phase2 = rng.nextDouble() * 64.0;
-                double asymmetry2 = (rng.nextDouble() - 0.5) * 0.30;
-                double yWave2 = yWaveMax * (0.6 + rng.nextDouble() * 0.5);
-                double xzWave2 = xzWaveMax * (0.6 + rng.nextDouble() * 0.5);
-                double cx2 = centerX + nx * separation * side + dx * axisShift;
-                double cz2 = centerZ + nz * separation * side + dz * axisShift;
-                arcs.add(buildArcChecked(cx2, cz2, yaw2, halfSpan2, radius2, clearance2, bend2, phase2, asymmetry2, yWave2, xzWave2, rng));
+        // 0-3 smaller sibling cups around the main one. They are merged with the main cup BEFORE noise carving,
+        // so they form shoulders / attached lobes of one continuous rock volume.
+        double satRoll = rng.nextDouble();
+        int satCount = satRoll < 0.25 ? 0 : (satRoll < 0.65 ? 1 : (satRoll < 0.90 ? 2 : 3));
+        Cup[] satellites = new Cup[satCount];
+        for (int k = 0; k < satCount; k++) {
+            double angle = rng.nextDouble() * Math.PI * 2.0;
+            double du = Math.cos(angle);
+            double dv = Math.sin(angle);
+            double rDirMain = 1.0 / Math.sqrt((du / radiusU) * (du / radiusU) + (dv / radiusV) * (dv / radiusV));
+            double dirX = du * main.cosYaw - dv * main.sinYaw;
+            double dirZ = du * main.sinYaw + dv * main.cosYaw;
+            double sYaw = rng.nextDouble() * Math.PI;
+            // 45% of siblings are stacked "tier" caps embedded into the flank of the main cup (they get a closed
+            // underside, producing overhanging terraces / mushroom shoulders like stacked cups); the rest are
+            // ground-rooted smaller cups merged at the base.
+            boolean tier = rng.nextDouble() < 0.45;
+            if (tier) {
+                double dist = (0.35 + rng.nextDouble() * 0.45) * rDirMain;
+                double scx = centerX + dirX * dist;
+                double scz = centerZ + dirZ * dist;
+                double level = 0.30 + rng.nextDouble() * 0.38;
+                double sBaseY = baseY + height * level;
+                double sHeight = height * (0.26 + rng.nextDouble() * 0.20);
+                double sRadiusU = radiusU * (0.45 + rng.nextDouble() * 0.30);
+                double sRadiusV = radiusV * (0.45 + rng.nextDouble() * 0.30);
+                double sTopExp = 2.2 + rng.nextDouble() * 1.1;
+                satellites[k] = new Cup(scx, scz, sYaw, sRadiusU, sRadiusV, sHeight, sTopExp, sBaseY, false, rng);
+            } else {
+                double dist = (0.55 + rng.nextDouble() * 0.45) * rDirMain;
+                double scx = centerX + dirX * dist;
+                double scz = centerZ + dirZ * dist;
+                boolean medium = rng.nextDouble() < 0.25;
+                double sHeight = medium ? 7.0 + rng.nextDouble() * 5.0 : 3.6 + rng.nextDouble() * 3.4;
+                double sRadiusU = sHeight * (1.35 + rng.nextDouble() * 0.95);
+                double sRadiusV = sHeight * (1.25 + rng.nextDouble() * 0.95);
+                double sTopExp = 2.0 + rng.nextDouble() * 1.2;
+                satellites[k] = new Cup(scx, scz, sYaw, sRadiusU, sRadiusV, sHeight, sTopExp,
+                    baseHeightCont(scx, scz), true, rng);
             }
         }
 
-        if (overlapsOasis(arcs)) {
+        Formation formation = new Formation(this, cellX, cellZ, style, main, satellites, rng, false);
+
+        // Keep oases clear of the formation's reach (shore ring stays visible and pools stay open).
+        List<Oasis> oases = oasesNear((int) Math.floor(formation.minX), (int) Math.floor(formation.minZ),
+            (int) Math.ceil(formation.maxX), (int) Math.ceil(formation.maxZ));
+        for (int i = 0; i < oases.size(); i++) {
+            Oasis oasis = oases.get(i);
+            double extra = oasis.avoidanceRadius();
+            for (int c = 0; c < formation.cups.length; c++) {
+                if (formation.cups[c].overlapsEllipse(oasis.centerX, oasis.centerZ, extra)) {
+                    return null;
+                }
+            }
+        }
+
+        formation.tuneCarveBias(this);
+        return formation;
+    }
+
+    private Formation computeKnob(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, KNOB_SALT, cellX, cellZ), 0xC6BC2796L, 0L, 0L));
+        if (rng.nextDouble() > KNOB_CHANCE) {
             return null;
         }
-        return new ArchSite(cellX, cellZ, style, centerX, centerZ, yaw, radius, clearance, halfSpan, bend, arcs);
-    }
+        double centerX = cellX * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
+        double centerZ = cellZ * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
+        // 90% are low bumps 3.2-6.6 blocks tall; 10% are medium 7-10 block knobs.
+        double height = rng.nextDouble() < 0.10 ? 7.0 + rng.nextDouble() * 3.0 : 3.2 + rng.nextDouble() * 3.4;
+        double radiusU = height * (1.35 + rng.nextDouble() * 0.95);
+        double radiusV = height * (1.25 + rng.nextDouble() * 0.95);
+        double topExp = 2.0 + rng.nextDouble() * 1.1;
+        double yaw = rng.nextDouble() * Math.PI;
+        double baseY = baseHeightCont(centerX, centerZ);
+        Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
 
-    private boolean overlapsOasis(List<Arc> arcs) {
-        for (int a = 0; a < arcs.size(); a++) {
-            Arc arc = arcs.get(a);
-            List<Oasis> oases = oasesNear((int) Math.floor(arc.minX), (int) Math.floor(arc.minZ),
-                (int) Math.ceil(arc.maxX), (int) Math.ceil(arc.maxZ));
-            for (int i = 0; i < oases.size(); i++) {
-                Oasis oasis = oases.get(i);
-                double avoid = arc.maxRadius * 1.10 + oasis.avoidanceRadius() + 3.0;
-                if (arc.minHorizontalDistanceSq(oasis.centerX, oasis.centerZ) < avoid * avoid) {
-                    return true;
-                }
+        // Do not bury oasis pools under knobs.
+        List<Oasis> oases = oasesNear((int) Math.floor(centerX - radiusU - 16.0), (int) Math.floor(centerZ - radiusV - 16.0),
+            (int) Math.ceil(centerX + radiusU + 16.0), (int) Math.ceil(centerZ + radiusV + 16.0));
+        for (int i = 0; i < oases.size(); i++) {
+            if (main.overlapsEllipse(oases.get(i).centerX, oases.get(i).centerZ, 5.0)) {
+                return null;
             }
         }
-        return false;
+
+        return new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true);
     }
 
-    /**
-     * Builds one swept rock span. The centreline is a quadratic Bezier from one buried foot to the other with
-     * low-frequency sine waves layered on top:
-     * <ul>
-     *     <li>a vertical wave (plus a weaker second harmonic) lifts or lowers sections of the span, so one arch can
-     *     have a high crest, saddles and humps instead of one symmetric dome;</li>
-     *     <li>a horizontal wave bends the span out of plane;</li>
-     *     <li>two radius waves modulate the tube thickness along its length, producing thin, eroded sections and
-     *     thicker buttress knuckles while keeping a sane minimum thickness.</li>
-     * </ul>
-     */
-    /**
-     * Builds a span and validates that a comfortable walking gate (at least 9 blocks wide and 8 blocks tall) remains
-     * open beneath its apex. If the wavy / leaning shape crowds that passage, the same arc is rebuilt with damped
-     * waves so the silhouette suffers less, never the playable opening.
-     */
-    private Arc buildArcChecked(double centerX, double centerZ, double yaw, double halfSpan, double radius,
-                                double clearance, double bend, double warpPhase, double asymmetry,
-                                double yWaveMax, double xzWaveMax, SiteRandom rng) {
-        double[] damps = {1.0, 0.65, 0.40, 0.25};
-        Arc fallback = null;
-        for (int attempt = 0; attempt < damps.length; attempt++) {
-            double damp = damps[attempt];
-            Arc arc = buildArc(centerX, centerZ, yaw, halfSpan, radius, clearance, bend, warpPhase, asymmetry,
-                yWaveMax * damp, xzWaveMax * damp, damp, rng);
-            fallback = arc;
-            if (hasOpenPassage(arc)) {
-                return arc;
-            }
-        }
-        return fallback;
-    }
-
-    /** Checks a vertical gate perpendicular to the span beneath the apex: 9 wide x 8 tall must be free of arch rock. */
-    private boolean hasOpenPassage(Arc arc) {
-        int ground = (int) Math.floor(baseHeightCont(arc.apexX, arc.apexZ));
-        double perpX = -arc.chordDirZ;
-        double perpZ = arc.chordDirX;
-        for (double d = -4.5; d <= 4.5; d += 1.5) {
-            double px = arc.apexX + perpX * d;
-            double pz = arc.apexZ + perpZ * d;
-            for (int y = ground + 2; y <= ground + 8; y++) {
-                if (arc.contains(px, y + 0.5, pz)) {
-                    return false;
-                }
-            }
-        }
-        int firstSolid = -1;
-        for (int y = ground + 9; y < ground + 90; y++) {
-            if (arc.contains(arc.apexX, y + 0.5, arc.apexZ)) {
-                firstSolid = y;
-                break;
-            }
-        }
-        if (firstSolid < 0) {
-            return false;
-        }
-        // Under the apex column the first rock must sit above the gate, i.e. no stray belly of the arc dips into it.
-        for (int y = ground + 2; y <= ground + 8; y++) {
-            if (arc.contains(arc.apexX, y + 0.5, arc.apexZ)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private Arc buildArc(double centerX, double centerZ, double yaw, double halfSpan, double radius,
-                         double clearance, double bend, double warpPhase, double asymmetry,
-                         double yWaveMax, double xzWaveMax, double leanDamp, SiteRandom rng) {
-        double yAmp = yWaveMax * (0.45 + 0.55 * rng.nextDouble());
-        double yFreq = 1.0 + rng.nextDouble() * 1.8;
-        double yPhase = rng.nextDouble() * Math.PI * 2.0;
-        double y2Amp = yAmp * (0.25 + 0.25 * rng.nextDouble());
-        double y2Freq = yFreq * (1.7 + rng.nextDouble() * 1.1);
-        double y2Phase = rng.nextDouble() * Math.PI * 2.0;
-
-        double xzAmp = xzWaveMax * (0.4 + 0.6 * rng.nextDouble());
-        double xzFreq = 0.6 + rng.nextDouble() * 1.4;
-        double xzPhase = rng.nextDouble() * Math.PI * 2.0;
-        double axisAmp = xzWaveMax * 0.35 * (0.3 + 0.7 * rng.nextDouble());
-        double axisFreq = 0.8 + rng.nextDouble() * 1.6;
-        double axisPhase = rng.nextDouble() * Math.PI * 2.0;
-
-        double rAmp1 = 0.12 + rng.nextDouble() * 0.18;
-        double rFreq1 = 1.0 + rng.nextDouble() * 1.8;
-        double rPhase1 = rng.nextDouble() * Math.PI * 2.0;
-        double rAmp2 = 0.04 + rng.nextDouble() * 0.08;
-        double rFreq2 = 2.2 + rng.nextDouble() * 2.2;
-        double rPhase2 = rng.nextDouble() * Math.PI * 2.0;
-
-        // A random lean shifts the upper part of the span sideways (arbitrary horizontal orientation).
-        double leanX = (rng.nextDouble() * 2.0 - 1.0) * 0.20 * leanDamp;
-        double leanZ = (rng.nextDouble() * 2.0 - 1.0) * 0.20 * leanDamp;
-
-        double dx = Math.cos(yaw);
-        double dz = Math.sin(yaw);
-        double nx = -dz;
-        double nz = dx;
-        double p0x = centerX - dx * halfSpan;
-        double p0z = centerZ - dz * halfSpan;
-        double p2x = centerX + dx * halfSpan;
-        double p2z = centerZ + dz * halfSpan;
-        double p1x = centerX + nx * bend;
-        double p1z = centerZ + nz * bend;
-
-        double bury = 4.0 + 0.30 * radius;
-        double foot0 = baseHeightCont(p0x, p0z) - bury;
-        double foot2 = baseHeightCont(p2x, p2z) - bury;
-        double footMid = 0.5 * (foot0 + foot2);
-        double apexTarget = baseHeightCont(centerX, centerZ) + clearance + radius;
-        double p1y = 2.0 * apexTarget - footMid;
-
-        BoundaryWaves boundary = new BoundaryWaves(rng, radius);
-        ErosionLayers erosion = new ErosionLayers(rng, radius);
-        int count = 24;
-        double[] xs = new double[count];
-        double[] ys = new double[count];
-        double[] zs = new double[count];
-        double[] rs = new double[count];
-        double twoPi = Math.PI * 2.0;
-        for (int i = 0; i < count; i++) {
-            double t = i / (double) (count - 1);
-            double mt = 1.0 - t;
-            double qx = mt * mt * p0x + 2.0 * mt * t * p1x + t * t * p2x;
-            double qy = mt * mt * foot0 + 2.0 * mt * t * p1y + t * t * foot2;
-            double qz = mt * mt * p0z + 2.0 * mt * t * p1z + t * t * p2z;
-            double sine = Math.sin(Math.PI * t);
-            double window = sine * Math.sqrt(sine); // zero at both feet, wide plateau in the middle
-
-            double waveY = yAmp * Math.sin(twoPi * yFreq * t + yPhase)
-                + y2Amp * Math.sin(twoPi * y2Freq * t + y2Phase);
-            double waveXZ = xzAmp * Math.sin(twoPi * xzFreq * t + xzPhase);
-            double waveAxis = axisAmp * Math.sin(twoPi * axisFreq * t + axisPhase);
-            double relHeight = qy - footMid;
-            xs[i] = qx + nx * window * waveXZ + dx * window * waveAxis + leanX * relHeight;
-            ys[i] = qy + window * waveY;
-            zs[i] = qz + nz * window * waveXZ + dz * window * waveAxis + leanZ * relHeight;
-
-            double edge = 1.0 - 2.0 * t;
-            double thickness = 1.0 + 0.20 * edge * edge + asymmetry * (-edge)
-                + window * rAmp1 * Math.sin(twoPi * rFreq1 * t + rPhase1)
-                + window * rAmp2 * Math.sin(twoPi * rFreq2 * t + rPhase2);
-            rs[i] = radius * Math.max(0.66, thickness);
-        }
-        return new Arc(xs, ys, zs, rs, boundary, erosion, this.noise, warpPhase);
-    }
-    /** All arch arcs whose bounding boxes intersect the horizontal box. */
-    public List<Arc> arcsNear(int minX, int minZ, int maxX, int maxZ) {
+    /** All formations (large sites + small knobs) whose bounding boxes intersect the horizontal box. */
+    public List<Formation> formationsNear(int minX, int minZ, int maxX, int maxZ) {
+        List<Formation> out = new ArrayList<>();
         int cellMinX = Math.floorDiv(minX - ARCH_FOOTPRINT_MARGIN, ARCH_CELL);
         int cellMaxX = Math.floorDiv(maxX + ARCH_FOOTPRINT_MARGIN, ARCH_CELL);
         int cellMinZ = Math.floorDiv(minZ - ARCH_FOOTPRINT_MARGIN, ARCH_CELL);
         int cellMaxZ = Math.floorDiv(maxZ + ARCH_FOOTPRINT_MARGIN, ARCH_CELL);
-        List<Arc> out = new ArrayList<>();
         for (int cx = cellMinX; cx <= cellMaxX; cx++) {
             for (int cz = cellMinZ; cz <= cellMaxZ; cz++) {
-                ArchSite site = archSiteAt(cx, cz);
-                if (site == null) {
-                    continue;
+                Formation formation = formationAt(cx, cz);
+                if (formation != null && formation.intersectsXZ(minX, minZ, maxX, maxZ)) {
+                    out.add(formation);
                 }
-                for (int i = 0; i < site.arcs.size(); i++) {
-                    Arc arc = site.arcs.get(i);
-                    if (arc.intersectsXZ(minX, minZ, maxX, maxZ)) {
-                        out.add(arc);
-                    }
+            }
+        }
+        int knobMinX = Math.floorDiv(minX - KNOB_MARGIN, KNOB_CELL);
+        int knobMaxX = Math.floorDiv(maxX + KNOB_MARGIN, KNOB_CELL);
+        int knobMinZ = Math.floorDiv(minZ - KNOB_MARGIN, KNOB_CELL);
+        int knobMaxZ = Math.floorDiv(maxZ + KNOB_MARGIN, KNOB_CELL);
+        for (int cx = knobMinX; cx <= knobMaxX; cx++) {
+            for (int cz = knobMinZ; cz <= knobMaxZ; cz++) {
+                Formation knob = knobAt(cx, cz);
+                if (knob != null && knob.intersectsXZ(minX, minZ, maxX, maxZ)) {
+                    out.add(knob);
                 }
             }
         }
         return out;
     }
 
-    /** Finds the arch site whose centre is closest to the query point, searching at most maxCellRadius grid cells. */
-    public ArchSite nearestArchSite(int x, int z, int maxCellRadius) {
+    /** Finds the closest large formation (ignores small knobs), searching at most maxCellRadius grid cells. */
+    public Formation nearestFormation(int x, int z, int maxCellRadius) {
         int baseCellX = Math.floorDiv(x, ARCH_CELL);
         int baseCellZ = Math.floorDiv(z, ARCH_CELL);
-        ArchSite best = null;
+        Formation best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int radius = 0; radius <= maxCellRadius; radius++) {
             for (int cx = baseCellX - radius; cx <= baseCellX + radius; cx++) {
@@ -661,16 +588,16 @@ public final class ArchDesertField {
                     if (radius > 0 && Math.abs(cx - baseCellX) != radius && Math.abs(cz - baseCellZ) != radius) {
                         continue;
                     }
-                    ArchSite site = archSiteAt(cx, cz);
-                    if (site == null) {
+                    Formation formation = formationAt(cx, cz);
+                    if (formation == null) {
                         continue;
                     }
-                    double ddx = site.centerX - x;
-                    double ddz = site.centerZ - z;
+                    double ddx = formation.centerX - x;
+                    double ddz = formation.centerZ - z;
                     double distance = ddx * ddx + ddz * ddz;
                     if (distance < bestDistance) {
                         bestDistance = distance;
-                        best = site;
+                        best = formation;
                     }
                 }
             }
@@ -679,6 +606,29 @@ public final class ArchDesertField {
             }
         }
         return best;
+    }
+
+    /** Samples what fraction of the formation envelope (union of cup reaches above terrain) is solid rock. */
+    double sampleSolidFraction(Formation formation) {
+        int solid = 0;
+        int total = 0;
+        double stepXZ = 5.0;
+        double stepY = 4.0;
+        for (double x = formation.minX; x <= formation.maxX; x += stepXZ) {
+            for (double z = formation.minZ; z <= formation.maxZ; z += stepXZ) {
+                if (!formation.inEnvelope(x, z)) {
+                    continue;
+                }
+                int ground = (int) Math.floor(baseHeight((int) Math.floor(x), (int) Math.floor(z)));
+                for (double y = ground + 2.0; y <= formation.maxY; y += stepY) {
+                    total++;
+                    if (formation.contains(x, y, z)) {
+                        solid++;
+                    }
+                }
+            }
+        }
+        return total == 0 ? 0.0 : solid / (double) total;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -698,25 +648,15 @@ public final class ArchDesertField {
     ) {
     }
 
-    public enum ArchStyle {
-        BRIDGE,
-        TALL,
-        WAVE
-    }
-
-    public record ArchSite(
-        long cellX,
-        long cellZ,
-        ArchStyle style,
-        double centerX,
-        double centerZ,
-        double yaw,
-        double radius,
-        double clearance,
-        double halfSpan,
-        double bend,
-        List<Arc> arcs
-    ) {
+    public enum FormationStyle {
+        /** Rounded inverted-cup hill, the base archetype. */
+        CUP,
+        /** Narrow elongated massif: carve layers often punch window-like openings through it. */
+        FIN,
+        /** Broader, lower, flat-topped mesa with steep wavy sides. */
+        MESA,
+        /** Small frequent low bump / cup (3-6 blocks tall, rarely up to 10). */
+        KNOB
     }
 
     /** Small closed oasis basin. Distances are normalised elliptical radii (s = 1 at the nominal pond edge). */
@@ -775,325 +715,451 @@ public final class ArchDesertField {
         }
     }
 
-    /** A swept tube along a sampled quadratic Bezier curve. Solid where the distance to the polyline is within radius. */
-    public static final class Arc {
-        private final double[] xs;
-        private final double[] ys;
-        private final double[] zs;
-        private final double[] radii;
-        private final double[] segX;
-        private final double[] segY;
-        private final double[] segZ;
-        private final double[] invLen2;
-        private final BoundaryWaves boundary;
-        private final ErosionLayers erosion;
-        private final SeedNoise warp;
-        private final double phase;
+    /**
+     * One upside-down-cup primitive. The footprint is an ellipse that shrinks with height like a rounded cup.
+     * Its top is displaced by waves along local u and v (plus diagonal waves), and each of the four sides
+     * (+u, -u, +v, -v) is displaced by wave noise over (tangential coordinate, height).
+     */
+    static final class Cup {
+        private static final int SIDE_COUNT = 4;
+        private static final int SIDE_TERMS = 3;
+
+        final double centerX;
+        final double centerZ;
+        final double yaw;
+        final double cosYaw;
+        final double sinYaw;
+        final double radiusU;
+        final double radiusV;
+        final double height;
+        final double topExp;
+        final double baseY;
+        /** Ground-rooted cups continue their footprint down forever (buried skirt); tier cups close below baseY. */
+        final boolean rooted;
+
+        private final int topN = 4;
+        private final double[] topAmp = new double[4];
+        private final double[] topKu = new double[4];
+        private final double[] topKv = new double[4];
+        private final double[] topPh = new double[4];
+        final double topMaxAmp;
+
+        private final double[] sideBias = new double[SIDE_COUNT];
+        private final double[][] sideAmp = new double[SIDE_COUNT][SIDE_TERMS];
+        private final double[][] sideKT = new double[SIDE_COUNT][SIDE_TERMS];
+        private final double[][] sideKY = new double[SIDE_COUNT][SIDE_TERMS];
+        private final double[][] sidePh = new double[SIDE_COUNT][SIDE_TERMS];
+        final double sideOutU;
+        final double sideOutV;
+        final double extent;
+
+        Cup(double centerX, double centerZ, double yaw, double radiusU, double radiusV,
+            double height, double topExp, double baseY, boolean rooted, SiteRandom rng) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.yaw = yaw;
+            this.cosYaw = Math.cos(yaw);
+            this.sinYaw = Math.sin(yaw);
+            this.radiusU = radiusU;
+            this.radiusV = radiusV;
+            this.height = height;
+            this.topExp = topExp;
+            this.baseY = baseY;
+            this.rooted = rooted;
+            double twoPi = Math.PI * 2.0;
+
+            // Top waves: one along u, one along v, two diagonal waves with different wavelengths.
+            double topUnit = height * (0.055 + rng.nextDouble() * 0.055);
+            double topMax = 0.0;
+            for (int i = 0; i < this.topN; i++) {
+                double amp;
+                double ku;
+                double kv;
+                if (i == 0) {
+                    amp = topUnit * (0.8 + rng.nextDouble() * 0.8);
+                    double lambda = 10.0 + rng.nextDouble() * 22.0;
+                    ku = (rng.nextBoolean() ? 1.0 : -1.0) * twoPi / lambda;
+                    kv = 0.0;
+                } else if (i == 1) {
+                    amp = topUnit * (0.8 + rng.nextDouble() * 0.8);
+                    double lambda = 10.0 + rng.nextDouble() * 22.0;
+                    ku = 0.0;
+                    kv = (rng.nextBoolean() ? 1.0 : -1.0) * twoPi / lambda;
+                } else {
+                    double angle = rng.nextDouble() * twoPi;
+                    double lambda = i == 2 ? 12.0 + rng.nextDouble() * 20.0 : 7.0 + rng.nextDouble() * 10.0;
+                    amp = topUnit * (i == 2 ? 0.6 + rng.nextDouble() * 0.8 : 0.25 + rng.nextDouble() * 0.45);
+                    ku = Math.cos(angle) * twoPi / lambda;
+                    kv = Math.sin(angle) * twoPi / lambda;
+                }
+                this.topAmp[i] = amp;
+                this.topKu[i] = ku;
+                this.topKv[i] = kv;
+                this.topPh[i] = rng.nextDouble() * twoPi;
+                topMax += amp;
+            }
+            this.topMaxAmp = topMax;
+
+            // Four independent side waves so each side bulges, pinches and overhangs on its own.
+            double minRadius = Math.min(radiusU, radiusV);
+            double sideScale = 0.65 + rng.nextDouble() * 0.75;
+            double sideAmpUnit = 0.18 + 0.05 * Math.min(minRadius, 28.0);
+            for (int s = 0; s < SIDE_COUNT; s++) {
+                double tangentRadius = s < 2 ? radiusU : radiusV;
+                this.sideBias[s] = (rng.nextDouble() * 2.0 - 1.0) * (0.06 + rng.nextDouble() * 0.12) * tangentRadius;
+                for (int k = 0; k < SIDE_TERMS; k++) {
+                    this.sideAmp[s][k] = sideScale * sideAmpUnit * (0.55 + rng.nextDouble() * 0.75);
+                    double lambdaT = 9.0 + rng.nextDouble() * 18.0;
+                    double lambdaY = 8.0 + rng.nextDouble() * 16.0;
+                    this.sideKT[s][k] = (rng.nextBoolean() ? 1.0 : -1.0) * twoPi / lambdaT;
+                    this.sideKY[s][k] = (rng.nextBoolean() ? 1.0 : -1.0) * twoPi / lambdaY;
+                    this.sidePh[s][k] = rng.nextDouble() * twoPi;
+                }
+            }
+            this.sideOutU = Math.max(0.0, Math.max(sideMaxOut(0), sideMaxOut(1)));
+            this.sideOutV = Math.max(0.0, Math.max(sideMaxOut(2), sideMaxOut(3)));
+            this.extent = Math.max(radiusU + this.sideOutU, radiusV + this.sideOutV);
+        }
+
+        private double sideMaxOut(int side) {
+            double sum = this.sideBias[side];
+            for (int k = 0; k < SIDE_TERMS; k++) {
+                sum += this.sideAmp[side][k];
+            }
+            return sum;
+        }
+
+        /**
+         * Signed pre-noise boundary margin in blocks: positive inside the deformed cup. Points clearly outside the
+         * reach ellipse (with the noise allowance taken into account) return a large negative value.
+         */
+        double margin(double px, double py, double pz, double noiseAllowance) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double u = dx * this.cosYaw + dz * this.sinYaw;
+            double v = -dx * this.sinYaw + dz * this.cosYaw;
+            double qx = u / (this.radiusU + this.sideOutU + noiseAllowance);
+            double qy = v / (this.radiusV + this.sideOutV + noiseAllowance);
+            if (qx * qx + qy * qy > 1.0) {
+                return -1.0e9;
+            }
+
+            double top = 0.0;
+            for (int i = 0; i < this.topN; i++) {
+                top += this.topAmp[i] * Math.sin(this.topKu[i] * u + this.topKv[i] * v + this.topPh[i]);
+            }
+            double hy = py - this.baseY;
+            double t = (hy - top) / this.height;
+            if (t >= 1.0 || (!this.rooted && t <= -1.0)) {
+                return -1.0e9;
+            }
+            double rx;
+            double ry;
+            if (t <= 0.0 && this.rooted) {
+                rx = this.radiusU;
+                ry = this.radiusV;
+            } else {
+                double tt = t < 0.0 ? -t : t;
+                double tp = Math.pow(tt, this.topExp);
+                double s = Math.pow(1.0 - tp, 1.0 / this.topExp);
+                if (s <= 1.0e-4) {
+                    return -1.0e9;
+                }
+                rx = this.radiusU * s;
+                ry = this.radiusV * s;
+            }
+
+            double len = Math.sqrt(u * u + v * v);
+            double margin;
+            double side = 0.0;
+            if (len < 1.0e-6) {
+                margin = Math.min(rx, ry);
+            } else {
+                double un = u / rx;
+                double vn = v / ry;
+                double rho = Math.sqrt(un * un + vn * vn);
+                double du = u / len;
+                double dv = v / len;
+                double a = du / rx;
+                double c = dv / ry;
+                double rDir = 1.0 / Math.sqrt(a * a + c * c);
+                margin = rDir * (1.0 - rho);
+
+                double nn = Math.sqrt(un * un + vn * vn);
+                double cu = un / nn;
+                double sv = vn / nn;
+                double wpu = cu > 0.0 ? cu : 0.0;
+                double wmu = cu < 0.0 ? -cu : 0.0;
+                double wpv = sv > 0.0 ? sv : 0.0;
+                double wmv = sv < 0.0 ? -sv : 0.0;
+                double wsum = wpu + wmu + wpv + wmv;
+                if (wpu > 0.0) {
+                    side += wpu * (this.sideBias[0] + evalSide(0, v, hy));
+                }
+                if (wmu > 0.0) {
+                    side += wmu * (this.sideBias[1] + evalSide(1, v, hy));
+                }
+                if (wpv > 0.0) {
+                    side += wpv * (this.sideBias[2] + evalSide(2, u, hy));
+                }
+                if (wmv > 0.0) {
+                    side += wmv * (this.sideBias[3] + evalSide(3, u, hy));
+                }
+                side /= wsum;
+            }
+            double b = margin + side;
+            if (t > 0.0) {
+                double topMargin = this.height * (1.0 - t);
+                if (topMargin < b) {
+                    b = topMargin;
+                }
+            } else if (!this.rooted) {
+                double bottomMargin = this.height * (1.0 + t);
+                if (bottomMargin < b) {
+                    b = bottomMargin;
+                }
+            }
+            return b;
+        }
+
+        private double evalSide(int side, double tangent, double hy) {
+            double sum = 0.0;
+            for (int k = 0; k < SIDE_TERMS; k++) {
+                sum += this.sideAmp[side][k]
+                    * Math.sin(this.sideKT[side][k] * tangent + this.sideKY[side][k] * hy + this.sidePh[side][k]);
+            }
+            return sum;
+        }
+
+        /** True if the point falls inside this cup's reach ellipse (no noise allowance). */
+        boolean reachContains(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double u = dx * this.cosYaw + dz * this.sinYaw;
+            double v = -dx * this.sinYaw + dz * this.cosYaw;
+            double qx = u / (this.radiusU + this.sideOutU);
+            double qy = v / (this.radiusV + this.sideOutV);
+            return qx * qx + qy * qy <= 1.0;
+        }
+
+        boolean overlapsEllipse(double px, double pz, double extra) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double u = dx * this.cosYaw + dz * this.sinYaw;
+            double v = -dx * this.sinYaw + dz * this.cosYaw;
+            double ex = this.radiusU + this.sideOutU + extra;
+            double ey = this.radiusV + this.sideOutV + extra;
+            return (u / ex) * (u / ex) + (v / ey) * (v / ey) < 1.0;
+        }
+    }
+
+    /**
+     * One sculpted rock formation: a main cup plus optional sibling cups merged at the solid level before the
+     * shared three-layer spatial noise carves / refills the volume.
+     */
+    public static final class Formation {
+        public final long cellX;
+        public final long cellZ;
+        public final FormationStyle style;
+        public final double centerX;
+        public final double centerZ;
+        public final double yaw;
+        public final double radiusU;
+        public final double radiusV;
+        public final double height;
         public final double minX;
         public final double maxX;
         public final double minY;
         public final double maxY;
         public final double minZ;
         public final double maxZ;
-        public final double maxRadius;
-        /** Horizontal chord direction (foot 0 towards foot N) and apex position, useful for diagnostics / previews. */
-        public final double chordDirX;
-        public final double chordDirZ;
-        public final double apexX;
-        public final double apexZ;
-        public final double apexY;
-        public final double footRadius;
-        public final double apexRadius;
+        public final boolean knob;
+        /** Main cup's horizontal reach including side waves and additive noise (display / sampling helpers). */
+        public final double reachU;
+        public final double reachV;
 
-        Arc(double[] xs, double[] ys, double[] zs, double[] radii, BoundaryWaves boundary, ErosionLayers erosion,
-            SeedNoise warp, double phase) {
-            this.xs = xs;
-            this.ys = ys;
-            this.zs = zs;
-            this.radii = radii;
-            this.boundary = boundary;
-            this.erosion = erosion;
-            this.warp = warp;
-            this.phase = phase;
-            int n = xs.length;
-            double cdx = xs[n - 1] - xs[0];
-            double cdz = zs[n - 1] - zs[0];
-            double cdLen = Math.sqrt(cdx * cdx + cdz * cdz);
-            this.chordDirX = cdLen > 1.0E-9 ? cdx / cdLen : 1.0;
-            this.chordDirZ = cdLen > 1.0E-9 ? cdz / cdLen : 0.0;
-            int mid = n / 2;
-            this.apexX = xs[mid];
-            this.apexZ = zs[mid];
-            this.apexY = ys[mid];
-            this.apexRadius = radii[mid];
-            this.footRadius = Math.max(radii[0], radii[n - 1]);
-            this.segX = new double[n - 1];
-            this.segY = new double[n - 1];
-            this.segZ = new double[n - 1];
-            this.invLen2 = new double[n - 1];
-            double rMax = 0.0;
-            for (int i = 0; i < n - 1; i++) {
-                double sx = xs[i + 1] - xs[i];
-                double sy = ys[i + 1] - ys[i];
-                double sz = zs[i + 1] - zs[i];
-                this.segX[i] = sx;
-                this.segY[i] = sy;
-                this.segZ[i] = sz;
-                double len2 = sx * sx + sy * sy + sz * sz;
-                this.invLen2[i] = len2 > 1.0E-9 ? 1.0 / len2 : 0.0;
+        final Cup[] cups;
+        private final SeedNoise noise;
+        private final SculptLayers sculpt;
+        private double carveBias;
+
+        Formation(ArchDesertField field, long cellX, long cellZ, FormationStyle style,
+                  Cup main, Cup[] satellites, SiteRandom rng, boolean knob) {
+            this.cellX = cellX;
+            this.cellZ = cellZ;
+            this.style = style;
+            this.knob = knob;
+            this.centerX = main.centerX;
+            this.centerZ = main.centerZ;
+            this.yaw = main.yaw;
+            this.radiusU = main.radiusU;
+            this.radiusV = main.radiusV;
+            this.height = main.height;
+            this.cups = new Cup[1 + satellites.length];
+            this.cups[0] = main;
+            System.arraycopy(satellites, 0, this.cups, 1, satellites.length);
+            this.noise = field.noise;
+
+            double baseScale = 0.5 * (main.radiusU + main.radiusV);
+            double sculptScale = (knob ? 0.62 : 1.0) * baseScale;
+            this.sculpt = new SculptLayers(rng, sculptScale);
+            this.carveBias = this.sculpt.ampLarge * (0.02 + rng.nextDouble() * 0.10) + this.sculpt.ampMid * 0.05;
+            if (knob) {
+                this.carveBias = this.sculpt.ampLarge * 0.12 + this.sculpt.ampMid * 0.05;
             }
-            double bx0 = Double.MAX_VALUE, bx1 = -Double.MAX_VALUE;
-            double by0 = Double.MAX_VALUE, by1 = -Double.MAX_VALUE;
-            double bz0 = Double.MAX_VALUE, bz1 = -Double.MAX_VALUE;
-            for (int i = 0; i < n; i++) {
-                rMax = Math.max(rMax, radii[i]);
-                bx0 = Math.min(bx0, xs[i]);
-                bx1 = Math.max(bx1, xs[i]);
-                by0 = Math.min(by0, ys[i]);
-                by1 = Math.max(by1, ys[i]);
-                bz0 = Math.min(bz0, zs[i]);
-                bz1 = Math.max(bz1, zs[i]);
+
+            double maxAdd = this.sculpt.maxAdd;
+            // Carve bias can be negative (adds rock), so allow up to 1.65 * maxAdd of outward rock growth when
+            // computing bounding boxes and quick-reject ellipses.
+            double boundsAdd = 1.65 * maxAdd + 2.0;
+            double bx0 = Double.MAX_VALUE;
+            double bx1 = -Double.MAX_VALUE;
+            double bz0 = Double.MAX_VALUE;
+            double bz1 = -Double.MAX_VALUE;
+            double by0 = Double.MAX_VALUE;
+            double by1 = -Double.MAX_VALUE;
+            for (int i = 0; i < this.cups.length; i++) {
+                Cup cup = this.cups[i];
+                double r = cup.extent + boundsAdd;
+                bx0 = Math.min(bx0, cup.centerX - r);
+                bx1 = Math.max(bx1, cup.centerX + r);
+                bz0 = Math.min(bz0, cup.centerZ - r);
+                bz1 = Math.max(bz1, cup.centerZ + r);
+                if (cup.rooted) {
+                    by0 = Math.min(by0, cup.baseY - 30.0);
+                } else {
+                    by0 = Math.min(by0, cup.baseY - cup.height - cup.topMaxAmp - boundsAdd);
+                }
+                by1 = Math.max(by1, cup.baseY + cup.height + cup.topMaxAmp + boundsAdd + 2.0);
             }
-            double outerAdd = boundary.maxAmp + erosion.maxGrow;
-            double margin = rMax + outerAdd + 3.0; // + waves/growth + max warp displacement + block-centre slack
-            this.maxRadius = rMax + outerAdd;
-            this.minX = bx0 - margin;
-            this.maxX = bx1 + margin;
-            this.minY = by0 - margin;
-            this.maxY = by1 + margin;
-            this.minZ = bz0 - margin;
-            this.maxZ = bz1 + margin;
+            this.minX = bx0;
+            this.maxX = bx1;
+            this.minZ = bz0;
+            this.maxZ = bz1;
+            this.minY = by0;
+            this.maxY = by1;
+            this.reachU = main.extent + boundsAdd;
+            this.reachV = main.extent + boundsAdd;
+        }
+
+        public int cupCount() {
+            return this.cups.length;
+        }
+
+        /** Fraction of the pre-noise cup envelope (above terrain) that ends up solid after carving. */
+        public double solidFraction(ArchDesertField field) {
+            return field.sampleSolidFraction(this);
         }
 
         public boolean intersectsXZ(int minX, int minZ, int maxX, int maxZ) {
             return this.maxX >= minX && this.minX <= maxX + 1.0 && this.maxZ >= minZ && this.minZ <= maxZ + 1.0;
         }
 
-        public int sampleCount() {
-            return this.xs.length;
-        }
-
-        public double sampleX(int index) {
-            return this.xs[index];
-        }
-
-        public double sampleY(int index) {
-            return this.ys[index];
-        }
-
-        public double sampleZ(int index) {
-            return this.zs[index];
-        }
-
-        public double sampleRadius(int index) {
-            return this.radii[index];
-        }
-
-        public boolean contains(double px, double py, double pz) {
-            if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY || pz < this.minZ || pz > this.maxZ) {
-                return false;
-            }
-            final double f = 1.0 / 30.0;
-            double wx = px + 2.2 * this.warp.noise2(px * f + this.phase, pz * f + py * 0.035 + 7.3);
-            double wz = pz + 2.2 * this.warp.noise2(px * f + 19.1, pz * f - this.phase + py * 0.035 + 3.7);
-            double wy = py + 1.2 * this.warp.noise2(px * f * 1.7 + 31.7, pz * f * 1.7 + this.phase);
-            double boundaryDelta = Double.NaN;
-            double erosionDelta = Double.NaN;
-            double maxAmp = this.boundary.maxAmp;
-            double maxGrow = this.erosion.maxGrow;
-            for (int i = 0; i < this.segX.length; i++) {
-                double ddx = wx - this.xs[i];
-                double ddy = wy - this.ys[i];
-                double ddz = wz - this.zs[i];
-                double t = (ddx * this.segX[i] + ddy * this.segY[i] + ddz * this.segZ[i]) * this.invLen2[i];
-                if (t < 0.0) {
-                    t = 0.0;
-                } else if (t > 1.0) {
-                    t = 1.0;
-                }
-                double ex = ddx - this.segX[i] * t;
-                double ey = ddy - this.segY[i] * t;
-                double ez = ddz - this.segZ[i] * t;
-                double d2 = ex * ex + ey * ey + ez * ez;
-                double r = this.radii[i] + (this.radii[i + 1] - this.radii[i]) * t;
-
-                // Protected connective core: waves and noise erosion can never shrink a section below this radius.
-                double core = Math.max(MIN_ROCK_RADIUS, r * CORE_RADIUS_FRACTION);
-                if (d2 <= core * core) {
-                    return true;
-                }
-                double outerLimit = r + maxAmp + maxGrow;
-                if (d2 > outerLimit * outerLimit) {
-                    continue;
-                }
-                if (Double.isNaN(boundaryDelta)) {
-                    boundaryDelta = this.boundary.delta(px, py, pz);
-                }
-                // Positive boundary growth is capped relative to the local radius so nearby limbs never swell
-                // together and close an opening; carving is naturally bounded by the protected core below.
-                double body = Math.max(core, r + clamp(boundaryDelta, -0.58 * r, 0.42 * r));
-                double possibleOuter = body + maxGrow;
-                if (d2 > possibleOuter * possibleOuter) {
-                    continue;
-                }
-                if (Double.isNaN(erosionDelta)) {
-                    erosionDelta = Math.max(this.erosion.carve(this.warp, px, py, pz), -this.erosion.growCap);
-                }
-                double effective = Math.max(core, body - erosionDelta);
-                if (d2 <= effective * effective) {
+        boolean inEnvelope(double px, double pz) {
+            for (int i = 0; i < this.cups.length; i++) {
+                if (this.cups[i].reachContains(px, pz)) {
                     return true;
                 }
             }
             return false;
         }
 
-        double minHorizontalDistanceSq(double x, double z) {
-            double best = Double.MAX_VALUE;
-            for (int i = 0; i < this.xs.length - 1; i++) {
-                double ax = this.xs[i];
-                double az = this.zs[i];
-                double bx = this.xs[i + 1] - ax;
-                double bz = this.zs[i + 1] - az;
-                double len2 = bx * bx + bz * bz;
-                double t = len2 > 1.0E-9 ? ((x - ax) * bx + (z - az) * bz) / len2 : 0.0;
-                if (t < 0.0) {
-                    t = 0.0;
-                } else if (t > 1.0) {
-                    t = 1.0;
-                }
-                double dx = x - (ax + bx * t);
-                double dz = z - (az + bz * t);
-                best = Math.min(best, dx * dx + dz * dz);
+        void tuneCarveBias(ArchDesertField field) {
+            if (this.knob) {
+                return;
             }
-            return best;
+            for (int attempt = 0; attempt < 5; attempt++) {
+                double fraction = field.sampleSolidFraction(this);
+                if (fraction >= MIN_SOLID_FRACTION && fraction <= MAX_SOLID_FRACTION) {
+                    return;
+                }
+                double adjust = (fraction - TARGET_SOLID_FRACTION) * (0.5 * (this.radiusU + this.radiusV) + 12.0) * 1.4;
+                if (adjust > -0.4 && adjust < 0.4) {
+                    adjust = fraction > TARGET_SOLID_FRACTION ? 0.4 : -0.4;
+                }
+                this.carveBias = clamp(this.carveBias + adjust,
+                    -0.6 * this.sculpt.maxAdd, 0.9 * this.sculpt.maxAdd);
+            }
+        }
+
+        /**
+         * Solid test for a world-space point. First the merged cups (pre-carve) give a boundary margin, then
+         * the shared three spatial noise layers carve (positive) or add (negative) rock.
+         */
+        public boolean contains(double px, double py, double pz) {
+            if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY || pz < this.minZ || pz > this.maxZ) {
+                return false;
+            }
+            double maxAdd = this.sculpt.maxAdd;
+            double allowance = Math.max(0.0, maxAdd - this.carveBias);
+            double b = -1.0e9;
+            for (int i = 0; i < this.cups.length; i++) {
+                double candidate = this.cups[i].margin(px, py, pz, allowance);
+                if (candidate > b) {
+                    b = candidate;
+                }
+            }
+            if (b <= -allowance) {
+                return false;
+            }
+            double n = this.sculpt.value(this.noise, px, py, pz);
+            return b + n - this.carveBias > 0.0;
+        }
+    }
+
+    /**
+     * Three spatial noise layers applied to the already-deformed merged cup volume: large, medium and small.
+     * Positive values carve rock away, negative values fill it back in. Wavelengths adapt to small cups.
+     */
+    static final class SculptLayers {
+        final double ampLarge;
+        final double ampMid;
+        final double ampSmall;
+        final double freqLarge;
+        final double freqMid;
+        final double freqSmall;
+        final double offX;
+        final double offY;
+        final double offZ;
+        final double maxAdd;
+
+        SculptLayers(SiteRandom rng, double scaleRef) {
+            this.ampLarge = scaleRef * (0.26 + rng.nextDouble() * 0.14);
+            this.ampMid = scaleRef * (0.09 + rng.nextDouble() * 0.05);
+            this.ampSmall = scaleRef * (0.03 + rng.nextDouble() * 0.02);
+            double waveScale = clamp(scaleRef / 18.0, 0.32, 1.0);
+            double largeWave = (26.0 + rng.nextDouble() * 14.0) * Math.max(0.32, waveScale);
+            double midWave = (12.0 + rng.nextDouble() * 7.0) * Math.max(0.45, waveScale);
+            double smallWave = (5.0 + rng.nextDouble() * 3.0) * Math.max(0.65, waveScale);
+            this.freqLarge = 1.0 / largeWave;
+            this.freqMid = 1.0 / midWave;
+            this.freqSmall = 1.0 / smallWave;
+            this.offX = rng.nextDouble() * 240.0 - 120.0;
+            this.offY = rng.nextDouble() * 240.0 - 120.0;
+            this.offZ = rng.nextDouble() * 240.0 - 120.0;
+            this.maxAdd = this.ampLarge + this.ampMid + this.ampSmall;
+        }
+
+        double value(SeedNoise noise, double x, double y, double z) {
+            double large = clamp(noise.noise3(
+                (x + this.offX) * this.freqLarge,
+                (y + this.offY) * this.freqLarge,
+                (z + this.offZ) * this.freqLarge), -1.0, 1.0);
+            double mid = clamp(noise.noise3(
+                (x + this.offX * 0.41 + 37.1) * this.freqMid,
+                (y + this.offY * 0.63 + 21.7) * this.freqMid,
+                (z + this.offZ * 0.47 + 9.3) * this.freqMid), -1.0, 1.0);
+            double small = clamp(noise.noise3(
+                (x + this.offX * 0.23 + 13.3) * this.freqSmall,
+                (y + this.offY * 0.31 + 7.9) * this.freqSmall,
+                (z + this.offZ * 0.27 + 3.1) * this.freqSmall), -1.0, 1.0);
+            return this.ampLarge * large + this.ampMid * mid + this.ampSmall * small;
         }
     }
 
     // ---------------------------------------------------------------------------------------------
     // Deterministic PRNG + Perlin noise
     // ---------------------------------------------------------------------------------------------
-
-    /**
-     * Directional sine waves that perturb the rock/air boundary of a tube. Three waves are aligned with the world
-     * X / Y / Z axes and two more use arbitrary 3D orientations, so the same span gets rhythmic bulges and waists
-     * from several directions instead of a perfect swept circle.
-     */
-    static final class BoundaryWaves {
-        private final double[] dirX = new double[5];
-        private final double[] dirY = new double[5];
-        private final double[] dirZ = new double[5];
-        private final double[] freq = new double[5];
-        private final double[] phase = new double[5];
-        private final double[] amp = new double[5];
-        final double maxAmp;
-
-        BoundaryWaves(SiteRandom rng, double radius) {
-            // Slender arcs get proportionally gentler waviness so their openings stay readable.
-            double waveScale = Math.max(0.70, Math.min(1.0, radius / 4.2));
-            // X axis: long ripples running along X.
-            this.set(0, 1.0, 0.0, 0.0, 11.0 + rng.nextDouble() * 16.0, waveScale * (0.35 + rng.nextDouble() * 0.55), rng);
-            // Z axis: long ripples running along Z.
-            this.set(1, 0.0, 0.0, 1.0, 11.0 + rng.nextDouble() * 16.0, waveScale * (0.35 + rng.nextDouble() * 0.55), rng);
-            // Y axis: tighter horizontal erosion bands.
-            this.set(2, 0.0, 1.0, 0.0, 7.0 + rng.nextDouble() * 10.0, waveScale * (0.30 + rng.nextDouble() * 0.40), rng);
-            // Two arbitrary oblique plane orientations (random azimuth + elevation).
-            for (int i = 3; i < 5; i++) {
-                double azimuth = rng.nextDouble() * Math.PI * 2.0;
-                double elevation = (rng.nextDouble() * 2.0 - 1.0) * 0.95;
-                double cosEl = Math.cos(elevation);
-                double dx = cosEl * Math.cos(azimuth);
-                double dy = Math.sin(elevation);
-                double dz = cosEl * Math.sin(azimuth);
-                this.set(i, dx, dy, dz, 8.0 + rng.nextDouble() * 14.0, waveScale * (0.45 + rng.nextDouble() * 0.75), rng);
-            }
-            double total = 0.0;
-            for (double a : this.amp) {
-                total += a;
-            }
-            this.maxAmp = total;
-        }
-
-        private void set(int index, double dx, double dy, double dz, double wavelength, double amplitude, SiteRandom rng) {
-            this.dirX[index] = dx;
-            this.dirY[index] = dy;
-            this.dirZ[index] = dz;
-            this.freq[index] = Math.PI * 2.0 / wavelength;
-            this.amp[index] = amplitude;
-            this.phase[index] = rng.nextDouble() * Math.PI * 2.0;
-        }
-
-        double delta(double x, double y, double z) {
-            double sum = 0.0;
-            for (int i = 0; i < 5; i++) {
-                sum += this.amp[i] * Math.sin(this.freq[i] * (this.dirX[i] * x + this.dirY[i] * y + this.dirZ[i] * z) + this.phase[i]);
-            }
-            return sum;
-        }
-    }
-
-    /**
-     * Hierarchical noise erosion applied to the solid tube volume, conceptually:
-     * <ol>
-     *     <li>start from a fully solid span (the swept tube);</li>
-     *     <li>carve / add large 3D noise cavities (wavelength ~18-32 blocks);</li>
-     *     <li>on the remainder carve / add medium noise scallops (wavelength ~7-12 blocks);</li>
-     *     <li>finally add fine surface relief (wavelength ~3-4.5 blocks).</li>
-     * </ol>
-     * Positive values remove rock, negative values add it. The outer shell only is affected; the core radius in
-     * {@link Arc#contains} stays solid, so the span can never be noise-punched into pieces or tiny speckled holes.
-     */
-    static final class ErosionLayers {
-        final double largeAmp;
-        final double midAmp;
-        final double smallAmp;
-        final double bias;
-        final double largeFreq;
-        final double midFreq;
-        final double smallFreq;
-        final double offX;
-        final double offY;
-        final double offZ;
-        final double maxGrow;
-        final double maxCarve;
-        /** Cap on noise-driven radius growth (carving is allowed to go much deeper). */
-        final double growCap;
-
-        ErosionLayers(SiteRandom rng, double radius) {
-            this.largeAmp = radius * (0.42 + rng.nextDouble() * 0.22);
-            this.midAmp = radius * (0.20 + rng.nextDouble() * 0.12);
-            this.smallAmp = radius * (0.07 + rng.nextDouble() * 0.05);
-            this.bias = this.largeAmp * 0.22; // slightly biased towards carving, keeping rock/air ratio low
-            double largeWave = 18.0 + rng.nextDouble() * 14.0;
-            double midWave = 7.0 + rng.nextDouble() * 5.0;
-            double smallWave = 2.8 + rng.nextDouble() * 1.7;
-            this.largeFreq = 1.0 / largeWave;
-            this.midFreq = 1.0 / midWave;
-            this.smallFreq = 1.0 / smallWave;
-            this.offX = rng.nextDouble() * 200.0 - 100.0;
-            this.offY = rng.nextDouble() * 200.0 - 100.0;
-            this.offZ = rng.nextDouble() * 200.0 - 100.0;
-            double sum = this.largeAmp + this.midAmp + this.smallAmp;
-            this.maxCarve = sum + this.bias;
-            this.growCap = radius * 0.32;
-            this.maxGrow = this.growCap;
-        }
-
-        double carve(SeedNoise noise, double x, double y, double z) {
-            double large = clamp(noise.noise3(
-                (x + this.offX) * this.largeFreq,
-                (y + this.offY) * this.largeFreq,
-                (z + this.offZ) * this.largeFreq), -1.0, 1.0);
-            double mid = clamp(noise.noise3(
-                (x + this.offX * 0.37 + 31.7) * this.midFreq,
-                (y + this.offY * 0.61 + 17.3) * this.midFreq,
-                (z + this.offZ * 0.43 + 5.9) * this.midFreq), -1.0, 1.0);
-            double small = clamp(noise.noise3(
-                (x + this.offX * 0.19 + 11.1) * this.smallFreq,
-                (y + this.offY * 0.29 + 7.7) * this.smallFreq,
-                (z + this.offZ * 0.23 + 3.3) * this.smallFreq), -1.0, 1.0);
-            return this.largeAmp * large + this.midAmp * mid + this.smallAmp * small + this.bias;
-        }
-    }
 
     final class SiteRandom {
         private long state;
@@ -1122,6 +1188,11 @@ public final class ArchDesertField {
     static final class SeedNoise {
         private static final double[] GRAD_X = {1.0, -1.0, 0.0, 0.0, 0.70710678, -0.70710678, 0.70710678, -0.70710678};
         private static final double[] GRAD_Y = {0.0, 0.0, 1.0, -1.0, 0.70710678, 0.70710678, -0.70710678, -0.70710678};
+        private static final int[] GRAD3 = {
+            1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
+            1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
+            0, 1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1
+        };
         private final int[] perm = new int[512];
 
         SeedNoise(long seed) {
@@ -1168,12 +1239,6 @@ public final class ArchDesertField {
             int g = hash & 7;
             return GRAD_X[g] * x + GRAD_Y[g] * y;
         }
-
-        private static final int[] GRAD3 = {
-            1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
-            1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-            0, 1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1
-        };
 
         /** Classic 3D gradient noise, roughly in [-1, 1]. */
         double noise3(double x, double y, double z) {

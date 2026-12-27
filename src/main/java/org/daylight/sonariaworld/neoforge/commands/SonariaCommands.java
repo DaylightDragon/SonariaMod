@@ -404,27 +404,27 @@ public final class SonariaCommands {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
         ArchDesertField field = new ArchDesertField(level.getSeed());
-        ArchDesertField.ArchSite site = field.nearestArchSite(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        ArchDesertField.Formation site = field.nearestFormation(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
         if (site == null) {
-            source.sendFailure(Component.literal("No arch site found within " + cellRadius + " grid cells"));
+            source.sendFailure(Component.literal("No rock formation found within " + cellRadius + " grid cells"));
             return 0;
         }
-        // Stand in front of the arch opening, on the perpendicular bisector of the main span, looking through it.
-        double nx = -Math.sin(site.yaw());
-        double nz = Math.cos(site.yaw());
-        double distance = site.radius() * 2.6 + 7.0;
-        double viewX = site.centerX() + nx * distance;
-        double viewZ = site.centerZ() + nz * distance;
+        // Stand off to the side of the main cup, looking at the whole sculpted formation.
+        double nx = -Math.sin(site.yaw);
+        double nz = Math.cos(site.yaw);
+        double distance = site.radiusV * 2.2 + 22.0;
+        double viewX = site.centerX + nx * distance;
+        double viewZ = site.centerZ + nz * distance;
         int blockX = (int) Math.floor(viewX);
         int blockZ = (int) Math.floor(viewZ);
         int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
         double viewY = Math.max(topY + 1, ArchDesertField.SEA_LEVEL) + 0.5;
-        float yawToArch = (float) Math.toDegrees(Math.atan2(site.centerZ() - viewZ, site.centerX() - viewX)) - 90.0F;
-        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yawToArch, 8.0F, true);
+        float yawToFormation = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yawToFormation, 8.0F, true);
         source.sendSuccess(() -> Component.literal(String.format(
-            "Nearest arch [%s] at (%.0f, y~%.0f, %.0f), arcs=%d, span=%.0f, R=%.1f, clearance=%.1f. Teleported in front of the opening (view %.0f, %.0f).",
-            site.style(), site.centerX(), field.baseHeight((int) site.centerX(), (int) site.centerZ()), site.centerZ(),
-            site.arcs().size(), site.halfSpan() * 2.0, site.radius(), site.clearance(), viewX, viewZ
+            "Nearest formation [%s] at (%.0f, y~%.0f, %.0f), main cups=%d, size=%.0fx%.0f, height=%.0f. Teleported to a viewpoint (%.0f, %.0f).",
+            site.style, site.centerX, field.baseHeight((int) site.centerX, (int) site.centerZ), site.centerZ,
+            site.cupCount(), site.radiusU * 2.0, site.radiusV * 2.0, site.height, viewX, viewZ
         )), false);
         return 1;
     }

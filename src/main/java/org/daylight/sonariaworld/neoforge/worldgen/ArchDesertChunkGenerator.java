@@ -132,7 +132,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     }
 
     private static boolean isArchFree(ArchDesertField field, long cellX, long cellZ) {
-        return field.archSiteAt(cellX, cellZ) == null;
+        return field.formationAt(cellX, cellZ) == null;
     }
 
     @Override
@@ -157,7 +157,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         int maxZ = minZ + 15;
 
         List<ArchDesertField.Oasis> oases = field.oasesNear(minX - 4, minZ - 4, maxX + 4, maxZ + 4);
-        List<ArchDesertField.Arc> arcs = field.arcsNear(minX, minZ, maxX, maxZ);
+        List<ArchDesertField.Formation> formations = field.formationsNear(minX, minZ, maxX, maxZ);
 
         ArchDesertField.ColumnPlan[][] plans = new ArchDesertField.ColumnPlan[16][16];
         BlockPos.MutableBlockPos postPos = new BlockPos.MutableBlockPos();
@@ -190,15 +190,15 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // 2. Arch rock is filled only above the terrain surface (the terrain already fills everything below).
-            for (int a = 0; a < arcs.size(); a++) {
-                ArchDesertField.Arc arc = arcs.get(a);
-                int fromX = Math.max(minX, (int) Math.floor(arc.minX));
-                int toX = Math.min(maxX, (int) Math.ceil(arc.maxX));
-                int fromZ = Math.max(minZ, (int) Math.floor(arc.minZ));
-                int toZ = Math.min(maxZ, (int) Math.ceil(arc.maxZ));
-                int fromY = Math.max(ArchDesertField.MIN_Y, (int) Math.floor(arc.minY));
-                int toY = Math.min(ArchDesertField.MAX_Y, (int) Math.ceil(arc.maxY));
+            // 2. Formation rock is filled only above the terrain surface (the terrain already fills everything below).
+            for (int a = 0; a < formations.size(); a++) {
+                ArchDesertField.Formation formation = formations.get(a);
+                int fromX = Math.max(minX, (int) Math.floor(formation.minX));
+                int toX = Math.min(maxX, (int) Math.ceil(formation.maxX));
+                int fromZ = Math.max(minZ, (int) Math.floor(formation.minZ));
+                int toZ = Math.min(maxZ, (int) Math.ceil(formation.maxZ));
+                int fromY = Math.max(ArchDesertField.MIN_Y, (int) Math.floor(formation.minY));
+                int toY = Math.min(ArchDesertField.MAX_Y, (int) Math.ceil(formation.maxY));
                 for (int x = fromX; x <= toX; x++) {
                     int lx = x - minX;
                     for (int z = fromZ; z <= toZ; z++) {
@@ -210,7 +210,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                         }
                         int startY = Math.max(fromY, surface + 1);
                         for (int y = startY; y <= toY; y++) {
-                            if (arc.contains(x + 0.5, y + 0.5, z + 0.5)) {
+                            if (formation.contains(x + 0.5, y + 0.5, z + 0.5)) {
                                 setBlock(chunk, sections, lx, y, lz, STATES[field.strataMaterial(x, y, z)], ARCH_STATE_FALLBACK);
                             }
                         }
@@ -243,15 +243,15 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
         ArchDesertField field = new ArchDesertField(randomState.seed());
         List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
-        List<ArchDesertField.Arc> arcs = field.arcsNear(x, z, x, z);
+        List<ArchDesertField.Formation> formations = field.formationsNear(x, z, x, z);
         ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
         int fromY = Math.max(minY, ArchDesertField.MIN_Y);
         int toY = Math.min(heightAccessor.getMaxY(), ArchDesertField.MAX_Y);
         for (int y = fromY; y <= toY; y++) {
             int material = field.terrainMaterial(plan, x, y, z);
             if (material == ArchDesertField.AIR) {
-                for (int i = 0; i < arcs.size(); i++) {
-                    if (arcs.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
+                for (int i = 0; i < formations.size(); i++) {
+                    if (formations.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
                         material = field.strataMaterial(x, y, z);
                         break;
                     }
@@ -300,6 +300,6 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
 
     @Override
     public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos, SamplerContext samplerContext) {
-        addFact.accept("Sonaria generator", "arch_desert (analytic arches + oases)");
+        addFact.accept("Sonaria generator", "arch_desert (sculpted cup formations + knobs + oases)");
     }
 }
