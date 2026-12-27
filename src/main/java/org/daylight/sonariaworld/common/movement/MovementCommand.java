@@ -1,18 +1,15 @@
 package org.daylight.sonariaworld.common.movement;
 
 /**
- * Result of a movement controller, applied to the player entity by the client input adapter.
+ * Result of a movement controller.
+ * moveStrafe/moveForward are in vanilla LocalPlayer space (strafe positive = left).
+ * bodyYaw is the actual body facing after this tick.
  */
 public record MovementCommand(
-    float moveForward,
     float moveStrafe,
-    float turnYawDelta,
-    float headPitchDelta,
+    float moveForward,
+    float bodyYaw,
     boolean jump,
-    boolean sprint,
-    boolean useVanillaInput
+    boolean sprint
 ) {
-    public static MovementCommand vanilla() {
-        return new MovementCommand(0, 0, 0, 0, false, false, true);
-    }
 }

@@ -1,17 +1,23 @@
 package org.daylight.sonariaworld.neoforge.commands;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.FloatArgument;
 import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.arguments.StringArgument;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.daylight.sonariaworld.common.creature.CreatureBearer;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
 import org.daylight.sonariaworld.common.creature.CreatureRuntime;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
@@ -27,7 +33,38 @@ import org.daylight.sonariaworld.common.player.SpawnService;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
+import java.util.List;
+import java.util.stream.Stream;
+
 public final class SonariaCommands {
+    private static final List<String> STAT_KEYS = List.of("hp", "max_hp", "speed", "jump", "scale", "turn_speed");
+    private static final List<String> SKINS = List.of("default", "alt");
+
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_SPECIES = SuggestionProviders.serverOnly(
+        (server, context, builder) -> SuggestionContext.suggest(CreatureDefinitions.ids(), builder)
+    );
+
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_CLIPS = SuggestionProviders.serverOnly(
+        (server, context, builder) -> {
+            String species = null;
+            if (context.getSource().entity() instanceof Player player) {
+                species = PlayerMorphService.getSpecies(player);
+            }
+            return SuggestionContext.suggest(
+                species != null ? CreatureDefinitions.animationNames(species) : CreatureDefinitions.allAnimationNames(),
+                builder
+            );
+        }
+    );
+
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_STAT_KEYS = SuggestionProviders.serverOnly(
+        (server, context, builder) -> SuggestionContext.suggest(STAT_KEYS, builder)
+    );
+
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_SKINS = SuggestionProviders.serverOnly(
+        (server, context, builder) -> SuggestionContext.suggest(SKINS, builder)
+    );
+
     private SonariaCommands() {
     }
 
@@ -36,8 +73,14 @@ public final class SonariaCommands {
         dispatcher.register(
             Commands.literal("sonaria")
                 .requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                .executes(ctx -> showHelp(ctx.getSource()))
+                .then(Commands.literal("help").executes(ctx -> showHelp(ctx.getSource())))
+                .then(Commands.literal("species")
+                    .executes(ctx -> listSpecies(ctx.getSource()))
+                    .then(Commands.literal("list").executes(ctx -> listSpecies(ctx.getSource()))))
                 .then(Commands.literal("morph")
                     .then(Commands.argument("species", StringArgument.word())
+                        .suggests(SUGGEST_SPECIES)
                         .executes(ctx -> morph(ctx.getSource(), StringArgument.getString(ctx, "species"), 0))
                         .then(Commands.argument("variant", IntegerArgument.integer())
                             .executes(ctx -> morph(ctx.getSource(),
@@ -49,7 +92,10 @@ public final class SonariaCommands {
                     .then(Commands.literal("vanilla").executes(ctx -> mode(ctx.getSource(), MovementMode.VANILLA_LIKE)))
                     .then(Commands.literal("tank").executes(ctx -> mode(ctx.getSource(), MovementMode.TANK))))
                 .then(Commands.literal("anim")
+                    .executes(ctx -> listAnimations(ctx.getSource()))
+                    .then(Commands.literal("list").executes(ctx -> listAnimations(ctx.getSource())))
                     .then(Commands.argument("clip", StringArgument.word())
+                        .suggests(SUGGEST_CLIPS)
                         .executes(ctx -> playAnimation(ctx.getSource(), StringArgument.getString(ctx, "clip")))))
                 .then(Commands.literal("debug")
                     .then(Commands.literal("hitboxes").executes(ctx -> toggleHitboxes(ctx.getSource())))
@@ -58,15 +104,18 @@ public final class SonariaCommands {
                 .then(Commands.literal("profile")
                     .then(Commands.literal("species")
                         .then(Commands.argument("species", StringArgument.word())
+                            .suggests(SUGGEST_SPECIES)
                             .executes(ctx -> setProfileSpecies(ctx.getSource(), StringArgument.getString(ctx, "species")))))
                     .then(Commands.literal("variant")
                         .then(Commands.argument("variant", IntegerArgument.integer())
                             .executes(ctx -> setProfileVariant(ctx.getSource(), IntegerArgument.getInteger(ctx, "variant")))))
                     .then(Commands.literal("skin")
                         .then(Commands.argument("skin", StringArgument.word())
+                            .suggests(SUGGEST_SKINS)
                             .executes(ctx -> setProfileSkin(ctx.getSource(), StringArgument.getString(ctx, "skin")))))
                     .then(Commands.literal("stat")
                         .then(Commands.argument("key", StringArgument.word())
+                            .suggests(SUGGEST_STAT_KEYS)
                             .then(Commands.argument("value", FloatArgument.floatArg())
                                 .executes(ctx -> setProfileStat(ctx.getSource(),
                                     StringArgument.getString(ctx, "key"),
@@ -80,6 +129,7 @@ public final class SonariaCommands {
                     .then(Commands.literal("return").executes(ctx -> returnSpawn(ctx.getSource())))
                     .then(Commands.literal("mob")
                         .then(Commands.argument("species", StringArgument.word())
+                            .suggests(SUGGEST_SPECIES)
                             .executes(ctx -> spawnMob(ctx.getSource(), StringArgument.getString(ctx, "species"))))))
         );
     }
@@ -88,10 +138,32 @@ public final class SonariaCommands {
         return source.getPlayerOrException();
     }
 
+    private static int showHelp(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode vanilla|tank, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>"), false);
+        source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
+        return 1;
+    }
+
+    private static int listSpecies(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.literal("Available species: " + String.join(", ", CreatureDefinitions.ids())), false);
+        return 1;
+    }
+
+    private static int listAnimations(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        String species = PlayerMorphService.getSpecies(player);
+        if (species == null) {
+            source.sendFailure(Component.literal("You are not morphed; available clips across species: " + String.join(", ", CreatureDefinitions.allAnimationNames())));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Clips for " + species + ": " + String.join(", ", CreatureDefinitions.animationNames(species))), false);
+        return 1;
+    }
+
     private static int morph(CommandSourceStack source, String species, int variant) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
-        if (!CreatureDefinitions.get(species).isPresent()) {
-            source.sendFailure(Component.literal("Unknown species: " + species));
+        if (CreatureDefinitions.get(species).isEmpty()) {
+            source.sendFailure(Component.literal("Unknown species: " + species + ". Available: " + String.join(", ", CreatureDefinitions.ids())));
             return 0;
         }
         PlayerMorphService.setMorph(player, species, variant);
@@ -141,7 +213,7 @@ public final class SonariaCommands {
         }
         CreatureRuntime runtime = CreatureRuntimeManager.getOrCreate(player, CreatureDefinitions.getOrThrow(species));
         if (!runtime.debugPlayAnimation(clip)) {
-            source.sendFailure(Component.literal("Unknown clip: " + clip));
+            source.sendFailure(Component.literal("Unknown clip: " + clip + ". Available: " + String.join(", ", CreatureDefinitions.animationNames(species))));
             return 0;
         }
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
@@ -220,7 +292,7 @@ public final class SonariaCommands {
 
     private static int setProfileSpecies(CommandSourceStack source, String species) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         if (CreatureDefinitions.get(species).isEmpty()) {
-            source.sendFailure(Component.literal("Unknown species: " + species));
+            source.sendFailure(Component.literal("Unknown species: " + species + ". Available: " + String.join(", ", CreatureDefinitions.ids())));
             return 0;
         }
         PlayerMorphService.setMorph(player(source), species, PlayerProfileService.get(player(source)).variant());
@@ -286,7 +358,7 @@ public final class SonariaCommands {
 
     private static int spawnMob(CommandSourceStack source, String species) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         if (CreatureDefinitions.get(species).isEmpty()) {
-            source.sendFailure(Component.literal("Unknown species: " + species));
+            source.sendFailure(Component.literal("Unknown species: " + species + ". Available: " + String.join(", ", CreatureDefinitions.ids())));
             return 0;
         }
         ServerPlayer player = player(source);
@@ -301,5 +373,3 @@ public final class SonariaCommands {
         return 0;
     }
 }
-
-

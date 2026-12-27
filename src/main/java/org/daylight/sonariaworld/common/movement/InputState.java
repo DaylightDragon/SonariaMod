@@ -16,11 +16,14 @@ public record InputState(
         return (forward ? 1 : 0) - (backward ? 1 : 0);
     }
 
-    public float strafeAxis() {
-        return (right ? 1 : 0) - (left ? 1 : 0);
+    /**
+     * Vanilla-local strafe: positive is LEFT (matches Minecraft's xxa convention).
+     */
+    public float leftAxis() {
+        return (left ? 1 : 0) - (right ? 1 : 0);
     }
 
-    public float turnAxis() {
-        return (left ? 1 : 0) - (right ? 1 : 0);
+    public boolean hasMoveInput() {
+        return forward || backward || left || right;
     }
 }

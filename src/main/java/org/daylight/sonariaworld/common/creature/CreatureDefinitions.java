@@ -49,4 +49,25 @@ public final class CreatureDefinitions {
         init();
         return Collections.unmodifiableCollection(DEFINITIONS.values());
     }
+
+    public static Collection<String> ids() {
+        init();
+        return Collections.unmodifiableSet(DEFINITIONS.keySet());
+    }
+
+    public static Collection<String> animationNames(String species) {
+        CreatureDefinition definition = DEFINITIONS.get(species);
+        if (definition == null) {
+            return List.of();
+        }
+        return definition.animations().keySet();
+    }
+
+    public static Collection<String> allAnimationNames() {
+        init();
+        return DEFINITIONS.values().stream()
+            .flatMap(definition -> definition.animations().keySet().stream())
+            .distinct()
+            .toList();
+    }
 }
