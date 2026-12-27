@@ -8,20 +8,21 @@ import org.daylight.sonariaworld.client.ClientMorphService;
 import org.daylight.sonariaworld.client.ClientMovementState;
 
 /**
- * Bottom-right creature orientation widget: a minimal top-down body silhouette whose front
- * points toward the camera forward direction when aligned, and rotates by the creature's actual
- * body yaw relative to the camera. Useful in first person where the body is not visible.
+ * Bottom-right creature orientation widget: a simple top-down silhouette whose front points
+ * toward the camera forward direction when aligned, and rotates by the creature's actual body
+ * yaw relative to the camera.
  */
 public final class BodyOrientationHudComponent implements HudComponent {
     private static final int WIDTH = 80;
     private static final int HEIGHT = 88;
-    private static final int CORNER_LENGTH = 8;
+    private static final int CORNER_LENGTH = 10;
     private static final int CORNER_THICKNESS = 2;
+    private static final int OUTLINE_THICKNESS = 2;
 
-    // Neutral translucent backing; the icon itself uses only these two blue colors.
+    // Neutral translucent backing; the icon itself uses only two blue colors.
     private static final int PANEL_BG = 0x80000000;
     private static final int ICON_FILL = 0xFF6FB6D6;
-    private static final int ICON_OUTLINE = 0xFF12202B;
+    private static final int ICON_OUTLINE = 0xFF3A6A82;
 
     @Override
     public HudAnchor anchor() {
@@ -64,7 +65,7 @@ public final class BodyOrientationHudComponent implements HudComponent {
         float relativeDegrees = Mth.wrapDegrees(bodyYaw - cameraYaw);
 
         graphics.pose().pushMatrix();
-        graphics.pose().translate(x + WIDTH / 2.0f, y + 53.0f);
+        graphics.pose().translate(x + WIDTH / 2.0f, y + 47.0f);
         // Screen coordinates: +relative yaw means turning right/clockwise, which rotates up -> right.
         graphics.pose().rotate((float) Math.toRadians(relativeDegrees));
         drawCreature(graphics);
@@ -101,21 +102,21 @@ public final class BodyOrientationHudComponent implements HudComponent {
     }
 
     private static void drawCreature(GuiGraphicsExtractor graphics) {
-        // Forward = -Y (up), back = +Y (down). Clean rectangular parts, two colors only.
+        // Forward = -Y (up), back = +Y (down).
+        // Four limbs, all at the same angle relative to the body axis, like the sketch.
+        rotatedPart(graphics, -9, -10, 27.0f, -2, 0, 2, 14);
+        rotatedPart(graphics, 9, -10, -27.0f, -2, 0, 2, 14);
+        rotatedPart(graphics, -9, 7, 27.0f, -2, 0, 2, 14);
+        rotatedPart(graphics, 9, 7, -27.0f, -2, 0, 2, 14);
 
-        // Four limbs, all at the same 45 degree angle relative to the body axis.
-        rotatedPart(graphics, -9, -9, 45.0f, -3, 0, 3, 16);
-        rotatedPart(graphics, 9, -9, -45.0f, -3, 0, 3, 16);
-        rotatedPart(graphics, -9, 3, 45.0f, -3, 0, 3, 16);
-        rotatedPart(graphics, 9, 3, -45.0f, -3, 0, 3, 16);
-
-        // Body and narrower neck/head; front is the head end, back is the flat body end.
-        part(graphics, -10, -16, 10, 12);
-        part(graphics, -5, -31, 5, -16);
+        // Tall body with a short, smaller head sitting on top.
+        part(graphics, -9, -17, 9, 15);
+        part(graphics, -5, -25, 5, -17);
     }
 
     private static void part(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1) {
-        graphics.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, ICON_OUTLINE);
+        int o = OUTLINE_THICKNESS;
+        graphics.fill(x0 - o, y0 - o, x1 + o, y1 + o, ICON_OUTLINE);
         graphics.fill(x0, y0, x1, y1, ICON_FILL);
     }
 
