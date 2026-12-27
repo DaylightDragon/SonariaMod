@@ -1,0 +1,10 @@
+# See https://stonecutter.kikugie.dev/wiki/config/properties#centralized-properties
+mod.id = "sonariaworld"
+mod.name = "SonariaWorld"
+mod.group = "org.daylight.sonariaworld"
+mod.version = "1.0.0"
+
+# Dependencies configured for the currently active target only. More version blocks can be added later.
+[neoforge."26.4"]
+deps.neo_loader = "26.4.0.34-beta"
+deps.geckolib = "5.6"

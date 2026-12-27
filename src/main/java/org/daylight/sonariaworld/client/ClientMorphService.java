@@ -21,6 +21,9 @@ public final class ClientMorphService {
     }
 
     public static ClientMorphState get(Player player) {
+        if (!player.isAddedToLevel()) {
+            return ClientMorphState.NONE;
+        }
         return STATES.getOrDefault(player.getId(), ClientMorphState.NONE);
     }
 

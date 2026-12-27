@@ -34,7 +34,7 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onEntitySize(EntityEvent.Size event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || !player.isAddedToLevel()) {
             return;
         }
         String species = PlayerMorphService.getSpecies(player);

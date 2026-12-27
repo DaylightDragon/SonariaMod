@@ -14,7 +14,7 @@ public final class ClientEvents {
     }
 
     public static void onEntitySize(EntityEvent.Size event) {
-        if (!(event.getEntity() instanceof Player player)) {
+        if (!(event.getEntity() instanceof Player player) || !player.isAddedToLevel()) {
             return;
         }
         ClientMorphState state = ClientMorphService.get(player);
