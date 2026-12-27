@@ -35,8 +35,8 @@ public final class ArchDesertField {
     public static final double ARCH_CHANCE = 0.88;
     public static final double KNOB_CHANCE = 0.50;
     public static final double OASIS_CHANCE = 0.50;
-    private static final int ARCH_FOOTPRINT_MARGIN = 118;
-    private static final int KNOB_MARGIN = 54;
+    private static final int ARCH_FOOTPRINT_MARGIN = 88;
+    private static final int KNOB_MARGIN = 40;
     private static final int OASIS_QUERY_MARGIN = 24;
     private static final int CACHE_LIMIT = 8192;
 
@@ -45,10 +45,10 @@ public final class ArchDesertField {
     private static final double ROCK_SLOPE_THRESHOLD = 0.66;
     private static final int STRATA_MIN_Y = 28;
 
-    // Fraction of the sampled formation envelope (union of cup reaches above terrain) that should end up as
-    // solid rock. The rest is air, so air is always the larger share of the sculpted envelope.
-    private static final double MIN_SOLID_FRACTION = 0.26;
-    private static final double MAX_SOLID_FRACTION = 0.47;
+    // Fraction of the pre-noise cup volume (the merged solid cups before carving) that should remain as rock after
+    // the spatial noise layers carve it. The rest is air, so air is always the larger share of the carved body.
+    private static final double MIN_SOLID_FRACTION = 0.28;
+    private static final double MAX_SOLID_FRACTION = 0.46;
     private static final double TARGET_SOLID_FRACTION = 0.37;
 
     // Material ids (mapped to vanilla block states by the NeoForge chunk generator).
@@ -475,7 +475,7 @@ public final class ArchDesertField {
             // ground-rooted smaller cups merged at the base.
             boolean tier = rng.nextDouble() < 0.45;
             if (tier) {
-                double dist = (0.35 + rng.nextDouble() * 0.45) * rDirMain;
+                double dist = (0.25 + rng.nextDouble() * 0.35) * rDirMain;
                 double scx = centerX + dirX * dist;
                 double scz = centerZ + dirZ * dist;
                 double level = 0.30 + rng.nextDouble() * 0.38;
@@ -486,7 +486,7 @@ public final class ArchDesertField {
                 double sTopExp = 2.2 + rng.nextDouble() * 1.1;
                 satellites[k] = new Cup(scx, scz, sYaw, sRadiusU, sRadiusV, sHeight, sTopExp, sBaseY, false, rng);
             } else {
-                double dist = (0.55 + rng.nextDouble() * 0.45) * rDirMain;
+                double dist = (0.48 + rng.nextDouble() * 0.40) * rDirMain;
                 double scx = centerX + dirX * dist;
                 double scz = centerZ + dirZ * dist;
                 boolean medium = rng.nextDouble() < 0.25;
@@ -514,7 +514,7 @@ public final class ArchDesertField {
             }
         }
 
-        formation.tuneCarveBias(this);
+        formation.tuneCarving(this, rng);
         return formation;
     }
 
@@ -608,14 +608,16 @@ public final class ArchDesertField {
         return best;
     }
 
-    /** Samples what fraction of the formation envelope (union of cup reaches above terrain) is solid rock. */
+    /**
+     * Samples which fraction of the pre-carve merged cup volume stays as rock after the noise layers carve it.
+     * Only points with a positive pre-carve margin are counted, so the result is the retained fraction of the
+     * actual solid body (not diluted by empty space around it).
+     */
     double sampleSolidFraction(Formation formation) {
         int solid = 0;
         int total = 0;
-        double stepXZ = 5.0;
-        double stepY = 4.0;
-        // Only sample up to the pre-noise top of the cups (not the enlarged AABB), otherwise empty air above the
-        // formation would dominate the fraction and the carving bias would be tuned the wrong way.
+        double stepXZ = 6.0;
+        double stepY = 5.0;
         double topY = -Double.MAX_VALUE;
         for (int i = 0; i < formation.cups.length; i++) {
             Cup cup = formation.cups[i];
@@ -631,8 +633,12 @@ public final class ArchDesertField {
                 }
                 int ground = (int) Math.floor(baseHeight((int) Math.floor(x), (int) Math.floor(z)));
                 for (double y = ground + 2.0; y <= topY; y += stepY) {
+                    double g = formation.preCarveG(x, y, z);
+                    if (g <= 0.0) {
+                        continue;
+                    }
                     total++;
-                    if (formation.contains(x, y, z)) {
+                    if (formation.solidWithG(g, x, y, z)) {
                         solid++;
                     }
                 }
@@ -640,7 +646,88 @@ public final class ArchDesertField {
         }
         return total == 0 ? 0.0 : solid / (double) total;
     }
-
+    /**
+     * Coarse connectivity check used while tuning the carving: samples the final solid on a grid with the given
+     * step and returns the fraction of solid samples that do not belong to the largest connected component.
+     */
+    double floatingFraction(Formation formation, int step) {
+        int x0 = (int) Math.floor(formation.minX);
+        int x1 = (int) Math.ceil(formation.maxX);
+        int y0 = (int) Math.floor(formation.minY);
+        int y1 = (int) Math.ceil(formation.maxY);
+        int z0 = (int) Math.floor(formation.minZ);
+        int z1 = (int) Math.ceil(formation.maxZ);
+        int nx = Math.max(1, (x1 - x0) / step + 1);
+        int ny = Math.max(1, (y1 - y0) / step + 1);
+        int nz = Math.max(1, (z1 - z0) / step + 1);
+        int size = nx * ny * nz;
+        byte[] solid = new byte[size];
+        int total = 0;
+        for (int ix = 0; ix < nx; ix++) {
+            double px = x0 + ix * step + 0.5;
+            for (int iz = 0; iz < nz; iz++) {
+                double pz = z0 + iz * step + 0.5;
+                for (int iy = 0; iy < ny; iy++) {
+                    double py = y0 + iy * step + 0.5;
+                    if (formation.contains(px, py, pz)) {
+                        solid[(ix * nz + iz) * ny + iy] = 1;
+                        total++;
+                    }
+                }
+            }
+        }
+        if (total == 0) {
+            return 1.0;
+        }
+        int[] queue = new int[size];
+        int largest = 0;
+        for (int start = 0; start < size; start++) {
+            if (solid[start] != 1) {
+                continue;
+            }
+            int head = 0;
+            int tail = 0;
+            queue[tail++] = start;
+            solid[start] = 2;
+            int component = 0;
+            while (head < tail) {
+                int cur = queue[head++];
+                component++;
+                int iy = cur % ny;
+                int t = cur / ny;
+                int iz = t % nz;
+                int ix = t / nz;
+                if (ix + 1 < nx) {
+                    int n = cur + nz * ny;
+                    if (solid[n] == 1) { solid[n] = 2; queue[tail++] = n; }
+                }
+                if (ix > 0) {
+                    int n = cur - nz * ny;
+                    if (solid[n] == 1) { solid[n] = 2; queue[tail++] = n; }
+                }
+                if (iz + 1 < nz) {
+                    int n = cur + ny;
+                    if (solid[n] == 1) { solid[n] = 2; queue[tail++] = n; }
+                }
+                if (iz > 0) {
+                    int n = cur - ny;
+                    if (solid[n] == 1) { solid[n] = 2; queue[tail++] = n; }
+                }
+                if (iy + 1 < ny) {
+                    int n = cur + 1;
+                    if (solid[n] == 1) { solid[n] = 2; queue[tail++] = n; }
+                }
+                if (iy > 0) {
+                    int n = cur - 1;
+                    if (solid[n] == 1) { solid[n] = 2; queue[tail++] = n; }
+                }
+            }
+            if (component > largest) {
+                largest = component;
+            }
+        }
+        return (total - largest) / (double) total;
+    }
     // ---------------------------------------------------------------------------------------------
     // Value types
     // ---------------------------------------------------------------------------------------------
@@ -746,6 +833,8 @@ public final class ArchDesertField {
         final double baseY;
         /** Ground-rooted cups continue their footprint down forever (buried skirt); tier cups close below baseY. */
         final boolean rooted;
+        /** Characteristic size used to normalise the pre-noise boundary margin into a 0..1+ volume field. */
+        final double charSize;
 
         private final int topN = 4;
         private final double[] topAmp = new double[4];
@@ -776,6 +865,7 @@ public final class ArchDesertField {
             this.topExp = topExp;
             this.baseY = baseY;
             this.rooted = rooted;
+            this.charSize = Math.max(1.0, Math.min(Math.min(radiusU, radiusV), height));
             double twoPi = Math.PI * 2.0;
 
             // Top waves: one along u, one along v, two diagonal waves with different wavelengths.
@@ -984,14 +1074,15 @@ public final class ArchDesertField {
         public final double minZ;
         public final double maxZ;
         public final boolean knob;
-        /** Main cup's horizontal reach including side waves and additive noise (display / sampling helpers). */
+        /** Main cup's horizontal reach including side waves (display / preview helpers). */
         public final double reachU;
         public final double reachV;
 
         final Cup[] cups;
         private final SeedNoise noise;
         private final SculptLayers sculpt;
-        private double carveBias;
+        private double carveStrength;
+        private double carveOffset;
 
         Formation(ArchDesertField field, long cellX, long cellZ, FormationStyle style,
                   Cup main, Cup[] satellites, SiteRandom rng, boolean knob) {
@@ -1013,15 +1104,17 @@ public final class ArchDesertField {
             double baseScale = 0.5 * (main.radiusU + main.radiusV);
             double sculptScale = (knob ? 0.62 : 1.0) * baseScale;
             this.sculpt = new SculptLayers(rng, sculptScale);
-            this.carveBias = this.sculpt.ampLarge * (0.02 + rng.nextDouble() * 0.10) + this.sculpt.ampMid * 0.05;
             if (knob) {
-                this.carveBias = this.sculpt.ampLarge * 0.12 + this.sculpt.ampMid * 0.05;
+                this.carveStrength = 0.22 + rng.nextDouble() * 0.25;
+                this.carveOffset = 0.02 + rng.nextDouble() * 0.05;
+            } else {
+                this.carveStrength = 1.75 + rng.nextDouble() * 1.0;
+                this.carveOffset = 0.35 + rng.nextDouble() * 0.25;
             }
 
-            double maxAdd = this.sculpt.maxAdd;
-            // Carve bias can be negative (adds rock), so allow up to 1.65 * maxAdd of outward rock growth when
-            // computing bounding boxes and quick-reject ellipses.
-            double boundsAdd = 1.65 * maxAdd + 2.0;
+            // Rock is confined to the merged cups (no additive growth outside), so the bounding boxes only need a
+            // small safety margin around the wave-deformed cup extents.
+            double boundsAdd = 3.0;
             double bx0 = Double.MAX_VALUE;
             double bx1 = -Double.MAX_VALUE;
             double bz0 = Double.MAX_VALUE;
@@ -1040,7 +1133,7 @@ public final class ArchDesertField {
                 } else {
                     by0 = Math.min(by0, cup.baseY - cup.height - cup.topMaxAmp - boundsAdd);
                 }
-                by1 = Math.max(by1, cup.baseY + cup.height + cup.topMaxAmp + boundsAdd + 2.0);
+                by1 = Math.max(by1, cup.baseY + cup.height + cup.topMaxAmp + boundsAdd);
             }
             this.minX = bx0;
             this.maxX = bx1;
@@ -1056,7 +1149,7 @@ public final class ArchDesertField {
             return this.cups.length;
         }
 
-        /** Fraction of the pre-noise cup envelope (above terrain) that ends up solid after carving. */
+        /** Fraction of the pre-carve cup volume that stays solid after the noise layers carve it. */
         public double solidFraction(ArchDesertField field) {
             return field.sampleSolidFraction(this);
         }
@@ -1074,89 +1167,132 @@ public final class ArchDesertField {
             return false;
         }
 
-        void tuneCarveBias(ArchDesertField field) {
-            if (this.knob) {
-                return;
+        /**
+         * Normalised pre-carve volume field: positive inside the merged cup union (about 1 near a cup core,
+         * larger in very thick cores), zero at the deformed cup boundary, negative outside.
+         */
+        double preCarveG(double px, double py, double pz) {
+            if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY || pz < this.minZ || pz > this.maxZ) {
+                return -1.0e9;
             }
-            double bestBias = this.carveBias;
-            double bestError = Double.MAX_VALUE;
-            double scale = 0.5 * (this.radiusU + this.radiusV) + 12.0;
-            for (int attempt = 0; attempt < 6; attempt++) {
-                double fraction = field.sampleSolidFraction(this);
-                double error = Math.abs(fraction - TARGET_SOLID_FRACTION);
-                if (error < bestError) {
-                    bestError = error;
-                    bestBias = this.carveBias;
+            double g = -1.0e9;
+            for (int i = 0; i < this.cups.length; i++) {
+                Cup cup = this.cups[i];
+                double b = cup.margin(px, py, pz, 0.0);
+                if (b > -1.0e8) {
+                    double normalized = b / cup.charSize;
+                    if (normalized > g) {
+                        g = normalized;
+                    }
                 }
-                if (fraction >= MIN_SOLID_FRACTION && fraction <= MAX_SOLID_FRACTION) {
-                    return;
-                }
-                double adjust = clamp((fraction - TARGET_SOLID_FRACTION) * scale * 0.75, -3.5, 3.5);
-                if (adjust > -0.4 && adjust < 0.4) {
-                    adjust = fraction > TARGET_SOLID_FRACTION ? 0.4 : -0.4;
-                }
-                this.carveBias = clamp(this.carveBias + adjust,
-                    -0.6 * this.sculpt.maxAdd, 0.9 * this.sculpt.maxAdd);
             }
-            this.carveBias = bestBias;
+            return g;
+        }
+
+        boolean solidWithG(double g, double px, double py, double pz) {
+            double n = this.sculpt.value(this.noise, px, py, pz);
+            return g > this.carveOffset + this.carveStrength * n;
         }
 
         /**
-         * Solid test for a world-space point. First the merged cups (pre-carve) give a boundary margin, then
-         * the shared three spatial noise layers carve (positive) or add (negative) rock.
+         * Solid test for a world-space point. Rock exists only inside the merged cups (g > 0), so noise can never
+         * create detached floating masses outside the body. Inside, the three noise layers raise or lower the
+         * threshold; positive noise carves large voids, negative noise keeps / fills rock.
          */
         public boolean contains(double px, double py, double pz) {
             if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY || pz < this.minZ || pz > this.maxZ) {
                 return false;
             }
-            double maxAdd = this.sculpt.maxAdd;
-            double allowance = Math.max(0.0, maxAdd - this.carveBias);
-            double b = -1.0e9;
-            for (int i = 0; i < this.cups.length; i++) {
-                double candidate = this.cups[i].margin(px, py, pz, allowance);
-                if (candidate > b) {
-                    b = candidate;
-                }
-            }
-            if (b <= -allowance) {
+            double g = this.preCarveG(px, py, pz);
+            if (g <= 0.0) {
                 return false;
             }
-            double n = this.sculpt.value(this.noise, px, py, pz);
-            return b + n - this.carveBias > 0.0;
+            return this.solidWithG(g, px, py, pz);
+        }
+
+        void tuneCarving(ArchDesertField field, SiteRandom rng) {
+            if (this.knob) {
+                return;
+            }
+            double bestFloating = Double.MAX_VALUE;
+            double bOffX = this.sculpt.offX;
+            double bOffY = this.sculpt.offY;
+            double bOffZ = this.sculpt.offZ;
+            double bStrength = this.carveStrength;
+            double bOffset = this.carveOffset;
+            for (int outer = 0; outer < 8; outer++) {
+                double bestOffset = this.carveOffset;
+                double bestError = Double.MAX_VALUE;
+                for (int attempt = 0; attempt < 7; attempt++) {
+                    double fraction = field.sampleSolidFraction(this);
+                    double error = Math.abs(fraction - TARGET_SOLID_FRACTION);
+                    if (error < bestError) {
+                        bestError = error;
+                        bestOffset = this.carveOffset;
+                    }
+                    if (fraction >= MIN_SOLID_FRACTION && fraction <= MAX_SOLID_FRACTION) {
+                        break;
+                    }
+                    double adjust = clamp((fraction - TARGET_SOLID_FRACTION) * 1.4, -0.30, 0.30);
+                    if (adjust > -0.03 && adjust < 0.03) {
+                        adjust = fraction > TARGET_SOLID_FRACTION ? 0.03 : -0.03;
+                    }
+                    this.carveOffset = clamp(this.carveOffset + adjust, -0.5, 1.8);
+                }
+                this.carveOffset = bestOffset;
+                double floating = field.floatingFraction(this, 3);
+                if (floating < bestFloating) {
+                    bestFloating = floating;
+                    bOffX = this.sculpt.offX;
+                    bOffY = this.sculpt.offY;
+                    bOffZ = this.sculpt.offZ;
+                    bStrength = this.carveStrength;
+                    bOffset = this.carveOffset;
+                }
+                if (floating <= 0.002) {
+                    return;
+                }
+                // Try another noise phase with a slightly gentler carve strength to keep pieces attached.
+                this.sculpt.randomizeOffsets(rng);
+                this.carveOffset = 0.35 + rng.nextDouble() * 0.25;
+                this.carveStrength *= 0.90;
+            }
+            this.sculpt.offX = bOffX;
+            this.sculpt.offY = bOffY;
+            this.sculpt.offZ = bOffZ;
+            this.carveStrength = bStrength;
+            this.carveOffset = bOffset;
         }
     }
 
     /**
-     * Three spatial noise layers applied to the already-deformed merged cup volume: large, medium and small.
-     * Positive values carve rock away, negative values fill it back in. Wavelengths adapt to small cups.
+     * Three spatial noise layers used to sculpt the inside of the merged cups: large (holes / windows / big bays),
+     * medium (secondary pockets and ribs) and small (surface relief). Returns large + 0.38*mid + 0.14*small,
+     * roughly in [-1.6, 1.6]; positive noise carves, negative noise keeps / fills rock.
      */
     static final class SculptLayers {
-        final double ampLarge;
-        final double ampMid;
-        final double ampSmall;
         final double freqLarge;
         final double freqMid;
         final double freqSmall;
-        final double offX;
-        final double offY;
-        final double offZ;
-        final double maxAdd;
+        double offX;
+        double offY;
+        double offZ;
 
         SculptLayers(SiteRandom rng, double scaleRef) {
-            this.ampLarge = scaleRef * (0.30 + rng.nextDouble() * 0.16);
-            this.ampMid = scaleRef * (0.12 + rng.nextDouble() * 0.07);
-            this.ampSmall = scaleRef * (0.035 + rng.nextDouble() * 0.025);
             double waveScale = clamp(scaleRef / 18.0, 0.32, 1.0);
-            double largeWave = (22.0 + rng.nextDouble() * 12.0) * Math.max(0.32, waveScale);
-            double midWave = (9.0 + rng.nextDouble() * 6.0) * Math.max(0.45, waveScale);
-            double smallWave = (4.0 + rng.nextDouble() * 2.5) * Math.max(0.65, waveScale);
+            double largeWave = (26.0 + rng.nextDouble() * 16.0) * Math.max(0.32, waveScale);
+            double midWave = (11.0 + rng.nextDouble() * 6.0) * Math.max(0.45, waveScale);
+            double smallWave = (4.5 + rng.nextDouble() * 3.0) * Math.max(0.65, waveScale);
             this.freqLarge = 1.0 / largeWave;
             this.freqMid = 1.0 / midWave;
             this.freqSmall = 1.0 / smallWave;
+            this.randomizeOffsets(rng);
+        }
+
+        void randomizeOffsets(SiteRandom rng) {
             this.offX = rng.nextDouble() * 240.0 - 120.0;
             this.offY = rng.nextDouble() * 240.0 - 120.0;
             this.offZ = rng.nextDouble() * 240.0 - 120.0;
-            this.maxAdd = this.ampLarge + this.ampMid + this.ampSmall;
         }
 
         double value(SeedNoise noise, double x, double y, double z) {
@@ -1172,10 +1308,9 @@ public final class ArchDesertField {
                 (x + this.offX * 0.23 + 13.3) * this.freqSmall,
                 (y + this.offY * 0.31 + 7.9) * this.freqSmall,
                 (z + this.offZ * 0.27 + 3.1) * this.freqSmall), -1.0, 1.0);
-            return this.ampLarge * large + this.ampMid * mid + this.ampSmall * small;
+            return large + 0.38 * mid + 0.14 * small;
         }
     }
-
     // ---------------------------------------------------------------------------------------------
     // Deterministic PRNG + Perlin noise
     // ---------------------------------------------------------------------------------------------
