@@ -1303,6 +1303,12 @@ public final class ArchDesertField {
         final double fillFreq;
         final double maskFreq;
         final double zoneFreq;
+        final double largeY;
+        final double midY;
+        final double chamberY;
+        final double fillY;
+        final double maskY;
+        final double zoneY;
         double branchMaskThreshold;
         double zoneThreshold;
         double largeWidth;
@@ -1329,7 +1335,14 @@ public final class ArchDesertField {
             this.fillFreq = 1.0 / fillWL;
             this.maskFreq = 1.0 / maskWL;
             this.zoneFreq = 1.0 / zoneWL;
-            this.largeWidth = 0.15 + rng.nextDouble() * 0.04;
+            // Anisotropy: vertical frequency is higher than horizontal, so large cutouts stretch horizontally.
+            this.largeY = 1.55 + rng.nextDouble() * 0.45;
+            this.midY = 1.25 + rng.nextDouble() * 0.30;
+            this.chamberY = 1.45 + rng.nextDouble() * 0.35;
+            this.fillY = 1.35 + rng.nextDouble() * 0.35;
+            this.maskY = 1.15 + rng.nextDouble() * 0.20;
+            this.zoneY = 1.25 + rng.nextDouble() * 0.30;
+            this.largeWidth = 0.16 + rng.nextDouble() * 0.04;
             this.midWidth = 0.14 + rng.nextDouble() * 0.04;
             this.chamberThreshold = 0.46 + rng.nextDouble() * 0.12;
             this.fillThreshold = 0.42 + rng.nextDouble() * 0.12;
@@ -1400,7 +1413,7 @@ public final class ArchDesertField {
         double protection(SeedNoise noise, double x, double y, double z) {
             double zone = noise.noise3(
                 (x + this.zoneOff[0]) * this.zoneFreq,
-                (y + this.zoneOff[1]) * this.zoneFreq,
+                (y + this.zoneOff[1]) * this.zoneFreq * this.zoneY,
                 (z + this.zoneOff[2]) * this.zoneFreq);
             return smoothstep(this.zoneThreshold - 0.07, this.zoneThreshold + 0.07, zone);
         }
@@ -1414,7 +1427,7 @@ public final class ArchDesertField {
                 double f = this.fillFreq;
                 double fill = noise.noise3(
                     (x + this.fillOff[0]) * f,
-                    (y + this.fillOff[1]) * f,
+                    (y + this.fillOff[1]) * f * this.fillY,
                     (z + this.fillOff[2]) * f);
                 if (fill < -this.fillThreshold) {
                     solid = true;
@@ -1426,9 +1439,10 @@ public final class ArchDesertField {
         private boolean carvedByTunnels(SeedNoise noise, double x, double y, double z, double protect) {
             // Largest scale: wide through-going tunnels are allowed everywhere (they are the coarse pass).
             double f = this.largeFreq;
-            double a = noise.noise3((x + this.largeOff[0]) * f, (y + this.largeOff[1]) * f, (z + this.largeOff[2]) * f);
+            double fy = f * this.largeY;
+            double a = noise.noise3((x + this.largeOff[0]) * f, (y + this.largeOff[1]) * fy, (z + this.largeOff[2]) * f);
             if (a > -this.largeWidth && a < this.largeWidth) {
-                double b = noise.noise3((x + this.largeOff[3]) * f, (y + this.largeOff[4]) * f, (z + this.largeOff[5]) * f);
+                double b = noise.noise3((x + this.largeOff[3]) * f, (y + this.largeOff[4]) * fy, (z + this.largeOff[5]) * f);
                 if (b > -this.largeWidth && b < this.largeWidth) {
                     return true;
                 }
@@ -1439,13 +1453,14 @@ public final class ArchDesertField {
                 return false;
             }
             double fm = this.maskFreq;
-            double mask = noise.noise3((x + this.maskOff[0]) * fm, (y + this.maskOff[1]) * fm, (z + this.maskOff[2]) * fm);
+            double mask = noise.noise3((x + this.maskOff[0]) * fm, (y + this.maskOff[1]) * fm * this.maskY, (z + this.maskOff[2]) * fm);
             if (mask > this.branchMaskThreshold) {
                 double wMid = this.midWidth * detail;
                 f = this.midFreq;
-                a = noise.noise3((x + this.midOff[0]) * f, (y + this.midOff[1]) * f, (z + this.midOff[2]) * f);
+                fy = f * this.midY;
+                a = noise.noise3((x + this.midOff[0]) * f, (y + this.midOff[1]) * fy, (z + this.midOff[2]) * f);
                 if (a > -wMid && a < wMid) {
-                    double b = noise.noise3((x + this.midOff[3]) * f, (y + this.midOff[4]) * f, (z + this.midOff[5]) * f);
+                    double b = noise.noise3((x + this.midOff[3]) * f, (y + this.midOff[4]) * fy, (z + this.midOff[5]) * f);
                     if (b > -wMid && b < wMid) {
                         return true;
                     }
@@ -1454,7 +1469,7 @@ public final class ArchDesertField {
             f = this.chamberFreq;
             double chamber = noise.noise3(
                 (x + this.chamberOff[0]) * f,
-                (y + this.chamberOff[1]) * f,
+                (y + this.chamberOff[1]) * f * this.chamberY,
                 (z + this.chamberOff[2]) * f);
             return chamber > this.chamberThreshold + 0.45 * protect;
         }
@@ -1468,6 +1483,9 @@ public final class ArchDesertField {
         final double freqLarge;
         final double freqMid;
         final double freqSmall;
+        /** Vertical anisotropy: large/medium outer carving layers are stretched horizontally. */
+        final double largeY;
+        final double midY;
         double offX;
         double offY;
         double offZ;
@@ -1480,6 +1498,8 @@ public final class ArchDesertField {
             this.freqLarge = 1.0 / largeWave;
             this.freqMid = 1.0 / midWave;
             this.freqSmall = 1.0 / smallWave;
+            this.largeY = 1.30 + rng.nextDouble() * 0.35;
+            this.midY = 1.12 + rng.nextDouble() * 0.22;
             this.randomizeOffsets(rng);
         }
 
@@ -1492,11 +1512,11 @@ public final class ArchDesertField {
         double value(SeedNoise noise, double x, double y, double z) {
             double large = clamp(noise.noise3(
                 (x + this.offX) * this.freqLarge,
-                (y + this.offY) * this.freqLarge,
+                (y + this.offY) * this.freqLarge * this.largeY,
                 (z + this.offZ) * this.freqLarge), -1.0, 1.0);
             double mid = clamp(noise.noise3(
                 (x + this.offX * 0.41 + 37.1) * this.freqMid,
-                (y + this.offY * 0.63 + 21.7) * this.freqMid,
+                (y + this.offY * 0.63 + 21.7) * this.freqMid * this.midY,
                 (z + this.offZ * 0.47 + 9.3) * this.freqMid), -1.0, 1.0);
             double small = clamp(noise.noise3(
                 (x + this.offX * 0.23 + 13.3) * this.freqSmall,
