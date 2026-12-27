@@ -104,7 +104,15 @@ public final class CreatureRuntimeManager {
     public static Transform rootTransform(Entity owner) {
         Transform root = new Transform();
         root.position.set((float) owner.getX(), (float) owner.getY(), (float) owner.getZ());
-        float yaw = owner instanceof LivingEntity living && living.yBodyRot != 0 ? living.yBodyRot : owner.getYRot();
+        float yaw;
+        if (owner instanceof Player player && PlayerMorphService.isMorphed(player)) {
+            // Creature facing is fully independent from the player's vanilla camera/head/body rotation.
+            yaw = PlayerMorphService.getBodyYaw(player);
+        } else if (owner instanceof LivingEntity living && living.yBodyRot != 0) {
+            yaw = living.yBodyRot;
+        } else {
+            yaw = owner.getYRot();
+        }
         root.rotation.set(new Quaternionf().rotationY((float) Math.toRadians(180.0f - yaw)));
         float scale = owner instanceof LivingEntity living2 ? living2.getScale() : 1.0f;
         if (scale <= 0) {

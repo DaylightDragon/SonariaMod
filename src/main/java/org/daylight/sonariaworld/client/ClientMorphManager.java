@@ -82,13 +82,20 @@ public final class ClientMorphManager {
             morph.zOld = player.zOld;
             morph.setPos(player.getX(), player.getY(), player.getZ());
             morph.xRotO = player.xRotO;
-            morph.yRotO = player.yRotO;
             morph.setXRot(player.getXRot());
-            morph.setYRot(player.getYRot());
-            morph.yHeadRotO = player.yHeadRotO;
-            morph.yHeadRot = player.yHeadRot;
-            morph.yBodyRotO = player.yBodyRotO;
-            morph.yBodyRot = player.yBodyRot;
+            float bodyYaw;
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player != null && player.getId() == minecraft.player.getId()) {
+                bodyYaw = ClientMovementState.getOrInitBodyYaw(player.getId(), player.yBodyRot);
+            } else {
+                bodyYaw = ClientBodyYawService.get(player.getId(), player.yBodyRot);
+            }
+            morph.yRotO = morph.getYRot();
+            morph.setYRot(bodyYaw);
+            morph.yHeadRotO = morph.yHeadRot;
+            morph.yHeadRot = bodyYaw;
+            morph.yBodyRotO = morph.yBodyRot;
+            morph.yBodyRot = bodyYaw;
             morph.setPose(player.getPose());
             morph.setSprinting(player.isSprinting());
             morph.setSwimming(player.isSwimming());

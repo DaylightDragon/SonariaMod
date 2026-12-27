@@ -18,6 +18,10 @@ public final class ClientMovementState {
         mode = newMode == null ? MovementMode.VANILLA_LIKE : newMode;
     }
 
+    public static float currentBodyYaw() {
+        return bodyYaw;
+    }
+
     public static float getOrInitBodyYaw(int playerId, float fallbackYaw) {
         if (bodyYawPlayerId != playerId) {
             bodyYawPlayerId = playerId;

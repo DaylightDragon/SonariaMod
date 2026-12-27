@@ -8,6 +8,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import org.daylight.sonariaworld.client.ClientBodyYawService;
 import org.daylight.sonariaworld.client.ClientMorphManager;
 import org.daylight.sonariaworld.client.ClientMorphService;
 import org.daylight.sonariaworld.client.ClientMovementState;
@@ -15,6 +16,8 @@ import org.daylight.sonariaworld.client.debug.ClientHitboxDebugState;
 import org.daylight.sonariaworld.common.creature.CreatureRuntime;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
 import org.daylight.sonariaworld.common.network.payload.AttackRequestPayload;
+import org.daylight.sonariaworld.common.network.payload.BodyYawRequestPayload;
+import org.daylight.sonariaworld.common.network.payload.BodyYawSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.DebugHitboxPayload;
 import org.daylight.sonariaworld.common.network.payload.MorphSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.MovementModePayload;
@@ -32,7 +35,24 @@ public final class NeoForgeNetwork {
         registrar.playToClient(TriggerAnimationPayload.TYPE, TriggerAnimationPayload.STREAM_CODEC, NeoForgeNetwork::handleTriggerAnimation);
         registrar.playToClient(MovementModePayload.TYPE, MovementModePayload.STREAM_CODEC, NeoForgeNetwork::handleMovementMode);
         registrar.playToClient(DebugHitboxPayload.TYPE, DebugHitboxPayload.STREAM_CODEC, NeoForgeNetwork::handleDebugHitbox);
+        registrar.playToClient(BodyYawSyncPayload.TYPE, BodyYawSyncPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawSync);
         registrar.playToServer(AttackRequestPayload.TYPE, AttackRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleAttackRequest);
+        registrar.playToServer(BodyYawRequestPayload.TYPE, BodyYawRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawRequest);
+    }
+
+    private static void handleBodyYawSync(BodyYawSyncPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> ClientBodyYawService.set(payload.entityId(), payload.bodyYaw()));
+    }
+
+    private static void handleBodyYawRequest(BodyYawRequestPayload payload, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) {
+            return;
+        }
+        context.enqueueWork(() -> {
+            if (Float.isFinite(payload.bodyYaw())) {
+                PlayerMorphService.setBodyYaw(player, payload.bodyYaw());
+            }
+        });
     }
 
     private static void handleMorphSync(MorphSyncPayload payload, IPayloadContext context) {

@@ -5,6 +5,7 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
+import org.daylight.sonariaworld.common.network.payload.BodyYawSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.MorphSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.MovementModePayload;
 import org.daylight.sonariaworld.common.network.payload.TriggerAnimationPayload;
@@ -20,6 +21,7 @@ import java.util.UUID;
 public final class PlayerMorphService {
     private static final Map<UUID, PlayerMorphState> STATES = new HashMap<>();
     private static final Map<UUID, MovementMode> MOVEMENT_MODES = new HashMap<>();
+    private static final Map<UUID, Float> BODY_YAW = new HashMap<>();
 
     private PlayerMorphService() {
     }
@@ -39,6 +41,15 @@ public final class PlayerMorphService {
 
     public static MovementMode movementMode(Player player) {
         return MOVEMENT_MODES.getOrDefault(player.getUUID(), MovementMode.VANILLA_LIKE);
+    }
+
+    public static float getBodyYaw(Player player) {
+        return BODY_YAW.getOrDefault(player.getUUID(), player.getYRot());
+    }
+
+    public static void setBodyYaw(Player player, float bodyYaw) {
+        BODY_YAW.put(player.getUUID(), bodyYaw);
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, new BodyYawSyncPayload(player.getId(), bodyYaw));
     }
 
     public static boolean setMorph(ServerPlayer player, String species, int variant) {
@@ -96,10 +107,12 @@ public final class PlayerMorphService {
     public static void clear() {
         STATES.clear();
         MOVEMENT_MODES.clear();
+        BODY_YAW.clear();
     }
 
     public static void clearPlayer(ServerPlayer player) {
         STATES.remove(player.getUUID());
         MOVEMENT_MODES.remove(player.getUUID());
+        BODY_YAW.remove(player.getUUID());
     }
 }

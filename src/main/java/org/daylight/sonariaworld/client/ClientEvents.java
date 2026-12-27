@@ -1,16 +1,19 @@
 package org.daylight.sonariaworld.client;
 
-import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.daylight.sonariaworld.client.debug.ClientHitboxDebugState;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
+import org.daylight.sonariaworld.common.network.payload.BodyYawRequestPayload;
 import org.daylight.sonariaworld.common.player.MorphDimensions;
-import net.minecraft.client.Minecraft;
 
 public final class ClientEvents {
+    private static int lastBodyYawPlayerId = Integer.MIN_VALUE;
+    private static float lastSentBodyYaw = Float.NaN;
+
     private ClientEvents() {
     }
 
@@ -31,12 +34,37 @@ public final class ClientEvents {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             ClientMovementState.reset();
+            lastBodyYawPlayerId = Integer.MIN_VALUE;
+            lastSentBodyYaw = Float.NaN;
             if (mc.level == null) {
                 ClientMorphManager.clear();
                 ClientHitboxDebugState.clear();
+                ClientBodyYawService.clear();
             }
             return;
         }
         ClientMorphManager.tickClient(mc.level);
+
+        Player player = mc.player;
+        float bodyYaw = ClientMovementState.getOrInitBodyYaw(player.getId(), player.getYRot());
+        boolean changed = lastBodyYawPlayerId != player.getId()
+            || Float.isNaN(lastSentBodyYaw)
+            || Math.abs(wrapDegrees(bodyYaw - lastSentBodyYaw)) > 0.25f;
+        if (changed && mc.getConnection() != null) {
+            lastBodyYawPlayerId = player.getId();
+            lastSentBodyYaw = bodyYaw;
+            ClientPacketDistributor.sendToServer(new BodyYawRequestPayload(bodyYaw));
+        }
+    }
+
+    private static float wrapDegrees(float angle) {
+        float wrapped = angle % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
     }
 }
