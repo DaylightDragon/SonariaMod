@@ -8,6 +8,13 @@ package org.daylight.sonariaworld.common.movement;
  * - While any movement key is held, walking happens along the current actual body facing.
  */
 public final class TankMovementController implements MovementController {
+    /**
+     * Inside the last part of the turn the remaining angle is multiplied by this factor each tick
+     * (which produces an ease-out), while outside that zone rotation uses the full configured speed.
+     */
+    private static final float APPROACH_LERP_FACTOR = 0.25f;
+    private static final float SNAP_THRESHOLD_DEGREES = 0.15f;
+
     @Override
     public MovementMode mode() {
         return MovementMode.TANK;
@@ -24,8 +31,15 @@ public final class TankMovementController implements MovementController {
         // Target world yaw derived from WASD relative to the camera look yaw.
         float targetYaw = context.cameraYaw() - (float) Math.toDegrees(Math.atan2(left, forward));
         float delta = wrapDegrees(targetYaw - context.bodyYaw());
-        float turnStep = Math.clamp(delta, -context.turnSpeedDegreesPerTick(), context.turnSpeedDegreesPerTick());
-        float newBodyYaw = wrapDegrees(context.bodyYaw() + turnStep);
+
+        // Constant angular speed for most of the turn, then a lerp-like ease-out near the target.
+        float maxStep = context.turnSpeedDegreesPerTick();
+        float step = delta * APPROACH_LERP_FACTOR;
+        step = Math.clamp(step, -maxStep, maxStep);
+        if (Math.abs(delta) <= SNAP_THRESHOLD_DEGREES) {
+            step = delta;
+        }
+        float newBodyYaw = wrapDegrees(context.bodyYaw() + step);
 
         // Walk along the current actual body facing direction.
         float relative = (float) Math.toRadians(newBodyYaw - context.cameraYaw());
