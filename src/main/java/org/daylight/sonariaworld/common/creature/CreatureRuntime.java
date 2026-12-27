@@ -167,8 +167,11 @@ public final class CreatureRuntime {
         Matrix4f root = rootTransform.toMatrix();
         List<WorldHitbox> result = new ArrayList<>(definition.hitboxes().size());
         for (HitboxDefinition hitbox : definition.hitboxes()) {
-            Matrix4f delta = pose.boneDelta(definition.model(), hitbox.bone());
-            Obb obb = hitbox.toWorldObb(delta, root);
+            Matrix4f boneWorld = pose.bone(hitbox.bone());
+            if (boneWorld == null) {
+                boneWorld = new Matrix4f();
+            }
+            Obb obb = hitbox.toWorldObb(boneWorld, root);
             boolean active = false;
             if (hitbox.kind() == HitboxKind.ATTACK) {
                 active = attacking

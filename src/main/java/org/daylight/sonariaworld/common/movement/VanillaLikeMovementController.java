@@ -8,10 +8,10 @@ public final class VanillaLikeMovementController implements MovementController {
 
     @Override
     public MovementCommand evaluate(InputState input, MovementContext context) {
-        // Positive xxa = left, positive zza = forward.
-        // In third-person from the front (camera looking opposite body facing), flip left/right.
+        // Positive xxa = left, positive zza = forward. Always camera-relative, regardless of
+        // which side of the creature the third-person camera is looking from.
         float forward = input.forwardAxis();
-        float left = input.leftAxis() * context.strafeSign();
+        float left = input.leftAxis();
         float length = (float) Math.sqrt(forward * forward + left * left);
         if (length > 1.0f) {
             forward /= length;

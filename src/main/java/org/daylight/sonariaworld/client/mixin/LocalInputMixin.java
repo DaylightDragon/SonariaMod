@@ -34,18 +34,14 @@ public abstract class LocalInputMixin {
 
         float cameraYaw = self.getYRot();
         float bodyYaw;
-        float strafeSign;
         if (ClientMovementState.mode() == MovementMode.TANK) {
             bodyYaw = ClientMovementState.getOrInitBodyYaw(self.getId(), cameraYaw);
-            strafeSign = ClientMovementState.updateStrafeSign(cameraYaw, bodyYaw);
         } else {
             bodyYaw = cameraYaw;
             ClientMovementState.setBodyYaw(self.getId(), bodyYaw);
-            ClientMovementState.resetStrafeSign();
-            strafeSign = 1.0f;
         }
 
-        MovementContext context = new MovementContext(cameraYaw, bodyYaw, TANK_TURN_SPEED_DEGREES_PER_TICK, strafeSign);
+        MovementContext context = new MovementContext(cameraYaw, bodyYaw, TANK_TURN_SPEED_DEGREES_PER_TICK);
         MovementCommand command = MovementControllers.forMode(ClientMovementState.mode()).evaluate(state, context);
 
         self.xxa = command.moveStrafe();

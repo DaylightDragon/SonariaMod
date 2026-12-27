@@ -27,7 +27,8 @@ public record HitboxDefinition(
     float activeToSeconds
 ) {
     /**
-     * Rest-pose transform in GeckoLib-style model space (blocks, X mirrored).
+     * Full transform of this cube in unrested model space (Blockbench raw coordinates converted to blocks).
+     * Bone transforms (including the root Model bone rotation and animation) are applied on top of it.
      */
     public Transform restTransform() {
         Transform t = new Transform();
@@ -55,12 +56,15 @@ public record HitboxDefinition(
     }
 
     /**
-     * Converts the rest-space OBB by the bone delta matrix (boneCurrent * inverse(boneRest)).
+     * Converts the blockbench-space OBB to world space.
+     * The cube is authored in the same raw model space as exported GeoLib cubes, so it must be
+     * transformed by the full current bone matrix (parents + rest rotations + animation), not by a
+     * delta from the bone rest pose.
      */
-    public Obb toWorldObb(Matrix4f boneDelta, Matrix4f root) {
+    public Obb toWorldObb(Matrix4f boneCurrentWorld, Matrix4f root) {
         Transform rest = restTransform();
         Matrix4f world = new Matrix4f(root)
-            .mul(boneDelta)
+            .mul(boneCurrentWorld)
             .mul(rest.toMatrix());
         Vector3f center = world.transformPosition(new Vector3f());
         Quaternionf rotation = world.getUnnormalizedRotation(new Quaternionf());
