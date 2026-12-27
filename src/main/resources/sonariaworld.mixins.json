@@ -1,10 +1,18 @@
 {
   "required": true,
-  "package": "org.daylight.sonariaworld.mixin",
-  "compatibilityLevel": "${java}",
-  "mixins": [],
+  "package": "org.daylight.sonariaworld.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "minVersion": "0.8",
+  "mixins": [
+    "LivingEntityAccessorMixin"
+  ],
+  "client": [
+    "AvatarRendererMixin",
+    "AvatarRenderStateMixin",
+    "LivingEntityRendererMixin",
+    "LocalInputMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
-  },
-  "client": []
+  }
 }

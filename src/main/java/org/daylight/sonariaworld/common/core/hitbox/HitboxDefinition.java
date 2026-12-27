@@ -1,0 +1,70 @@
+package org.daylight.sonariaworld.common.core.hitbox;
+
+import org.daylight.sonariaworld.common.core.math.Obb;
+import org.daylight.sonariaworld.common.core.math.Transform;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * Static hitbox definition. Positions/sizes are in Blockbench model space (pixels, y up),
+ * bound to a skeleton bone. The runtime converts it to a world-space OBB every tick.
+ */
+public record HitboxDefinition(
+    String id,
+    String bone,
+    Vector3f originPixels,
+    Vector3f sizePixels,
+    Vector3f rotationDegrees,
+    HitboxKind kind,
+    float damage,
+    String attackAnimation,
+    float activeFromSeconds,
+    float activeToSeconds
+) {
+    /**
+     * Rest-pose transform in GeckoLib-style model space (blocks, X mirrored).
+     */
+    public Transform restTransform() {
+        Vector3f centerPixels = new Vector3f(originPixels).add(new Vector3f(sizePixels).mul(0.5f));
+        Transform t = new Transform();
+        t.position.set(Transform.bedrockToModelSpace(centerPixels));
+        t.rotation.set(Transform.quaternionFromBedrockEuler(rotationDegrees.x, rotationDegrees.y, rotationDegrees.z));
+        return t;
+    }
+
+    public Vector3f halfExtentsBlocks() {
+        return new Vector3f(
+            Math.abs(sizePixels.x) / 32.0f,
+            Math.abs(sizePixels.y) / 32.0f,
+            Math.abs(sizePixels.z) / 32.0f
+        );
+    }
+
+    /**
+     * Converts the rest-space OBB by the bone delta matrix (boneCurrent * inverse(boneRest)).
+     */
+    public Obb toWorldObb(Matrix4f boneDelta, Matrix4f root) {
+        Transform rest = restTransform();
+        Matrix4f world = new Matrix4f(root)
+            .mul(boneDelta)
+            .mul(rest.toMatrix());
+        Vector3f center = world.transformPosition(new Vector3f());
+        Quaternionf rotation = world.getUnnormalizedRotation(new Quaternionf());
+        if (rotation.lengthSquared() > 1.0e-12f) {
+            rotation.normalize();
+        } else {
+            rotation.identity();
+        }
+        Vector3f sx = new Vector3f(world.m00(), world.m01(), world.m02());
+        Vector3f sy = new Vector3f(world.m10(), world.m11(), world.m12());
+        Vector3f sz = new Vector3f(world.m20(), world.m21(), world.m22());
+        Vector3f half = halfExtentsBlocks();
+        Vector3f scaledHalf = new Vector3f(
+            half.x * sx.length(),
+            half.y * sy.length(),
+            half.z * sz.length()
+        );
+        return new Obb(center, scaledHalf, rotation);
+    }
+}
