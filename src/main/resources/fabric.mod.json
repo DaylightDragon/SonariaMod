@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "${id}",
+  "version": "${version}",
+  "name": "${name}",
+  "description": "SonariaWorld mod.",
+  "authors": [
+    "DaylightDragon"
+  ],
+  "contact": {
+    "sources": "https://github.com/DaylightDragon/SonariaWorld"
+  },
+  "license": "MIT",
+  "icon": "assets/sonariaworld/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "org.daylight.sonariaworld.SonariaWorldFabric"
+    ]
+  },
+  "mixins": [
+    "sonariaworld.mixins.json"
+  ],
+  "accessWidener": "sonariaworld-tweaker.ct",
+  "depends": {
+    "fabricloader": "*",
+    "minecraft": "${minecraft}"
+  }
+}
