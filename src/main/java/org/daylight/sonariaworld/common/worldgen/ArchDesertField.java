@@ -29,10 +29,10 @@ public final class ArchDesertField {
     public static final int MAX_Y = MIN_Y + GEN_DEPTH - 1;
     public static final int SEA_LEVEL = 63;
 
-    public static final int ARCH_CELL = 200;
+    public static final int ARCH_CELL = 152;
     public static final int KNOB_CELL = 44;
     public static final int OASIS_CELL = 120;
-    public static final double ARCH_CHANCE = 0.42;
+    public static final double ARCH_CHANCE = 0.88;
     public static final double KNOB_CHANCE = 0.50;
     public static final double OASIS_CHANCE = 0.50;
     private static final int ARCH_FOOTPRINT_MARGIN = 118;
@@ -449,7 +449,7 @@ public final class ArchDesertField {
         double sizeScale = 0.80 + rng.nextDouble() * 0.40;
         radiusU *= sizeScale;
         radiusV *= sizeScale;
-        height *= sizeScale;
+        height *= sizeScale * 1.5;
         // Random orientation with a very gentle regional bias.
         double yaw = this.noise.noise2(centerX * 0.0020 + 4.1, centerZ * 0.0020 - 6.3) * 0.9
             + rng.nextDouble() * Math.PI;
@@ -614,13 +614,23 @@ public final class ArchDesertField {
         int total = 0;
         double stepXZ = 5.0;
         double stepY = 4.0;
+        // Only sample up to the pre-noise top of the cups (not the enlarged AABB), otherwise empty air above the
+        // formation would dominate the fraction and the carving bias would be tuned the wrong way.
+        double topY = -Double.MAX_VALUE;
+        for (int i = 0; i < formation.cups.length; i++) {
+            Cup cup = formation.cups[i];
+            double cupTop = cup.baseY + cup.height + cup.topMaxAmp;
+            if (cupTop > topY) {
+                topY = cupTop;
+            }
+        }
         for (double x = formation.minX; x <= formation.maxX; x += stepXZ) {
             for (double z = formation.minZ; z <= formation.maxZ; z += stepXZ) {
                 if (!formation.inEnvelope(x, z)) {
                     continue;
                 }
                 int ground = (int) Math.floor(baseHeight((int) Math.floor(x), (int) Math.floor(z)));
-                for (double y = ground + 2.0; y <= formation.maxY; y += stepY) {
+                for (double y = ground + 2.0; y <= topY; y += stepY) {
                     total++;
                     if (formation.contains(x, y, z)) {
                         solid++;
@@ -1068,18 +1078,27 @@ public final class ArchDesertField {
             if (this.knob) {
                 return;
             }
-            for (int attempt = 0; attempt < 5; attempt++) {
+            double bestBias = this.carveBias;
+            double bestError = Double.MAX_VALUE;
+            double scale = 0.5 * (this.radiusU + this.radiusV) + 12.0;
+            for (int attempt = 0; attempt < 6; attempt++) {
                 double fraction = field.sampleSolidFraction(this);
+                double error = Math.abs(fraction - TARGET_SOLID_FRACTION);
+                if (error < bestError) {
+                    bestError = error;
+                    bestBias = this.carveBias;
+                }
                 if (fraction >= MIN_SOLID_FRACTION && fraction <= MAX_SOLID_FRACTION) {
                     return;
                 }
-                double adjust = (fraction - TARGET_SOLID_FRACTION) * (0.5 * (this.radiusU + this.radiusV) + 12.0) * 1.4;
+                double adjust = clamp((fraction - TARGET_SOLID_FRACTION) * scale * 0.75, -3.5, 3.5);
                 if (adjust > -0.4 && adjust < 0.4) {
                     adjust = fraction > TARGET_SOLID_FRACTION ? 0.4 : -0.4;
                 }
                 this.carveBias = clamp(this.carveBias + adjust,
                     -0.6 * this.sculpt.maxAdd, 0.9 * this.sculpt.maxAdd);
             }
+            this.carveBias = bestBias;
         }
 
         /**
@@ -1124,13 +1143,13 @@ public final class ArchDesertField {
         final double maxAdd;
 
         SculptLayers(SiteRandom rng, double scaleRef) {
-            this.ampLarge = scaleRef * (0.26 + rng.nextDouble() * 0.14);
-            this.ampMid = scaleRef * (0.09 + rng.nextDouble() * 0.05);
-            this.ampSmall = scaleRef * (0.03 + rng.nextDouble() * 0.02);
+            this.ampLarge = scaleRef * (0.30 + rng.nextDouble() * 0.16);
+            this.ampMid = scaleRef * (0.12 + rng.nextDouble() * 0.07);
+            this.ampSmall = scaleRef * (0.035 + rng.nextDouble() * 0.025);
             double waveScale = clamp(scaleRef / 18.0, 0.32, 1.0);
-            double largeWave = (26.0 + rng.nextDouble() * 14.0) * Math.max(0.32, waveScale);
-            double midWave = (12.0 + rng.nextDouble() * 7.0) * Math.max(0.45, waveScale);
-            double smallWave = (5.0 + rng.nextDouble() * 3.0) * Math.max(0.65, waveScale);
+            double largeWave = (22.0 + rng.nextDouble() * 12.0) * Math.max(0.32, waveScale);
+            double midWave = (9.0 + rng.nextDouble() * 6.0) * Math.max(0.45, waveScale);
+            double smallWave = (4.0 + rng.nextDouble() * 2.5) * Math.max(0.65, waveScale);
             this.freqLarge = 1.0 / largeWave;
             this.freqMid = 1.0 / midWave;
             this.freqSmall = 1.0 / smallWave;
