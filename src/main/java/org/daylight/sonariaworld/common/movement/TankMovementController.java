@@ -7,14 +7,15 @@ package org.daylight.sonariaworld.common.movement;
  * - The camera is never rotated by this controller.
  * - While any movement key is held, walking happens along the current actual body facing.
  *
- * Turn speed is derived from the remaining angle (0..180 degrees):
- * near the target it behaves like a lerp/exponential ease-out, while for large angles
- * it uses the constant maximum angular speed. The blend is a smoothstep over the 0..180 scale.
+ * Turn speed is a smooth function of the remaining angle (0..180 degrees):
+ * {@code step(angle) = maxStep * tanh(angle / easeDistance) / tanh(180 / easeDistance)}.
+ * Near the target this behaves like a lerp/ease-out (~angle * factor); toward 180 degrees
+ * it smoothly approaches the constant maximum angular speed.
  */
 public final class TankMovementController implements MovementController {
     private static final float MAX_REMAINING_ANGLE = 180.0f;
-    /** Multiplier of the remaining angle in the lerp/ease-out part. */
-    private static final float APPROACH_LERP_FACTOR = 0.25f;
+    /** Larger value = wider easing/lerp region (less "late" easing). */
+    private static final float EASE_DISTANCE_DEGREES = 75.0f;
     private static final float SNAP_THRESHOLD_DEGREES = 0.15f;
 
     @Override
@@ -40,16 +41,11 @@ public final class TankMovementController implements MovementController {
             stepMagnitude = angle;
         } else {
             float maxStep = context.turnSpeedDegreesPerTick();
-
-            // Normalize the remaining angle to the 0..180 degree scale.
-            float t = Math.clamp(angle / MAX_REMAINING_ANGLE, 0.0f, 1.0f);
-            // Smooth blend: 0 -> lerp-like easing near target, 1 -> constant angular speed.
-            float staticWeight = t * t * (3.0f - 2.0f * t);
-            float lerpStep = angle * APPROACH_LERP_FACTOR;
-            stepMagnitude = lerpStep + (maxStep - lerpStep) * staticWeight;
-
-            // Never exceed max angular speed and never overshoot the target.
-            stepMagnitude = Math.min(stepMagnitude, maxStep);
+            // Normalized smooth curve on the 0..180 degree scale.
+            float denominator = (float) Math.tanh(MAX_REMAINING_ANGLE / EASE_DISTANCE_DEGREES);
+            float curve = (float) (Math.tanh(angle / EASE_DISTANCE_DEGREES) / denominator);
+            stepMagnitude = maxStep * curve;
+            // Never overshoot the target.
             stepMagnitude = Math.min(stepMagnitude, angle);
         }
 
