@@ -29,6 +29,7 @@ public final class ServerEvents {
         for (ServerLevel level : server.getAllLevels()) {
             CreatureRuntimeManager.tickLevel(level, 0.05f);
         }
+        CreatureRuntimeManager.prune(server);
         DebugHitboxService.tick(server);
     }
 
@@ -49,6 +50,7 @@ public final class ServerEvents {
     public static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             DebugHitboxService.remove(player);
+            CreatureRuntimeManager.remove(player.getId());
             PlayerMorphService.clearPlayer(player);
         }
     }

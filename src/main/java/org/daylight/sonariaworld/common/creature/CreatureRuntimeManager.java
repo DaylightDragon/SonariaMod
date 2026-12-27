@@ -1,5 +1,6 @@
 package org.daylight.sonariaworld.common.creature;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -58,7 +59,6 @@ public final class CreatureRuntimeManager {
 
     public static void tickLevel(ServerLevel level, float deltaSeconds) {
         List<Entity> activeOwners = new ArrayList<>();
-        Set<Integer> seen = new HashSet<>();
 
         // Morphed players
         for (Player player : level.players()) {
@@ -73,7 +73,6 @@ public final class CreatureRuntimeManager {
             CreatureRuntime runtime = getOrCreate(player, definition);
             tickRuntime(runtime, player, deltaSeconds);
             activeOwners.add(player);
-            seen.add(player.getId());
         }
 
         // Normal creature mobs
@@ -86,13 +85,28 @@ public final class CreatureRuntimeManager {
                 CreatureRuntime runtime = getOrCreate(entity, definition);
                 tickRuntime(runtime, entity, deltaSeconds);
                 activeOwners.add(entity);
-                seen.add(entity.getId());
             }
         }
 
-        RUNTIMES.keySet().removeIf(id -> !seen.contains(id));
-
         resolveAttacks(level, activeOwners);
+    }
+
+    /**
+     * Removes runtimes whose owner entity no longer exists in any loaded level.
+     * Must be called after all levels were ticked, because a single runtime map is shared by all dimensions.
+     */
+    public static void prune(MinecraftServer server) {
+        if (RUNTIMES.isEmpty()) {
+            return;
+        }
+        RUNTIMES.keySet().removeIf(id -> {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (level.getEntity(id) != null) {
+                    return false;
+                }
+            }
+            return true;
+        });
     }
 
     private static void tickRuntime(CreatureRuntime runtime, Entity owner, float deltaSeconds) {
