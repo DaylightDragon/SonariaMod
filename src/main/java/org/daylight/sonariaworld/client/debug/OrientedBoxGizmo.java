@@ -1,9 +1,9 @@
 package org.daylight.sonariaworld.client.debug;
 
-import net.minecraft.util.ARGB;
 import net.minecraft.gizmos.Gizmo;
 import net.minecraft.gizmos.GizmoPrimitives;
 import net.minecraft.gizmos.GizmoStyle;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -15,7 +15,7 @@ public record OrientedBoxGizmo(
     GizmoStyle style
 ) implements Gizmo {
     @Override
-    public void emit(GizmoPrimitives p, float tickDelta) {
+    public void emit(GizmoPrimitives p, float alphaMultiplier) {
         Vector3f[] corners = new Vector3f[]{
             new Vector3f(-halfSize.x, -halfSize.y, -halfSize.z),
             new Vector3f(halfSize.x, -halfSize.y, -halfSize.z),
@@ -33,22 +33,24 @@ public record OrientedBoxGizmo(
             v.add((float) center.x, (float) center.y, (float) center.z);
             world[i] = v;
         }
-        edge(p, world, 0, 1);
-        edge(p, world, 1, 2);
-        edge(p, world, 2, 3);
-        edge(p, world, 3, 0);
-        edge(p, world, 4, 5);
-        edge(p, world, 5, 6);
-        edge(p, world, 6, 7);
-        edge(p, world, 7, 4);
-        edge(p, world, 0, 4);
-        edge(p, world, 1, 5);
-        edge(p, world, 2, 6);
-        edge(p, world, 3, 7);
+        int color = style.multipliedStroke(alphaMultiplier);
+        float width = style.strokeWidth();
+        edge(p, world, 0, 1, color, width);
+        edge(p, world, 1, 2, color, width);
+        edge(p, world, 2, 3, color, width);
+        edge(p, world, 3, 0, color, width);
+        edge(p, world, 4, 5, color, width);
+        edge(p, world, 5, 6, color, width);
+        edge(p, world, 6, 7, color, width);
+        edge(p, world, 7, 4, color, width);
+        edge(p, world, 0, 4, color, width);
+        edge(p, world, 1, 5, color, width);
+        edge(p, world, 2, 6, color, width);
+        edge(p, world, 3, 7, color, width);
     }
 
-    private void edge(GizmoPrimitives p, Vector3f[] w, int a, int b) {
-        p.addLine(new Vec3(w[a]), new Vec3(w[b]), style.multipliedStroke(1.0f), style.strokeWidth());
+    private static void edge(GizmoPrimitives p, Vector3f[] w, int a, int b, int color, float width) {
+        p.addLine(new Vec3(w[a]), new Vec3(w[b]), color, width);
     }
 
     public static int hurtColor(boolean active) {
