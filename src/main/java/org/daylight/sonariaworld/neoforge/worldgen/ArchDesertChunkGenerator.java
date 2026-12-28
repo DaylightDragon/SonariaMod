@@ -190,7 +190,36 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // 2. Formation rock is filled only above the terrain surface (the terrain already fills everything below).
+            // 2. Smooth terracotta-free sandstone aprons spreading formation bases into the surrounding terrain.
+            for (int a = 0; a < formations.size(); a++) {
+                ArchDesertField.Formation formation = formations.get(a);
+                int fromX = Math.max(minX, (int) Math.floor(formation.minX));
+                int toX = Math.min(maxX, (int) Math.ceil(formation.maxX));
+                int fromZ = Math.max(minZ, (int) Math.floor(formation.minZ));
+                int toZ = Math.min(maxZ, (int) Math.ceil(formation.maxZ));
+                for (int x = fromX; x <= toX; x++) {
+                    int lx = x - minX;
+                    for (int z = fromZ; z <= toZ; z++) {
+                        int lz = z - minZ;
+                        ArchDesertField.ColumnPlan plan = plans[lx][lz];
+                        int surface = plan.topSolid();
+                        if (plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface) {
+                            continue;
+                        }
+                        int extra = (int) Math.floor(formation.apronThickness(x + 0.5, z + 0.5));
+                        if (extra <= 0) {
+                            continue;
+                        }
+                        int maxY = Math.min(ArchDesertField.MAX_Y, surface + extra);
+                        for (int y = surface + 1; y <= maxY; y++) {
+                            int apronMaterial = y == maxY ? plan.sandMaterial() : field.sandstoneMaterial(x, y, z);
+                            setBlock(chunk, sections, lx, y, lz, STATES[apronMaterial], ARCH_STATE_FALLBACK);
+                        }
+                    }
+                }
+            }
+
+            // 3. Formation rock is filled only above the terrain surface (the terrain already fills everything below).
             for (int a = 0; a < formations.size(); a++) {
                 ArchDesertField.Formation formation = formations.get(a);
                 int fromX = Math.max(minX, (int) Math.floor(formation.minX));
@@ -211,7 +240,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                         int startY = Math.max(fromY, surface + 1);
                         for (int y = startY; y <= toY; y++) {
                             if (formation.contains(x + 0.5, y + 0.5, z + 0.5)) {
-                                setBlock(chunk, sections, lx, y, lz, STATES[field.strataMaterial(x, y, z)], ARCH_STATE_FALLBACK);
+                                setBlock(chunk, sections, lx, y, lz, STATES[field.formationMaterial(formation, x, y, z)], ARCH_STATE_FALLBACK);
                             }
                         }
                     }
@@ -245,6 +274,17 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
         List<ArchDesertField.Formation> formations = field.formationsNear(x, z, x, z);
         ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
+        int surface = plan.topSolid();
+        boolean waterColumn = plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface;
+        int maxApron = 0;
+        if (!waterColumn) {
+            for (int i = 0; i < formations.size(); i++) {
+                int extra = (int) Math.floor(formations.get(i).apronThickness(x + 0.5, z + 0.5));
+                if (extra > maxApron) {
+                    maxApron = extra;
+                }
+            }
+        }
         int fromY = Math.max(minY, ArchDesertField.MIN_Y);
         int toY = Math.min(heightAccessor.getMaxY(), ArchDesertField.MAX_Y);
         for (int y = fromY; y <= toY; y++) {
@@ -252,9 +292,12 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
             if (material == ArchDesertField.AIR) {
                 for (int i = 0; i < formations.size(); i++) {
                     if (formations.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
-                        material = field.strataMaterial(x, y, z);
+                        material = field.formationMaterial(formations.get(i), x, y, z);
                         break;
                     }
+                }
+                if (material == ArchDesertField.AIR && y <= surface + maxApron) {
+                    material = y == surface + maxApron ? plan.sandMaterial() : field.sandstoneMaterial(x, y, z);
                 }
             }
             if (material == ArchDesertField.AIR) {
@@ -300,6 +343,6 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
 
     @Override
     public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos, SamplerContext samplerContext) {
-        addFact.accept("Sonaria generator", "arch_desert (sculpted cup formations + knobs + oases)");
+        addFact.accept("Sonaria generator", "arch_desert (sculpted cup formations + aprons + hills + knobs + oases)");
     }
 }

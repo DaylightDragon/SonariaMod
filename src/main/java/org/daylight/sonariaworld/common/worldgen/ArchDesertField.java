@@ -30,13 +30,16 @@ public final class ArchDesertField {
     public static final int SEA_LEVEL = 63;
 
     public static final int ARCH_CELL = 152;
-    public static final int KNOB_CELL = 44;
+    public static final int HILL_CELL = 66;
+    public static final int KNOB_CELL = 30;
     public static final int OASIS_CELL = 120;
     public static final double ARCH_CHANCE = 0.88;
-    public static final double KNOB_CHANCE = 0.50;
+    public static final double HILL_CHANCE = 0.42;
+    public static final double KNOB_CHANCE = 0.62;
     public static final double OASIS_CHANCE = 0.50;
-    private static final int ARCH_FOOTPRINT_MARGIN = 88;
-    private static final int KNOB_MARGIN = 40;
+    private static final int ARCH_FOOTPRINT_MARGIN = 132;
+    private static final int HILL_MARGIN = 72;
+    private static final int KNOB_MARGIN = 50;
     private static final int OASIS_QUERY_MARGIN = 24;
     private static final int CACHE_LIMIT = 8192;
 
@@ -91,10 +94,19 @@ public final class ArchDesertField {
     private static final int[] STRATA_LOOKUP;
     private static final int STRATA_PERIOD;
 
+    // Terracotta-free sandstone palette used for aprons and all surrounding small relief.
+    private static final int[] SANDSTONE_MATERIALS = {
+        SANDSTONE, SMOOTH_SANDSTONE, RED_SANDSTONE, SANDSTONE, CUT_SANDSTONE, SMOOTH_SANDSTONE, RED_SANDSTONE, SANDSTONE
+    };
+    private static final int[] SANDSTONE_THICKNESS = {4, 3, 2, 4, 1, 3, 2, 4};
+    private static final int[] SANDSTONE_LOOKUP;
+    private static final int SANDSTONE_PERIOD;
+
     private static final long NOISE_SALT = 0x51A7C0DEL;
     private static final long OASIS_SALT = 0x0A515EEDL;
     private static final long ARCH_SALT = 0xA2C4E55L;
     private static final long KNOB_SALT = 0x6B0B5A17L;
+    private static final long HILL_SALT = 0x41A7C0DEL;
     private static final long BEDROCK_SALT = 0xB3D20C0AL;
 
     static {
@@ -110,11 +122,24 @@ public final class ArchDesertField {
                 STRATA_LOOKUP[index++] = STRATA_MATERIALS[i];
             }
         }
+        int sandTotal = 0;
+        for (int t : SANDSTONE_THICKNESS) {
+            sandTotal += t;
+        }
+        SANDSTONE_PERIOD = sandTotal;
+        SANDSTONE_LOOKUP = new int[sandTotal];
+        int sandIndex = 0;
+        for (int i = 0; i < SANDSTONE_MATERIALS.length; i++) {
+            for (int j = 0; j < SANDSTONE_THICKNESS[i]; j++) {
+                SANDSTONE_LOOKUP[sandIndex++] = SANDSTONE_MATERIALS[i];
+            }
+        }
     }
 
     private final long seed;
     private final SeedNoise noise;
     private final ConcurrentHashMap<Long, Optional<Formation>> formationCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<Formation>> hillCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Formation>> knobCache = new ConcurrentHashMap<>();
 
     public ArchDesertField(long seed) {
@@ -142,7 +167,12 @@ public final class ArchDesertField {
         double hills = fbm2(wx * 0.0105 + 41.7, wz * 0.0105 - 17.3, 2);
         double dune = noise.noise2(wx * 0.021 + 9.1, wz * 0.021 + 3.3);
         double ridge = 1.0 - Math.abs(dune);
-        return 70.0 + 15.0 * macro + 4.2 * hills + 2.6 * (ridge - 0.55);
+        // Fine hummocky relief so the dunes themselves are never flat between rock cups.
+        double hum1 = noise.noise2(wx * 0.047 + 21.3, wz * 0.047 - 9.7);
+        double humRidge = 1.0 - Math.abs(hum1);
+        double hum2 = noise.noise2(wx * 0.091 - 3.1, wz * 0.091 + 14.2);
+        return 70.0 + 15.0 * macro + 4.2 * hills + 2.6 * (ridge - 0.55)
+            + 2.3 * (humRidge * humRidge - 0.38) + 1.15 * hum2;
     }
 
     private double fbm2(double x, double y, int octaves) {
@@ -166,13 +196,27 @@ public final class ArchDesertField {
         return pale > 0.22 ? SAND : RED_SAND;
     }
 
-    /** Layered red / orange / pale sandstone bands with gentle, low-frequency undulation. */
+    /** Layered red / orange / pale terracotta-sandstone bands with gentle, low-frequency undulation. */
     public int strataMaterial(int x, int y, int z) {
         double band = y
             + 3.4 * noise.noise2(x * 0.0105, z * 0.0105)
             + 1.0 * noise.noise2(x * 0.038 + 17.3, z * 0.038 - 5.1);
         int index = Math.floorMod((int) Math.floor(band), STRATA_PERIOD);
         return STRATA_LOOKUP[index];
+    }
+
+    /** Terracotta-free sandstone bands used for aprons and the small desert relief (hills / rocks). */
+    public int sandstoneMaterial(int x, int y, int z) {
+        double band = y
+            + 2.6 * noise.noise2(x * 0.013 + 5.7, z * 0.013 - 2.1)
+            + 0.8 * noise.noise2(x * 0.042 - 8.3, z * 0.042 + 3.9);
+        int index = Math.floorMod((int) Math.floor(band), SANDSTONE_PERIOD);
+        return SANDSTONE_LOOKUP[index];
+    }
+
+    /** Material of a formation block: main formations show terracotta strata, surrounding relief stays sandstone. */
+    public int formationMaterial(Formation formation, int x, int y, int z) {
+        return formation.terracotta() ? strataMaterial(x, y, z) : sandstoneMaterial(x, y, z);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -412,6 +456,21 @@ public final class ArchDesertField {
         return cached.orElse(null);
     }
 
+    /** Medium terracotta-free sandstone hills / rock clusters scattered across the desert. */
+    public Formation hillAt(long cellX, long cellZ) {
+        long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+        Optional<Formation> cached = this.hillCache.get(key);
+        if (cached == null) {
+            if (this.hillCache.size() > CACHE_LIMIT) {
+                this.hillCache.clear();
+            }
+            Formation computed = computeHill(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.hillCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
     private Formation computeFormation(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, ARCH_SALT, cellX, cellZ), 0xD1B54A32L, 0L, 0L));
         if (rng.nextDouble() > ARCH_CHANCE) {
@@ -501,21 +560,31 @@ public final class ArchDesertField {
 
         Formation formation = new Formation(this, cellX, cellZ, style, main, satellites, rng, false);
 
-        // Keep oases clear of the formation's reach (shore ring stays visible and pools stay open).
-        List<Oasis> oases = oasesNear((int) Math.floor(formation.minX), (int) Math.floor(formation.minZ),
-            (int) Math.ceil(formation.maxX), (int) Math.ceil(formation.maxZ));
-        for (int i = 0; i < oases.size(); i++) {
-            Oasis oasis = oases.get(i);
-            double extra = oasis.avoidanceRadius();
-            for (int c = 0; c < formation.cups.length; c++) {
-                if (formation.cups[c].overlapsEllipse(oasis.centerX, oasis.centerZ, extra)) {
-                    return null;
-                }
-            }
+        if (overlapsOasis(formation)) {
+            return null;
         }
 
         formation.tuneCarving(this, rng);
         return formation;
+    }
+
+    /** True if the formation (cups or apron) would intrude on an oasis basin / shore. */
+    private boolean overlapsOasis(Formation formation) {
+        List<Oasis> oases = oasesNear((int) Math.floor(formation.minX) - 20, (int) Math.floor(formation.minZ) - 20,
+            (int) Math.ceil(formation.maxX) + 20, (int) Math.ceil(formation.maxZ) + 20);
+        for (int i = 0; i < oases.size(); i++) {
+            Oasis oasis = oases.get(i);
+            if (formation.apronThickness(oasis.centerX, oasis.centerZ) > 0.35) {
+                return true;
+            }
+            double extra = oasis.avoidanceRadius();
+            for (int c = 0; c < formation.cups.length; c++) {
+                if (formation.cups[c].overlapsEllipse(oasis.centerX, oasis.centerZ, extra)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private Formation computeKnob(long cellX, long cellZ) {
@@ -523,29 +592,59 @@ public final class ArchDesertField {
         if (rng.nextDouble() > KNOB_CHANCE) {
             return null;
         }
-        double centerX = cellX * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
-        double centerZ = cellZ * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
-        // 90% are low bumps 3.2-6.6 blocks tall; 10% are medium 7-10 block knobs.
-        double height = rng.nextDouble() < 0.10 ? 7.0 + rng.nextDouble() * 3.0 : 3.2 + rng.nextDouble() * 3.4;
-        double radiusU = height * (1.35 + rng.nextDouble() * 0.95);
-        double radiusV = height * (1.25 + rng.nextDouble() * 0.95);
+        double centerX = cellX * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 10.0;
+        double centerZ = cellZ * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 10.0;
+        // Small terracotta-free rock cups: most are 2.6-5 tall, some 5-7.2, a few 7.2-9.
+        double roll = rng.nextDouble();
+        double height = roll < 0.70 ? 2.6 + rng.nextDouble() * 2.4
+            : (roll < 0.92 ? 5.0 + rng.nextDouble() * 2.2 : 7.2 + rng.nextDouble() * 1.8);
+        double radiusU = height * (1.35 + rng.nextDouble() * 0.85);
+        double radiusV = height * (1.25 + rng.nextDouble() * 0.85);
         double topExp = 2.0 + rng.nextDouble() * 1.1;
         double yaw = rng.nextDouble() * Math.PI;
         double baseY = baseHeightCont(centerX, centerZ);
         Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
-
-        // Do not bury oasis pools under knobs.
-        List<Oasis> oases = oasesNear((int) Math.floor(centerX - radiusU - 16.0), (int) Math.floor(centerZ - radiusV - 16.0),
-            (int) Math.ceil(centerX + radiusU + 16.0), (int) Math.ceil(centerZ + radiusV + 16.0));
-        for (int i = 0; i < oases.size(); i++) {
-            if (main.overlapsEllipse(oases.get(i).centerX, oases.get(i).centerZ, 5.0)) {
-                return null;
-            }
-        }
-
-        return new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true);
+        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true);
+        return overlapsOasis(formation) ? null : formation;
     }
 
+    private Formation computeHill(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, HILL_SALT, cellX, cellZ), 0x9E3779B9L, 0L, 0L));
+        if (rng.nextDouble() > HILL_CHANCE) {
+            return null;
+        }
+        double centerX = cellX * HILL_CELL + HILL_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
+        double centerZ = cellZ * HILL_CELL + HILL_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
+        // Medium sandstone hills / rock clusters: 5.5-9.5 tall mostly, sometimes 9.5-12.5.
+        double height = rng.nextDouble() < 0.65 ? 5.5 + rng.nextDouble() * 4.0 : 9.5 + rng.nextDouble() * 3.0;
+        double radiusU = height * (1.25 + rng.nextDouble() * 0.75);
+        double radiusV = height * (1.10 + rng.nextDouble() * 0.75);
+        double topExp = 2.2 + rng.nextDouble() * 1.4;
+        double yaw = rng.nextDouble() * Math.PI;
+        double baseY = baseHeightCont(centerX, centerZ);
+        Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
+        Cup[] satellites;
+        if (rng.nextDouble() < 0.35) {
+            double angle = rng.nextDouble() * Math.PI * 2.0;
+            double sh = height * (0.45 + rng.nextDouble() * 0.25);
+            double dist = 0.55 * Math.max(radiusU, radiusV);
+            double scx = centerX + Math.cos(angle) * dist;
+            double scz = centerZ + Math.sin(angle) * dist;
+            satellites = new Cup[]{
+                new Cup(scx, scz, rng.nextDouble() * Math.PI, sh * (1.25 + rng.nextDouble() * 0.60),
+                    sh * (1.15 + rng.nextDouble() * 0.60), sh, 2.1 + rng.nextDouble() * 1.1,
+                    baseHeightCont(scx, scz), true, rng)
+            };
+        } else {
+            satellites = new Cup[0];
+        }
+        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, satellites, rng, true);
+        return overlapsOasis(formation) ? null : formation;
+    }
+
+    private Formation computeKnobUnused(long cellX, long cellZ) {
+        return null;
+    }
     /** All formations (large sites + small knobs) whose bounding boxes intersect the horizontal box. */
     public List<Formation> formationsNear(int minX, int minZ, int maxX, int maxZ) {
         List<Formation> out = new ArrayList<>();
@@ -558,6 +657,18 @@ public final class ArchDesertField {
                 Formation formation = formationAt(cx, cz);
                 if (formation != null && formation.intersectsXZ(minX, minZ, maxX, maxZ)) {
                     out.add(formation);
+                }
+            }
+        }
+        int hillMinX = Math.floorDiv(minX - HILL_MARGIN, HILL_CELL);
+        int hillMaxX = Math.floorDiv(maxX + HILL_MARGIN, HILL_CELL);
+        int hillMinZ = Math.floorDiv(minZ - HILL_MARGIN, HILL_CELL);
+        int hillMaxZ = Math.floorDiv(maxZ + HILL_MARGIN, HILL_CELL);
+        for (int cx = hillMinX; cx <= hillMaxX; cx++) {
+            for (int cz = hillMinZ; cz <= hillMaxZ; cz++) {
+                Formation hill = hillAt(cx, cz);
+                if (hill != null && hill.intersectsXZ(minX, minZ, maxX, maxZ)) {
+                    out.add(hill);
                 }
             }
         }
@@ -753,7 +864,9 @@ public final class ArchDesertField {
         /** Broader, lower, flat-topped mesa with steep wavy sides. */
         MESA,
         /** Small frequent low bump / cup (3-6 blocks tall, rarely up to 10). */
-        KNOB
+        KNOB,
+        /** Medium sandstone hill / rock cluster filling the desert between main formations (no terracotta). */
+        HILL
     }
 
     /** Small closed oasis basin. Distances are normalised elliptical radii (s = 1 at the nominal pond edge). */
@@ -1042,6 +1155,29 @@ public final class ArchDesertField {
             return qx * qx + qy * qy <= 1.0;
         }
 
+        /** Horizontal distance from the point to this cup's base footprint ellipse (0 inside, positive outside). */
+        double outsideDistance(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double u = dx * this.cosYaw + dz * this.sinYaw;
+            double v = -dx * this.sinYaw + dz * this.cosYaw;
+            double qx = u / this.radiusU;
+            double qy = v / this.radiusV;
+            if (qx * qx + qy * qy <= 1.0) {
+                return 0.0;
+            }
+            double len = Math.sqrt(u * u + v * v);
+            if (len < 1.0e-9) {
+                return 0.0;
+            }
+            double du = u / len;
+            double dv = v / len;
+            double a = du / this.radiusU;
+            double c = dv / this.radiusV;
+            double rDir = 1.0 / Math.sqrt(a * a + c * c);
+            return len - rDir;
+        }
+
         boolean overlapsEllipse(double px, double pz, double extra) {
             double dx = px - this.centerX;
             double dz = pz - this.centerZ;
@@ -1073,7 +1209,10 @@ public final class ArchDesertField {
         public final double maxY;
         public final double minZ;
         public final double maxZ;
-        public final boolean knob;
+        public final boolean simple;
+        /** Horizontal width and height of the smooth sandstone apron that spreads the base into the terrain. */
+        public final double apronWidth;
+        public final double apronHeight;
         /** Main cup's horizontal reach including side waves (display / preview helpers). */
         public final double reachU;
         public final double reachV;
@@ -1082,15 +1221,19 @@ public final class ArchDesertField {
         private final SeedNoise noise;
         private final SculptLayers sculpt;
         private final CaveLayers caves;
+        private final double apronFreq;
+        private final double apronOffX;
+        private final double apronOffZ;
+        private final double apronReach;
         private double carveStrength;
         private double carveOffset;
 
         Formation(ArchDesertField field, long cellX, long cellZ, FormationStyle style,
-                  Cup main, Cup[] satellites, SiteRandom rng, boolean knob) {
+                  Cup main, Cup[] satellites, SiteRandom rng, boolean simple) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.style = style;
-            this.knob = knob;
+            this.simple = simple;
             this.centerX = main.centerX;
             this.centerZ = main.centerZ;
             this.yaw = main.yaw;
@@ -1103,16 +1246,42 @@ public final class ArchDesertField {
             this.noise = field.noise;
 
             double baseScale = 0.5 * (main.radiusU + main.radiusV);
-            double sculptScale = (knob ? 0.62 : 1.0) * baseScale;
+            double sculptScale = baseScale;
+            if (simple) {
+                sculptScale *= style == FormationStyle.HILL ? 0.85 : 0.62;
+            }
             this.sculpt = new SculptLayers(rng, sculptScale);
-            this.caves = knob ? null : new CaveLayers(rng, baseScale);
-            if (knob) {
-                this.carveStrength = 0.22 + rng.nextDouble() * 0.25;
-                this.carveOffset = 0.02 + rng.nextDouble() * 0.05;
+            this.caves = simple ? null : new CaveLayers(rng, baseScale);
+            if (simple) {
+                if (style == FormationStyle.HILL) {
+                    this.carveStrength = 0.75 + rng.nextDouble() * 0.45;
+                    this.carveOffset = 0.12 + rng.nextDouble() * 0.12;
+                } else {
+                    this.carveStrength = 0.25 + rng.nextDouble() * 0.25;
+                    this.carveOffset = 0.04 + rng.nextDouble() * 0.07;
+                }
             } else {
                 this.carveStrength = 1.75 + rng.nextDouble() * 1.0;
                 this.carveOffset = 0.35 + rng.nextDouble() * 0.25;
             }
+            // Smooth apron that spreads the base into the surrounding terrain. Larger for main massifs, smaller for
+            // relief hills and tiny rock cups; always terracotta-free sandstone material.
+            if (style == FormationStyle.HILL) {
+                this.apronWidth = 8.0 + rng.nextDouble() * 8.0;
+                this.apronHeight = 2.5 + rng.nextDouble() * 3.0;
+                this.apronFreq = 1.0 / (6.0 + rng.nextDouble() * 6.0);
+            } else if (style == FormationStyle.KNOB) {
+                this.apronWidth = 4.0 + rng.nextDouble() * 4.0;
+                this.apronHeight = 1.2 + rng.nextDouble() * 1.5;
+                this.apronFreq = 1.0 / (4.0 + rng.nextDouble() * 4.0);
+            } else {
+                this.apronWidth = 16.0 + rng.nextDouble() * 12.0;
+                this.apronHeight = 4.5 + rng.nextDouble() * 4.5;
+                this.apronFreq = 1.0 / (10.0 + rng.nextDouble() * 10.0);
+            }
+            this.apronOffX = rng.nextDouble() * 200.0 - 100.0;
+            this.apronOffZ = rng.nextDouble() * 200.0 - 100.0;
+            this.apronReach = this.apronWidth * 1.35 + 3.0;
 
             // Rock is confined to the merged cups (no additive growth outside), so the bounding boxes only need a
             // small safety margin around the wave-deformed cup extents.
@@ -1125,7 +1294,7 @@ public final class ArchDesertField {
             double by1 = -Double.MAX_VALUE;
             for (int i = 0; i < this.cups.length; i++) {
                 Cup cup = this.cups[i];
-                double r = cup.extent + boundsAdd;
+                double r = cup.extent + boundsAdd + this.apronReach;
                 bx0 = Math.min(bx0, cup.centerX - r);
                 bx1 = Math.max(bx1, cup.centerX + r);
                 bz0 = Math.min(bz0, cup.centerZ - r);
@@ -1143,8 +1312,8 @@ public final class ArchDesertField {
             this.maxZ = bz1;
             this.minY = by0;
             this.maxY = by1;
-            this.reachU = main.extent + boundsAdd;
-            this.reachV = main.extent + boundsAdd;
+            this.reachU = main.extent + boundsAdd + this.apronReach;
+            this.reachV = main.extent + boundsAdd + this.apronReach;
         }
 
         public int cupCount() {
@@ -1158,6 +1327,46 @@ public final class ArchDesertField {
 
         public boolean intersectsXZ(int minX, int minZ, int maxX, int maxZ) {
             return this.maxX >= minX && this.minX <= maxX + 1.0 && this.maxZ >= minZ && this.minZ <= maxZ + 1.0;
+        }
+
+        public boolean terracotta() {
+            return this.style == FormationStyle.CUP || this.style == FormationStyle.FIN || this.style == FormationStyle.MESA;
+        }
+
+        /**
+         * Extra thickness (blocks) added smoothly above local terrain around the cups to form the spreading apron.
+         * Evaluated per column in the generator; returns 0 far from the formation.
+         */
+        public double apronThickness(double px, double pz) {
+            double dOut = Double.MAX_VALUE;
+            for (int i = 0; i < this.cups.length; i++) {
+                double d = this.cups[i].outsideDistance(px, pz);
+                if (d < dOut) {
+                    dOut = d;
+                }
+            }
+            if (dOut < 0.0) {
+                dOut = 0.0;
+            }
+            if (dOut >= this.apronWidth * 1.5) {
+                return 0.0;
+            }
+            double n1 = this.noise.noise2((px + this.apronOffX) * this.apronFreq, (pz + this.apronOffZ) * this.apronFreq);
+            double n2 = this.noise.noise2((px - this.apronOffZ) * this.apronFreq * 2.6 + 17.3,
+                (pz + this.apronOffX) * this.apronFreq * 2.6 - 5.1);
+            double localWidth = this.apronWidth * (0.78 + 0.45 * n1 + 0.20 * n2);
+            double minWidth = this.apronWidth * 0.25;
+            if (localWidth < minWidth) {
+                localWidth = minWidth;
+            }
+            double t = dOut / localWidth;
+            if (t >= 1.0) {
+                return 0.0;
+            }
+            double f = 1.0 - t;
+            f = f * f * (3.0 - 2.0 * f);
+            double lobes = clamp(0.72 + 0.36 * n2, 0.35, 1.15);
+            return this.apronHeight * f * lobes;
         }
 
         boolean inEnvelope(double px, double pz) {
@@ -1219,7 +1428,7 @@ public final class ArchDesertField {
         }
 
         void tuneCarving(ArchDesertField field, SiteRandom rng) {
-            if (this.knob) {
+            if (this.simple) {
                 return;
             }
             double bestScore = Double.MAX_VALUE;
@@ -1336,12 +1545,12 @@ public final class ArchDesertField {
             this.maskFreq = 1.0 / maskWL;
             this.zoneFreq = 1.0 / zoneWL;
             // Anisotropy: vertical frequency is higher than horizontal, so large cutouts stretch horizontally.
-            this.largeY = 1.55 + rng.nextDouble() * 0.45;
-            this.midY = 1.25 + rng.nextDouble() * 0.30;
-            this.chamberY = 1.45 + rng.nextDouble() * 0.35;
-            this.fillY = 1.35 + rng.nextDouble() * 0.35;
-            this.maskY = 1.15 + rng.nextDouble() * 0.20;
-            this.zoneY = 1.25 + rng.nextDouble() * 0.30;
+            this.largeY = 1.80 + rng.nextDouble() * 0.50;
+            this.midY = 1.30 + rng.nextDouble() * 0.35;
+            this.chamberY = 1.60 + rng.nextDouble() * 0.40;
+            this.fillY = 1.40 + rng.nextDouble() * 0.40;
+            this.maskY = 1.20 + rng.nextDouble() * 0.25;
+            this.zoneY = 1.30 + rng.nextDouble() * 0.30;
             this.largeWidth = 0.16 + rng.nextDouble() * 0.04;
             this.midWidth = 0.14 + rng.nextDouble() * 0.04;
             this.chamberThreshold = 0.46 + rng.nextDouble() * 0.12;
@@ -1498,8 +1707,8 @@ public final class ArchDesertField {
             this.freqLarge = 1.0 / largeWave;
             this.freqMid = 1.0 / midWave;
             this.freqSmall = 1.0 / smallWave;
-            this.largeY = 1.30 + rng.nextDouble() * 0.35;
-            this.midY = 1.12 + rng.nextDouble() * 0.22;
+            this.largeY = 1.45 + rng.nextDouble() * 0.40;
+            this.midY = 1.15 + rng.nextDouble() * 0.25;
             this.randomizeOffsets(rng);
         }
 
