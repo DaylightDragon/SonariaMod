@@ -65,6 +65,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, TundraField> tundraFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> tundraRouteCache = new ConcurrentHashMap<>();
 
     private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods,
                                  TundraField tundra) {
@@ -183,10 +184,15 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
      * mountain-slicing-at-biome-border bug from coming back.
      */
     private boolean useTundraDelegate(long seed, int chunkMinX, int chunkMinZ, String chunkLowBiomePath) {
-        if (chunkLowBiomePath.equals("tundra")) {
-            return true;
+        long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.tundraRouteCache.get(key);
+        if (cached != null) {
+            return cached;
         }
-        return this.intersectsTundraRidge(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
+        boolean result = chunkLowBiomePath.equals("tundra")
+            || this.intersectsTundraRidge(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
+        this.tundraRouteCache.put(key, result);
+        return result;
     }
 
     /**
@@ -367,20 +373,23 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (field.ridgesNear(minX, minZ, maxX, maxZ).isEmpty()) {
             return false;
         }
-        // Ridges now fade to zero on/outside the smooth Tundra border, so a non-Tundra chunk only needs the Tundra
-        // delegate if it actually contains some smooth-Tundra columns (jagged border pockets). This keeps ordinary
-        // Redwoods/desert chunks inside the conservative ridge bbox on their own delegates and preserves their
-        // local vegetation, rivers and decor instead of routing huge foreign areas to Tundra.
+        // Ridges fade to zero outside/at the smooth low-frequency Tundra weight, so a non-Tundra chunk only needs
+        // the Tundra delegate if it intersects a ridge bbox AND a 5x5 sample has Tundra lowFrequency weight > 0
+        // (jagged border pockets). This keeps Redwoods/desert chunks on their own delegates and preserves local
+        // vegetation, rivers and decor instead of routing huge foreign areas to Tundra.
         int count = BiomeBorderField.biomeCount();
         int tundraIdx = BiomeBorderField.tundraIndex();
         if (count <= 1 || tundraIdx < 0 || tundraIdx >= count) {
             return true;
         }
+        double[] weights = new double[2];
         for (int ix = 0; ix < 5; ix++) {
             double px = minX + 0.5 + ix * (maxX - minX) / 4.0;
             for (int iz = 0; iz < 5; iz++) {
                 double pz = minZ + 0.5 + iz * (maxZ - minZ) / 4.0;
-                if (BiomeBorderField.biomeIndexAt(px, pz, AllModBiomesBiomeSource.REGION_BLOCKS, count) == tundraIdx) {
+                BiomeBorderField.lowSpecialWeights(px, pz, RedwoodsField.BORDER_WARP_FLAT,
+                    RedwoodsField.BORDER_BLEND, weights);
+                if (weights[1] > 0.0) {
                     return true;
                 }
             }

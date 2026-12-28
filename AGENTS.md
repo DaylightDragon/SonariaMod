@@ -151,9 +151,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
     border ridge center `(1402.3,-2214.5)` (`bbox 1092..1713, -2484..-1945`) with foreign mountain chunks
     `arch=64 layered=0 redwoods=92 tundra=108`; `TundraBorderChunkDump.java` lists the foreign chunks. Old/new test
     renders: `combined_border_old_y25.png` vs `combined_border_new_y25.png`, `border_old_zoom.png` vs
-    `border_new_zoom.png`, `border_fixed_zoom_a/b.png`. `TundraFadeProbe.java` prints border distance/fade/full-vs-
-    faded top per ridge; border fade test renders `fade_tundra_ridge.png`, `fade_border_wide_v2.png`,
-    `fade_transition_v2.png` show the mountain sinking into local ground inside Tundra with no remnant outside.
+    `border_new_zoom.png`, `border_fixed_zoom_a/b.png`. `TundraFadeProbe.java` prints
+    `lowSpecialWeights` Tundra fade/full-vs-faded top per ridge; smooth fade test renders `smoothfade_deep.png`,
+    `smoothfade_partial.png` show full mountain vs broad lowered hill, never spike towers.
   - **Reference images:** legacy Tundra reference screenshots downloaded for local comparison are cached
     (uncommitted) at `archpreview/ref_tundra1.png`, `ref_tundra2.png`, `ref_tundra3.png` (plus crops
     `ref_tundra1_crop.png`, `ref_tundra3_cliff.png`; source: Creatures of Sonaria wiki legacy Main World page).
@@ -215,15 +215,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   thickness `5.5..8.0*(0.30+0.70*gate)*(1-0.28*outward)+bumpAmp(1.1..2.3)*gate*(0.35+0.65*wave)` (min 2) with
   bumpFreq 3..6 -> uneven hanging ceiling instead of flat plates; gaps still get sparse GLOWSTONE 1.6%. Combined-mode
   ridges exist when center is low-frequency Tundra and **fade smoothly to zero approaching any foreign biome**: in
-  combined mode each column gets `ridgeFade = smoothstep(0, 110 blocks, conservativeBorderDist) * tundraLowWeight`
-  (0 on/outside smooth Tundra or tiny jagged-border pockets, 1 deep inside). Ridge top/dome/shelves are blended
-  toward local ground height with `ridgeFade` in `planColumn`/`containsBlock`/`topBlockY` (`ground + (raw-ground)*
-  fade`, shelf thickness scaled by fade), so mountains sink naturally into the ground before the border; inside
-  Tundra fade zone the terrain transitions smoothly, in foreign biomes no Tundra mountain or Tundra decor remains.
-  Unified `useTundraDelegate` still routes chunks with low-biome Tundra or chunks whose ridge bbox intersects AND
-  that contain sampled smooth-Tundra columns; foreign chunks without smooth Tundra columns stay on their local
-  delegate (preserving their own vegetation, rivers, ponds, mountains, decor). `applyBorderSurfaceOverride` skips
-  ridge rock (shift>3), `RIDGE_QUERY_MARGIN=310`. Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds
+  combined mode each column gets `ridgeFade = lowSpecialWeights(...)[1]` (the smooth low-frequency Tundra weight:
+  0 outside/near borders and in foreign biomes, smoothly rising to 1 deep inside; probe confirms weight>0 always
+  lies inside smooth Tundra because the flat margin covers fine jitter). IMPORTANT: use ONLY this smooth weight for
+  fade - do NOT multiply by noisy `borderDistanceWarped` or binary `biomeIndexAt` per column (that caused 1-block
+  spiky towers/checkerboard holes at borders). Ridge top/dome/shelves are blended toward local ground height with
+  `ridgeFade` in `planColumn`/`containsBlock`/`topBlockY` (`ground + (raw-ground)*fade`, shelf thickness scaled by
+  fade), so mountains sink naturally into ground before the border; foreign biomes have no Tundra mountain/decor.
+  Unified `useTundraDelegate` routes chunks with low-biome Tundra or chunks whose ridge bbox intersects AND whose
+  5x5 sample has Tundra low weight >0; other foreign chunks stay local (preserving their own vegetation, rivers,
+  ponds, mountains, decor). `applyBorderSurfaceOverride` skips ridge rock (shift>3), `RIDGE_QUERY_MARGIN=310`. Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds
   `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1 with gravel/clay banks (no mud); snow mask
   `0.018/0.045/0.12 noise + 1.0*altitude > 0.50`, `altitude=clamp((topSolid-80)/50,0,1)` -> sparse lowland patches +
   heavy snow on upper benches/slopes/summit. Multi-angle check with `TundraVoxelRender` (and `CombinedTundraRender`
@@ -289,17 +290,17 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   This removes jagged-border height churn/cliffs no matter which actual biomes fall in a chunk.
   **Tundra ridge delegate priority (root-cause fix for sliced mountains):** `CombinedSonariaChunkGenerator.useTundraDelegate(seed, chunkMinX, chunkMinZ, lowBiomePath)`
   returns true if chunk-center low biome is Tundra OR the chunk bbox intersects a Tundra ridge bbox AND a 5x5 sample
-  of the chunk hits smooth Tundra (jagged-border pockets); it is checked BEFORE layered/redwoods/arch routing in both
-  `buildTerrain` and `getBaseColumn` (latter resolves the same chunk-level decision). Previously redwoods chunks were
-  excluded from the ridge check (`!tundra && !redwoods`) and `getBaseColumn` checked layered/redwoods before ridges,
-  slicing mountains along chunk walls. **Border fade:** `TundraField.ridgeBorderFade(x,z)` returns 0 outside smooth
-  Tundra / on border, rising with `smoothstep(0..110 blocks)` of conservative `borderDistanceWarped` multiplied by
-  `lowSpecialWeights` Tundra weight; `LayeredRidge.topBlockY/containsBlock(x,y,z,fade,ground)` blend dome and shelves
-  toward local `ridgeGround` height and scale shelf thickness by fade. Thus mountains gradually sink into the ground
-  over ~110 blocks inside Tundra and leave zero rock/snow/decor outside; foreign chunks mostly stay local delegates,
-  so Redwoods vegetation/flowers/ponds/rivers and desert decor remain intact instead of becoming bare Tundra-rock
-  slopes. Tundra ponds in ridge-routed chunks outside smooth Tundra biome are suppressed. Any future
-  border-straddling feature must follow this same single delegate-resolution helper + smooth fade rule.
+  of the chunk has `lowSpecialWeights` Tundra weight >0; it is checked BEFORE layered/redwoods/arch routing in both
+  `buildTerrain` and `getBaseColumn` (latter resolves the same cached chunk-level decision). Previously redwoods
+  chunks were excluded from the ridge check (`!tundra && !redwoods`) and `getBaseColumn` checked layered/redwoods
+  before ridges, slicing mountains along chunk walls. **Border fade:** `TundraField.ridgeBorderFade(x,z)` returns the
+  smooth `lowSpecialWeights(...)[1]` Tundra weight directly; `LayeredRidge.topBlockY/containsBlock(x,y,z,fade,ground)`
+  blend dome and shelves toward local `ridgeGround` height and scale shelf thickness by fade. Thus mountains
+  gradually sink into the ground over the smooth low-frequency border blend zone and leave zero rock/snow/decor
+  outside. (Never use noisy `borderDistanceWarped`/`biomeIndexAt` per column for fade: that produced thin spike
+  columns/checkerboard holes in the forest at borders.) Foreign chunks mostly stay local delegates, so Redwoods
+  vegetation/flowers/ponds/rivers and desert decor remain intact. Tundra ponds in ridge-routed chunks outside smooth
+  Tundra biome are suppressed. Any future border-straddling feature must follow this same helper + smooth fade rule.
   `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
   fills mixed-chunk columns from the exact terrain-material formulas of the smooth local biome's cached field
   (`RedwoodsField`/`ArchDesertField`/`TundraField`, top 6 layers, no hash sand palette); runs after
