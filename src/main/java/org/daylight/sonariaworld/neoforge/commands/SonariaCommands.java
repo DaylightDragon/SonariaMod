@@ -37,7 +37,9 @@ import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
+import org.daylight.sonariaworld.common.worldgen.SwampField;
 import org.daylight.sonariaworld.common.worldgen.TundraField;
+import org.daylight.sonariaworld.neoforge.worldgen.AllModBiomesBiomeSource;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
 import java.util.List;
@@ -172,7 +174,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("tundra")
                         .executes(ctx -> gotoTundra(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoTundra(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoTundra(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("swamp")
+                        .executes(ctx -> gotoSwamp(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoSwamp(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -181,7 +187,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -623,6 +629,37 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest Tundra layered ridge at (%.0f, top y~%d, %.0f), layers=%d. Teleported above it.",
             ridge.centerX, ridge.topMax, ridge.centerZ, ridge.layerCount
+        )), false);
+        return 1;
+    }
+
+    private static int gotoSwamp(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        SwampField field = new SwampField(level.getSeed(), AllModBiomesBiomeSource.REGION_BLOCKS);
+        int radius = Math.max(0, cellRadius);
+        SwampField.Landmark landmark = field.nearestCrystal(player.getBlockX(), player.getBlockZ(), radius);
+        if (landmark != null) {
+            double viewY = landmark.crystalTop() + 5.0;
+            player.teleportTo(level, landmark.x(), viewY, landmark.z(), java.util.Set.of(), 35.0F, 24.0F, true);
+            source.sendSuccess(() -> Component.literal(String.format(
+                "Nearest Swamp crystal cluster at (%.0f, top y~%d, %.0f), ground y~%d, spire=%d. Teleported above it.",
+                landmark.x(), landmark.crystalTop(), landmark.z(), landmark.groundTop(),
+                landmark.crystalTop() - landmark.groundTop()
+            )), false);
+            return 1;
+        }
+        int dryRadius = Math.min(360, Math.max(96, radius * 20));
+        int[] spot = field.nearestDrySpot(player.getBlockX(), player.getBlockZ(), dryRadius);
+        if (spot == null) {
+            source.sendFailure(Component.literal("No Swamp crystal or dry island found within " + radius + " crystal cells"));
+            return 0;
+        }
+        player.teleportTo(level, spot[0] + 0.5, spot[1] + 9.0, spot[2] + 0.5, java.util.Set.of(), 0.0F, 28.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "No crystal within %d cells; teleported above nearest dry Swamp island at (%d, ground y=%d, %d).",
+            radius, spot[0], spot[1], spot[2]
         )), false);
         return 1;
     }

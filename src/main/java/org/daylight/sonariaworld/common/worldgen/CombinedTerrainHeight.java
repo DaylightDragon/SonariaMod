@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class CombinedTerrainHeight {
     private static final ConcurrentHashMap<Long, ArchDesertField> RAW_ARCH = new ConcurrentHashMap<>();
-    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[2]);
+    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[3]);
 
     private CombinedTerrainHeight() {
     }
@@ -26,6 +26,12 @@ public final class CombinedTerrainHeight {
         }
         if (w[1] > 0.0) {
             height += (TundraField.rawCombinedHeight(seed, x, z) - arch) * w[1];
+        }
+        if (w[2] > 0.0) {
+            // Swamp rises to its plateau base quickly inside the smooth Swamp region so its shallow water network
+            // covers most of the biome even where the Arch base is much lower; w=0 at the border keeps it seamless.
+            double ws = 1.0 - Math.pow(1.0 - w[2], 8.0);
+            height += (SwampField.rawCombinedHeight(seed, x, z) - arch) * ws;
         }
         return height;
     }

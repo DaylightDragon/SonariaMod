@@ -143,17 +143,21 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 this.cachedModBiomes = cached;
                 int redwoodsIndex = -1;
                 int tundraIndex = -1;
+                int swampIndex = -1;
                 for (int i = 0; i < cached.size(); i++) {
                     String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
                     if (path.equals("redwoods")) {
                         redwoodsIndex = i;
                     } else if (path.equals("tundra")) {
                         tundraIndex = i;
+                    } else if (path.equals("swamp")) {
+                        swampIndex = i;
                     }
                 }
                 BiomeBorderField.setBiomeCount(cached.size());
                 BiomeBorderField.setRedwoodsIndex(redwoodsIndex);
                 BiomeBorderField.setTundraIndex(tundraIndex);
+                BiomeBorderField.setSwampIndex(swampIndex);
             }
             return cached;
         }

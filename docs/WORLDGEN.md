@@ -41,25 +41,35 @@ how the pieces fit together, which numbers are tuned, and what to watch out for 
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RiverCarver.java` | Applies `RiverField` to a terrain-filled chunk (channel bed/water, banks with smooth cut/fill, islands, bridges, forest riparian plants); used by Redwoods standalone and combined all-biomes generator. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodTreeFeature.java` | Vanilla-block redwood/conifer feature: single-trunk conifers + giant 2x2 redwoods with layered persistent spruce-leaf cones. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodBushFeature.java` | Vanilla-block persistent azalea/flowering-azalea understory bush feature. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codecs (`arch_desert`, `layered_plateau_desert`, `redwoods`, `tundra`, `all_biomes`), biome source, and feature types (`palm_tree`, `redwood_tree`, `redwood_bush`, `tundra_tree`). |
+| `src/main/java/org/daylight/sonariaworld/common/worldgen/SwampField.java` | Pure-Java Swamp model: raised bog basin (fixed `WATER_Y=80`), tangled shallow channels/pools + mossy islands, surface crystal clusters, worm-tunnel cave network with lit chambers/rooms, spiral ramp entrances, pure material IDs. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/SwampChunkGenerator.java` | Chunk generator for `sonariaworld:swamp`: terrain/water fill, cave lights, bottom-slab spiral ramp steps, lily pads/seagrass, `RiverCarver` `BankStyle.SWAMP`, spawn origin. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/SwampTreeFeature.java` | Vanilla-block swamp tree feature: dark crooked trunks, lumpy persistent dark-oak umbrella canopies, hanging chain-and-froglight bulbs, buttress roots, rare colossal root crystals. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/SwampMushroomFeature.java` | Vanilla-block giant glowing swamp mushrooms (teal warped-wart/sea-lantern or red mushroom-block caps on stems). |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/SwampBushFeature.java` | Vanilla-block persistent azalea/flowering-azalea shrub dome with sparse moss-carpet skirt. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codecs (`arch_desert`, `layered_plateau_desert`, `redwoods`, `tundra`, `swamp`, `all_biomes`), biome source, and feature types (`palm_tree`, `redwood_tree`, `redwood_bush`, `tundra_tree`, `swamp_tree`, `swamp_mushroom`, `swamp_bush`). |
 | `src/main/java/org/daylight/sonariaworld/SonariaWorldNeoForge.java` | Mod entry point; calls `WorldgenRegistry.register(modEventBus)`. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond [cellRadius]` teleports for in-game inspection. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp [cellRadius]` teleports for in-game inspection. |
 | `src/main/resources/data/sonariaworld/worldgen/biome/arch_desert.json` | Biome attributes, empty carvers, ore + desert vegetation features including `sonariaworld:palm_tree`. |
 | `src/main/resources/data/sonariaworld/worldgen/biome/layered_plateau_desert.json` | Biome JSON for the plateau variation (same desert ores/vegetation + palm feature, empty carvers). |
 | `src/main/resources/data/sonariaworld/worldgen/biome/redwoods.json` | Redwoods biome JSON: forest/tundra mobs, brown-green grass/foliage color overrides, no carvers, ores, redwood tree/bush features, vanilla tall grass/ferns/flowers/berry bushes/sugar cane. |
+| `src/main/resources/data/sonariaworld/worldgen/biome/swamp.json` | Swamp biome JSON: swamp music, frog/bogged/slime spawns, teal water/grass/foliage colors, no carvers, ores, glow lichen, swamp tree/mushroom/bush features + vanilla swamp ferns/flowers/mushrooms/firefly bush in cycle-safe order. |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/arch_desert.json` | Isolated test preset `sonariaworld:arch_desert` (Overworld fixed biome + custom generator; Nether/End vanilla). |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/layered_plateau_desert.json` | Isolated test preset `sonariaworld:layered_plateau_desert` (Overworld fixed biome + plateau generator; Nether/End vanilla). |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/redwoods.json` | Isolated test preset `sonariaworld:redwoods` (Overworld fixed biome + redwoods generator; Nether/End vanilla). |
-| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Ordered Create World presets: `all_biomes`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. |
+| `src/main/resources/data/sonariaworld/worldgen/world_preset/tundra.json`, `swamp.json` | Isolated test presets `sonariaworld:tundra` / `sonariaworld:swamp` (Overworld fixed biome + matching generator; Nether/End vanilla). |
+| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Ordered Create World presets: `all_biomes`, `swamp`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. |
 | `src/main/resources/data/sonariaworld/worldgen/feature/palm_tree.json`, `.../placed_feature/palm_tree.json` | Palm feature + placement: 4 attempts, in-square, `OCEAN_FLOOR_WG` heightmap, biome filter. |
 | `src/main/resources/data/sonariaworld/worldgen/feature/redwood_tree.json`, `redwood_bush.json`, placed counterparts | Redwood tree/bush feature + placement JSON (tree count 3, bush count 5, in-square, `OCEAN_FLOOR_WG`). |
+| `src/main/resources/data/sonariaworld/worldgen/feature/swamp_tree.json`, `swamp_mushroom.json`, `swamp_bush.json`, placed counterparts | Swamp feature + placement JSON (tree count 3, mushroom count 2, bush count 4, in-square, `OCEAN_FLOOR_WG`). |
 
 Registries: chunk generator codec ids `sonariaworld:arch_desert`, `sonariaworld:layered_plateau_desert`,
-`sonariaworld:redwoods`, `sonariaworld:all_biomes`; feature type ids `sonariaworld:palm_tree`,
-`sonariaworld:redwood_tree`, `sonariaworld:redwood_bush`; biomes `sonariaworld:arch_desert`,
-`sonariaworld:layered_plateau_desert`, `sonariaworld:redwoods`; world presets `sonariaworld:arch_desert`,
-`sonariaworld:layered_plateau_desert`, `sonariaworld:redwoods`, `sonariaworld:all_biomes` (all in the normal
-world-preset tag, lang keys in `en_us.json`).
+`sonariaworld:redwoods`, `sonariaworld:tundra`, `sonariaworld:swamp`, `sonariaworld:all_biomes`; feature type ids
+`sonariaworld:palm_tree`, `sonariaworld:redwood_tree`, `sonariaworld:redwood_bush`, `sonariaworld:tundra_tree`,
+`sonariaworld:swamp_tree`, `sonariaworld:swamp_mushroom`, `sonariaworld:swamp_bush`; biomes
+`sonariaworld:arch_desert`, `sonariaworld:layered_plateau_desert`, `sonariaworld:redwoods`,
+`sonariaworld:tundra`, `sonariaworld:swamp`; world presets `sonariaworld:arch_desert`,
+`sonariaworld:layered_plateau_desert`, `sonariaworld:redwoods`, `sonariaworld:tundra`, `sonariaworld:swamp`,
+`sonariaworld:all_biomes` (all in the normal world-preset tag, lang keys in `en_us.json`).
 
 ## 3. Coordinate system and material IDs
 
@@ -664,14 +674,17 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   Redwoods rejects ponds/mountains within ~32+reach of a border. **Terrain height** no longer follows the jagged
   distance: `BiomeBorderField.lowSpecialWeights` uses only the low-frequency climate margin (octaves 680/230/64/34;
   flat climate margin `BORDER_WARP_FLAT = 0.045`, blend margin `BORDER_BLEND = 0.12`; flat band safely covers fine
-  jitter amplitude) and returns weights for Redwoods and Tundra groups. `CombinedTerrainHeight.height(seed,x,z)`
-  computes the single global field `archBase + (rawRedwoods-archBase)*wRed + (rawTundra-archBase)*wTundra`; both
-  `ArchDesertField`, `RedwoodsField` and `TundraField` in combined mode return it (cached raw samplers per seed), and
-  chunk delegate selection (`biomePathAtLow`) uses the low-frequency biome, so all chunks share one continuous height
-  field regardless of which jagged local biomes appear inside them — no border height cliffs/churn.
+  jitter amplitude) and returns weights for Redwoods, Tundra and Swamp groups (`out[0..2]`). `CombinedTerrainHeight.height(seed,x,z)`
+  computes the single global field `archBase + (rawRedwoods-archBase)*wRed + (rawTundra-archBase)*wTun +
+  (rawSwamp-archBase)*ws`, where `ws = 1 - (1 - wSwamp)^8` boosts the Swamp plateau quickly inside its smooth
+  region so its shallow water network covers most of the swamp biome despite lower Arch bases; all
+  `ArchDesertField`, `RedwoodsField`, `TundraField` and `SwampField` in combined mode return it (cached raw
+  samplers per seed), and chunk delegate selection (`biomePathAtLow`) uses the low-frequency biome, so all chunks
+  share one continuous height field regardless of which jagged local biomes appear inside them — no border height
+  cliffs/churn.
   `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` fills mixed-chunk columns (where the smooth local block
-  biome differs from the chunk-centre delegate biome, including Tundra) from the exact terrain-material formulas of
-  that local biome's cached field (`RedwoodsField`/`ArchDesertField`/`TundraField`), top 6 layers, matching
+  biome differs from the chunk-centre delegate biome, including Tundra and Swamp) from the exact terrain-material formulas of
+  that local biome's cached field (`RedwoodsField`/`ArchDesertField`/`TundraField`/`SwampField`), top 6 layers, matching
   palettes seamlessly instead of hash-random sand/soil; runs after river carving so river/lake banks also match the
   local biome. No material-only dithering: biome patches are real
   biome cells with their own vegetation/features. **Tundra ridge delegate priority (root-cause fix for sliced
@@ -700,12 +713,23 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   `type: sonariaworld:all_biomes` + `biome_source: sonariaworld:all_mod_biomes`; lang key
   `generator.sonariaworld.all_biomes = "All Sonaria Biomes"`.
 - **World type ordering:** `data/minecraft/tags/worldgen/world_preset/normal.json` explicitly replaces the normal tag so the
-  combined preset is first overall: `sonariaworld:all_biomes`, then `sonariaworld:layered_plateau_desert` (created
-  after Arch Desert), then `sonariaworld:arch_desert`, followed by the vanilla normal presets (`minecraft:normal`,
-  `flat`, `large_biomes`, `amplified`, `single_biome_surface`). Future mod presets should be inserted after `all_biomes`
-  in reverse creation-date order, ahead of the vanilla entries.
-- Verified with a dedicated-server smoke test using `level-type=sonariaworld\:all_biomes`: world `smoke_all_biomes`
-  created, spawn area 100% prepared, server reached `Done` with no datapack/registry/biome-source errors.
+  combined preset is first overall: `sonariaworld:all_biomes`, then `sonariaworld:swamp` (newest), `sonariaworld:tundra`,
+  `sonariaworld:redwoods`, `sonariaworld:layered_plateau_desert`, then `sonariaworld:arch_desert`, followed by the
+  vanilla normal presets (`minecraft:normal`, `flat`, `large_biomes`, `amplified`, `single_biome_surface`). Future mod
+  presets should be inserted after `all_biomes` in reverse creation-date order, ahead of the vanilla entries.
+- **Swamp in combined world:** `CombinedSonariaChunkGenerator` routes `swamp` to
+  `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)` (before layered/arch fallback), includes Swamp in the
+  shared `RiverField` terrain callback (density 0.45) and uses `RiverCarver.BankStyle.SWAMP` for swamp chunks;
+  `AllModBiomesBiomeSource` records `swampIndex` in `BiomeBorderField` (sorted list with 5 biomes:
+  `arch_desert=0`, `layered_plateau_desert=1`, `redwoods=2`, `swamp=3`, `tundra=4`). Combined testing centre for the
+  seed-independent climate layout is around `(-180,204)`. Because swamp water/caves/crystals depend on smooth
+  Swamp weights and border clearance, they only appear inside Swamp regions and never leak into foreign delegates
+  (`CombinedSwampProbe`: 0 leaks). Also note that biome feature lists must keep the same relative ordering for
+  shared placed features across all biomes, otherwise feature sorting throws `Feature order cycle found` during chunk
+  generation (fixed swamp's vanilla feature order to match Tundra/Redwoods).
+- Verified with dedicated-server smoke tests using `level-type=sonariaworld\:all_biomes` and
+  `level-type=sonariaworld\:swamp` (`level-seed=16`): world created, spawn area prepared, server reached `Done` with no
+  datapack/registry/biome-source/feature-sorter errors.
 - Rare tall thin formation silhouettes were checked for chunk-border clipping: `formationsNear` cell query margins
   (132/72/50) exceed the measured maximum formation/hill/knob bounds extension beyond their grid cells across sampled
   seeds (`FormationBoundsProbe`: max 58.0/57.4/41.3 blocks), and `contains` is fully analytic per column, so those
@@ -923,7 +947,194 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
   `border_fixed_zoom_a/b.png`. Zoom by lowering `half` and raising `scale` (half 200-230, step 2, scale 1.9-2.2).
   Never commit third-party reference images.
 
-## 18. Change history highlights (worldgen)
+## 18. Swamp biome (`sonariaworld:swamp`, preset `sonariaworld:swamp`)
+
+Swamp is built only from vanilla blocks: a slightly raised bog basin cut by a tangled network of shallow winding
+channels and pools around mossy islands, with glowing surface crystal clusters, dark-trunked trees with lumpy
+umbrella canopies and hanging glowing bulbs, teal/red giant mushrooms, bushes/ferns, and an underground worm-tunnel
+cave network with small lit crystal chambers reachable by spiral slab-step entrance ramps (never a straight vertical
+shaft). Not a mangrovelike prop-root forest: no prop roots or mud skirts, just rounded canopies, lichen/moss islands,
+crystal spires and a wet tangled basin.
+
+### 18.1 Files and registration
+- `common/worldgen/SwampField.java` (pure Java, no Minecraft imports): terrain height, water network/depths,
+  materials, crystal sites/shards, cave nodes/edges/rooms/entrances/lights/slabs.
+- `neoforge/worldgen/SwampChunkGenerator.java` (`sonariaworld:swamp` codec): terrain/material fill, water
+  post-processing, `RiverCarver` with `BankStyle.SWAMP`, cave light validation/placement, bottom-slab ramp steps,
+  lily pads/seagrass, `getBaseColumn`, dry-island spawn origin, `MAX_Y=220`.
+- Features: `SwampTreeFeature` (`sonariaworld:swamp_tree`), `SwampMushroomFeature`
+  (`sonariaworld:swamp_mushroom`), `SwampBushFeature` (`sonariaworld:swamp_bush`).
+- Resources: `biome/swamp.json`, `world_preset/swamp.json`, `feature/` + `placed_feature/` for the three features,
+  `world_preset/normal.json` order (`all_biomes`, `swamp`, `tundra`, `redwoods`, `layered_plateau_desert`,
+  `arch_desert`, then vanilla), `en_us.json` generator/biome names.
+- `RiverCarver.BankStyle.SWAMP` palette (mud/clay/gravel/rooted dirt/coarse dirt/moss/mossy cobble/stone; no sand).
+
+### 18.2 Terrain, water network and materials
+- Fixed `WATER_Y = 80`, `SEA_LEVEL = 63`. Raw base `83.25 + 0.95*macro + 0.55*medium + 0.20*detail`
+  (fbm macro `0.0068`, medium `0.021`, detail `0.055`). Dry land gets a crown `+1.25*(1-smoothstep(0.02,0.30,wf))`
+  and a shore subtract `-1.10*smoothstep(0.22,0.43,wf)` (only when wet-capable), so island tops sit around
+  81..85 (a few blocks above water) and shorelines flush near 81.
+- `waterFactor` = max of:
+  - primary channel `1 - smoothstep(0, thrA, |noise(warped*0.0108)|)` with `thrA = 0.085 + 0.115*widthMod`;
+  - secondary connector channels `(1 - smoothstep(0, thrB, |noise(warped*0.0225)|)) * (0.35 + 0.62*wetGate)` with
+    `thrB = 0.060 + 0.065*widthMod`;
+  - broad pools `smoothstep(0.10, 0.30, fbm2(warped*0.0084)) * (0.62 + 0.38*wetGate)`.
+  Coordinates are warped by ±19 blocks (`0.008`), `widthMod` is a slow noise (`0.0065`), `wetGate` comes from a slow
+  district noise (`0.0042`). Wet districts grow connector channels and pools; dry districts keep mostly primary
+  rivers, giving larger continuous islands (no grid, no high-frequency creek speckle/fragments).
+- Shallow depth: `center=clamp((wf-0.43)/0.57,0,1)`, `shape=center^0.72`,
+  `rawDepth = 0.80 + shape*(1.40 + 0.95*broad + 0.55*medium + 0.35*detail)`, floor and clamp 1..4. Typical channels
+  are 1-2 deep with occasional 3-4 pools (standalone probe: ~32% / 48% / 20% of water columns at depths 1/2/3).
+- Standalone water fraction ~40.7% (seed 16, 512x512); dry islands 81..85. Materials: island surface grass/moss/
+  podzol/rooted dirt/coarse dirt/mud in broad coherent patches; shoreline band (`shore > 0.58`) mud/clay/gravel/
+  tuff/moss; below surface dirt/rooted dirt/mud then banded stone/tuff/deepslate/mud/mossy-cobble. Water beds mix
+  mud/clay/gravel with depth. No terracotta.
+- Generator also adds lily pads (8.5% of water columns) and submerged seagrass (15.5% where depth>=2) after river
+  carving, checking actual water blocks/surface.
+
+### 18.3 Combined-world integration and containment
+- `BiomeBorderField.lowSpecialWeights` now supports three weights (`out[0]` Redwoods, `out[1]` Tundra,
+  `out[2]` Swamp); `AllModBiomesBiomeSource` sets `swampIndex` alongside redwoods/tundra. With five biomes the
+  sorted indices are `arch_desert=0`, `layered_plateau_desert=1`, `redwoods=2`, `swamp=3`, `tundra=4`.
+- `CombinedTerrainHeight.height` adds the swamp blend with a faster plateau rise:
+  `ws = 1 - (1 - wSwamp)^8`; `height += (rawSwamp - arch) * ws`. This makes the swamp sit on a raised plateau
+  that reaches water-ready height across most of the smooth Swamp region while staying seamless at the border
+  (`ws=0` there). Max border-blend slope measured ~2.0 blocks/block at the steepest rim point, 99% of border columns
+  <0.5 blocks/block.
+- `SwampField.planColumn`: `wetCapable = sw > 0.35 && base >= WATER_Y + 2.15`; `water = wetCapable && wf >= 0.43`.
+  Dry wet-capable columns are clamped to `groundTop >= 81`, and dry shore columns stay >=81 (base>=82.15 and shore
+  subtract <=1.10), so any water column at Y=80 is bounded by solid land >=81; cracks/caves cannot touch it (below).
+  Combined probe (`CombinedSwampProbe`) around `(-180,204)` (the seed-independent swamp climate region) reports
+  ~18-23% water inside swamp-routed chunks and 0 normal/border leaks across seeds 16/12345/777.
+- Combined routing: `CombinedSonariaChunkGenerator` has `swampDelegate = SwampChunkGenerator(borderGrid=512,
+  applyRivers=false)`; `buildTerrain`/`getBaseColumn` route `swamp` low-biome chunks to it (after Tundra ridge
+  priority, before layered/arch fallback), carves shared rivers with `RiverCarver.BankStyle.SWAMP`, includes swamp
+  terrain (density 0.45) in the shared `RiverField` callbacks, and `applyBorderSurfaceOverride` repaints mixed-chunk
+  columns using `SwampField.planColumn/terrainMaterial` (MUD/CLAY/GRAVEL/TUFF recognized as surface/subsurface).
+  Combined `SwampField` rejects crystals near real borders (`withinBorderClearance(..., 3)`), cave nodes
+  (`clearance 8`, `sw>0.40`), and edge rooms (`clearance 6`), while per-column crystal/cave gates use `sw>0.35` /
+  `sw>=0.30`, keeping features inside the swamp region and intact.
+- Combined swamp terrain/features are also routed through the shared river carver; `SwampChunkGenerator.buildChunk`
+  pipeline runs before combined rivers (cave lights/slabs already placed; river carver is support-aware and seals
+  gaps, overwriting occasional blocks only inside its own channel).
+
+### 18.4 Surface crystal clusters
+- Cell `CRYSTAL_CELL=72`; per cell chance 0.55; up to 6 candidate positions inside the cell (±23 blocks) tested for:
+  dry area radius 4.8 (`isDryArea`, `waterFactor < 0.38` with center <0.36), combined swamp weight >0.35, and
+  combined border clearance 3.0. Side shard centers must also sit on dry ground (`waterFactor < 0.39`).
+- 2-4 shards per site; 22% giant. Main shard height normal 5.5..9.5, giant 12..16.5; side shards 30..72% of main.
+  Shards are tilted elliptical faceted spires (`topAt`: broad prismatic body to r=0.40, tapered crown
+  `1-((r-0.4)/0.6)^1.25`, lean `(dx*tiltX + dz*tiltZ)`, tilt 0.08..0.24). Materials: `CRYSTAL_CORE=SHROOMLIGHT`,
+  `CRYSTAL_TIP=OCHRE_FROGLIGHT`, `CRYSTAL_BAND=MAGMA_BLOCK`; banding `(y + (x>>1) + (z>>1)) % 4 == 0` wraps dark
+  glowing bands around the orange body, top block of each shard is the pale hot tip. Crystals sit only on dry land
+  (`!water`, `groundTop`), never over an open cave/ramp mouth column (`caveHigh >= groundTop` suppresses the crystal
+  column), and stand on the local ground top so they follow slopes.
+
+### 18.5 Cave network, lit chambers and sealing invariants
+- Grid `CAVE_CELL=96`; node chance 0.78 (combined requires `swampWeight >= 0.40` and border clearance 8);
+  node center jitter ±20, `floorY = clamp(floor(rawBase)-20+rand(-1..1), 58, 65)`; 64% chambers (rx/rz 4.2..6.5,
+  height 4.4..5.5) else small junctions (2.1..2.8 radius, 3.7..4.5 high). Edges (72% chance) are curved worm tunnels
+  between cardinal neighbours (11 samples, bend up to 0.18*len capped 17, wobble 4, floor bump 0.4..1.1, baseH
+  4.1..5.1, radius 2.05..2.6). 38% of edges get a mid-tunnel room (radius 2.7..3.5, height 4.1..4.9, 74% lit,
+  border clearance 6 in combined); rooms/tunnels/chambers are unioned per column with `mergeSpans`.
+- **Sealing guarantees:** global `CAVE_TOP_CAP = WATER_Y - 9 = 71`; ordinary cave/room spans are clamped to
+  `safeMax = min(71, groundTop - 4)`. Water columns have `groundTop = 80-depth` (76..79), so ordinary cave air
+  stays >=5 solid layers below water beds and >=10 layers below dry island surfaces; dry-column ramp/entrance
+  columns are allowed above the cap only where `!water && waterFactor < 0.40`, inside a node dry area radius 7.0
+  (all sampled `waterFactor < 0.36`), and ramp segments are validated at center/inner/outer offsets `<0.38` — no water
+  column can be adjacent to any cave air at water height. `SwampProbe` checks: side leaks, water-column cave roof,
+  cave air adjacent (8-neighbourhood) to any water column in the vertical water band 77..80, and wet/above-cap
+  openings; seed16 512x512 and combined runs report 0 violations (`leakSide=0 waterCaveRoof=0 caveAdjacentWater=0
+  waterAboveCap=0`).
+- **Lit rooms:** 78% of chambers, 20% of junctions, 74% of edge rooms are `lit`. `caveLightsNear` emits:
+  floor crystal clusters (main column 2-3 tall with TIP top/possible BAND middle + two side shards 1-2 tall) and
+  1-2 embedded ceiling glowstone candidates. Generator validates placement: floor crystals only where the block is
+  still air with non-air/non-water support below; glowstone scans upward from the nominal ceiling spot (up to +6)
+  to the first actual solid block with air below (chambers/tunnels can merge to a taller ceiling), skipping water.
+  Ramp glowstone candidates are emitted every 9 samples and placed the same way.
+
+### 18.6 Spiral ramp entrances (replacing vertical shafts)
+- Original draft used a straight 1-2 block vertical sinkhole shaft; replaced per user feedback (should not be an
+  almost-vertical drop; the angle must be convenient to move in Minecraft, slabs allowed).
+- 62% of chambers with dry area radius 7.0 (`waterFactor < 0.36`) build an `EntranceRamp`: 57-sample spiral from the
+  dry island surface (`rawBase(center)+1.15`) down to `floorY`: 2.75..3.15 turns (sweep 17.3..19.8 rad), direction
+  ±1, start angle random, center radius `3.95..4.25` with two slow radial wobbles (±0.22/±0.10; max footprint
+  ~6.2 < dry radius 7.0), tunnel radius `1.50..1.60`, ceiling height `3.05..3.33`; every sample validated for water
+  avoidance at center/inner/outer (±1.85) offsets (<0.38), up to 3 attempts.
+- Slope: path length ~69-78 blocks, drop ~20-23 blocks ⇒ ~0.28-0.32 blocks/block (gentle spiral stairs). Each
+  column precomputes per-coil layers (`EntranceRamp` 15x15 grid, up to 5 vertical layers; nearest-segment projection
+  `layerMinF/layerMaxCeil`), so columns where the spiral winds multiple turns carry separate intervals. The carve
+  quantizes the ramp surface to half-blocks: `halfSurface = round(f*2)/2`, `floorAir = floor(halfSurface)`;
+  when `halfSurface` is x.5 the generator places a bottom slab at `floorAir` (`SwampField.rampSlabsNear` →
+  `SwampChunkGenerator.placeRampSlabs`; `STONE_SLAB` ~62%, `MOSSY_COBBLESTONE_SLAB` ~19%, `TUFF_SLAB` ~19%; only
+  where the cell is air with solid non-slab support below). Full cells stay full blocks, so the walking surface
+  descends in 0.5-block increments; slabs are auto-stepped in Minecraft without jumping.
+- Verified metrics: `SwampRampProbe` seed16 512x512 has 4 ramps, slopes 0.28-0.32, `maxStep=0.5` along centerline;
+  `SwampRampBlocksProbe` recreates real carved columns/slabs from every ramp grid: 1036 neighbour pairs, max surface
+  step **0.5**, 0 pairs >0.5 (628 same-level + 408 half-step pairs). `SwampProbe` reports no water adjacency/leaks
+  from ramps. Combined seed16 area has 0-1 ramps, seed777 has 1 ramp (sparse but present, as expected from sparse
+  cave nodes across climate lobes); `SwampRampProbe 777` slope 0.31 maxStep 0.5.
+- Visually, a vertical slice through a ramp shows two curved slot columns opening into the chamber; 3D voxel
+  renders show an irregular curved cave mouth spiraling down inside the island instead of a straight shaft.
+
+### 18.7 Features and biome JSON
+- `SwampTreeFeature` (placed count 3, `OCEAN_FLOOR_WG`): requires swamp ground + air origin; variants young 14%
+  (h 6-8), umbrella 67% (h 10-14), giant 17% (2x2 trunk, h 16-21), colossal 2% (2x2, h 24-30). Single trunks may get
+  a one-block crooked step (4..6 blocks up). Clearance checks trunk columns; thick trunks get buttress root logs on
+  ground (4/6 roots, 3/4 length) and extra roots on some umbrella trunks. Canopy = main ellipsoid lobe + 1-4
+  overlapping side lobes (`placeLeafLobe`: lumpy flattened ellipsoid with drooping rim at r^2>0.80), persistent
+  `DARK_OAK_LEAVES` (`DISTANCE=1, PERSISTENT=true`) replacing only air/leaves. Hanging bulbs: 2-14 per tree
+  (young 2-3, umbrella 4-7, giant 7-11, colossal 10-14), random positions under canopy, 1-4 `IRON_CHAIN` blocks
+  down then a bulb `OCHRE_FROGLIGHT` 68% / `SHROOMLIGHT` 22% / `PEARLESCENT_FROGLIGHT` 10%, only in air. Colossal
+  trees add 2-4 small root crystal spires (`SHROOMLIGHT`/`OCHRE_FROGLIGHT`/`MAGMA_BLOCK`) beside the trunk.
+- `SwampMushroomFeature` (placed count 2): 64% teal `WARPED_STEM` + `WARPED_WART_BLOCK` cap with ~15%
+  `SEA_LANTERN` glowing spots, else `MUSHROOM_STEM` + `RED_MUSHROOM_BLOCK` cap; stem 3-5 high, cap elliptical radius
+  2.1-3.5, 3 layers + top nub with drooping rim; stem/center must be clear air up to cap+2; caps only fill air.
+- `SwampBushFeature` (placed count 4): rounded persistent `AZALEA_LEAVES`/`FLOWERING_AZALEA_LEAVES` dome (radius
+  1.25-2.2, height 1.15-1.95, 28% flowering with 30% flowering leaf mixing) + sparse `MOSS_CARPET` skirt on open
+  swamp soil.
+- `biome/swamp.json`: attributes use `music.overworld.swamp`, natural spawns frog/bogged/slime/spider/zombie/
+  skeleton/creeper/enderman/witch/bat/cow/sheep/pig/chicken/glow squid, fog `#93b6a8`, sky `#9ec3d4`, water fog
+  `#1d4c5c`; effects water `#2a9db5`, grass `#4a7d5e`, foliage `#3d7a5c`, dry foliage `#7d6a4a`; temperature 0.8,
+  downfall 0.9; `carvers: []`; ores in step 6; decoration `glow_lichen`, `swamp_tree`, `swamp_mushroom`,
+  `swamp_bush`, `flower_swamp`, `patch_tall_grass_2`, `patch_large_fern`, `brown_mushroom_swamp`,
+  `red_mushroom_swamp`, `patch_firefly_bush_near_water`.
+- **Feature order cycle lesson:** vanilla requires the same relative ordering of shared placed features across all
+  biomes; having `patch_large_fern` before `patch_tall_grass_2` in swamp while tundra/redwoods had the reverse caused
+  `IllegalStateException: Feature order cycle found ... [swamp, tundra]` on combined chunk generation. Keep order
+  flower → tall grass → large fern → mushrooms → firefly bush.
+
+### 18.8 Command and preview tools
+- `/sonaria worldgen swamp [cellRadius]` (default 12 crystal cells): `SwampField(seed, REGION_BLOCKS)` →
+  `nearestCrystal` scans crystal cells for a placed crystal whose center column actually has `crystalTop>0`, teleports
+  5 above the crystal top facing 35°/24° and reports coordinates/top/ground/spire height; if none, falls back to
+  `nearestDrySpot` (dry, crystal-free ground; in combined requires swamp weight >0.3) within min(360,
+  max(96, cellRadius*20)) blocks, teleports 9 above ground and reports dry island coordinates.
+- Offline tools (temp `archpreview`, uncommitted):
+  - `SwampMapPreview <seed> <cx> <cz> <half> <borderGrid> <outName> [pxPerBlock] [land|cave]` top-down map + stats
+    (water %, depth hist, crystals, shafts/openings, cave columns, base/ground range).
+  - `SwampSceneRender <seed> <cx> <cz> <half> <step> <borderGrid> <yaw> <pitch> <scale> <outName> [w] [h] [centerY]
+    [features 0|1]` orthographic voxel render of terrain/caves/water/crystals plus simulated
+    trees/mushrooms/bushes/chain bulbs; use multiple yaws and top view (steps: render `half 110 pitch 62` top;
+    close yaws 25/115/205/295 pitch 12-24 scale ~7).
+  - `SwampProbe <seed> <cx> <cz> <half> <borderGrid>` water/cave seal validator + stats.
+  - `SwampCaveSlice <seed> <cx> <cz> <half> <borderGrid> <outName> [px]` vertical cross-section through the first lit
+    chamber/ramp spot.
+  - `SwampRampProbe <seed> <cx> <cz> <half> <borderGrid>` centerline slope/steps; `SwampRampBlocksProbe ...` real
+    carved column + slab surface neighbor-step check (reports badPairs/maxStep/hist).
+  - `CombinedSwampProbe <seed> <cx> <cz> <half>` simulates combined chunk routing around a swamp region and checks
+    water containment/leaks; `FindSwamp <seed>` prints swamp region point/bbox; `SwampSlopeProbe` border rim slope
+    stats; `CrystalProbe` inspects crystal site acceptance.
+- Verified results (seed 16 unless noted): standalone 512x512 water 40.7%, depths 1/2/3/4 = 33949/50414/22397/0,
+  crystal columns 295 (max spire 16), cave columns 16155, ramp opening columns 167, ramp slabs 116 candidates in one
+  256x256 quadrant, 4 ramps; all seal violation counters 0. Combined at `(-180,204)`: swamp chunks ~406/961 of a
+  480x480 area, water 18-20% inside swamp chunks, crystal columns 11-72 depending on seed, zero leaks; seeds
+  12345/777 also zero leaks.
+- Smoke tests: dedicated server `level-type=sonariaworld\:swamp` and `level-type=sonariaworld\:all_biomes` with
+  `level-seed=16` both reached `Done` with no registry/datapack/feature-sorter errors (after fixing the feature order
+  cycle).
+
+## 19. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
 - `ebe975c`, `56a9709`, `9a4f356`, `7b1aa56`, `806dcb8`, `f8158a7`: iterative cup tiers, carving, connectivity,
