@@ -820,31 +820,25 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
 - **Terrain:** `TundraField` (`common/worldgen`) rolling base hills `76 + 11*macro + 4.2*medium + 1.4*detail`
   (roughly 60..92); in combined mode `baseHeight` delegates to `CombinedTerrainHeight` (shared global field with
   Redwoods/Arch, Tundra low-frequency weight in `BiomeBorderField.lowSpecialWeights`; flat margin 0.045 / blend 0.12).
-- **Twisted terraced mountain ridges with arc balconies and side ramps:** `RIDGE_CELL = 240`, chance 0.72, center
-  jitter ±16, half-length 125..180, half-width 40..60, peak 76..96, step 8..11 (`MAX_Y = 240`). Each ridge is one
-  continuous terraced dome (not independently stacked slabs): local coordinates relative to ridge yaw with bent
-  spine `spine = bend*(1 - (u/halfLen)²)` (`bend = ±0.18*halfLen`), normalised ellipse coordinates `(qu,qv)`,
-  `theta = atan2(qv,qu)`, `rad = sqrt(qu²+qv²)`, angular-lobe contour
-  `edge = 1 + a2 cos(2(theta+twist*rad)+p2) + a3 cos(3(...)+p3) + a4 cos(4(...)+p4)` (amps ~0.07-0.15 / 0.04-0.10 /
-  0.015-0.05, `twist = ±0.75`) so terraces spiral/rotate instead of forming concentric rings. Continuous height
-  `raw = peak*(1-d^1.12)*skyline(u)*heightFactor(theta)` where `d = rad/edge`,
-  `skyline = 0.84 + 0.10cos(2.3πu) + 0.06cos(4.4πu)` (2-3 uneven summits along the ridge) and
-  `heightFactor = 0.86 + 0.09cos(2θ+h2) + 0.05cos(3θ+h3)` (slopes/shelves descend around the flanks). Terraces:
-  `2 + step*(floor(t) + smoothstep(0, 0.30, frac)) + tiltU*u + tiltV*v` (`tiltU = ±0.065`, `tiltV = ±0.040`,
-  `t = raw/step + rampBias(theta,rad)`), giving wide flat benches and steep smooth-sided risers.
-  **Arc balconies:** levels `k = 2..maxLevel-1` selected 62% add a thick overhanging curved rock shelf
-  (thickness 3.5..5.7, protruding 10..22 blocks outward) over broad angular arcs
-  (`cos(freq*theta+phase) > threshold`, freq 1 45% / freq 2 55%, threshold -0.20..0.30); the inner edge follows the
-  tilted/ramped terrace contour and the top aligns bench `k`, leaving flat-floored overhang cavities beneath.
-  **Side ramps (~20°):** 2-3 smooth cosine `rampBias(theta,rad)` bumps are placed in physical arc-length coordinates
-  along the long mountain flanks (base-ellipse arc-length lookup table; random flanks/centres in `±(0.30..0.70)π`,
-  alternating flanks; side mask `smoothstep(0.22,0.55,|sinθ|)` suppresses ridge tips so transitions never ramp
-  radially from the centre). Amplitude 0.42..0.72 floor units, width chosen for max slope ~20.5°
-  (`biasSlope = tan(20.5°)*0.30/step`, `width = π*|amp|/(2*biasSlope)` clamped 30..110 blocks): selected transitions
-  between floors stretch into smooth sloping ramps/descents along the mountain side while other transitions remain
-  sheer cliffs. Combined-mode ridges exist wherever their center is low-frequency Tundra (may protrude past border);
-  `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting a ridge bbox (includes bend +
-  max balcony protrusion; `RIDGE_QUERY_MARGIN = 310`) to the Tundra delegate (`getBaseColumn` too), so the complete
+- **Contour-profile terraced ridges with smooth ~20° ramp bands and cliff balconies:** `RIDGE_CELL = 400`, chance
+  0.78, center jitter ±18, half-length 150..200, half-width = clamp(profile width, 70..115), `MAX_Y = 240`.
+  Wavy outline: bent spine `spine = bend*(1 - (u/halfLen)²)` (`bend = ±0.18*halfLen`), `theta = atan2(qv,qu)`,
+  acting lobe contour `edge = 1 + a2 cos(2(theta+twist*rad)+p2) + a3 cos(3(...)+p3) + a4 cos(4(...)+p4)`
+  (amps ~0.07-0.14 / 0.04-0.09 / 0.015-0.045, `twist = ±0.65`). Radial height profile (outer edge d=1 → center d=0)
+  is built explicitly from `6..7` transitions (`step = 8.5..10.7`): 2-3 are **broad smooth ramp bands** at ~17-22°
+  (`width = step/tan(angle)`, eased `t - 0.04 sin(2πt)`), the others are narrow rounded **cliff risers** (width
+  2.2..4.0, smoothstep), separated by benches of 2.0..4.8 blocks; the top region (6.5..10 blocks) adds a smooth
+  rounded summit dome (`summitExtra = 11..20`, `1 - (d/topD)^1.8`). Raw profile is multiplied by
+  `skyline(u) = 0.87 + 0.08cos(2.3πu+φ1) + 0.05cos(4.4πu+φ2)` and
+  `heightFactor(theta) = 0.92 + 0.05cos(2θ+h2) + 0.03cos(3θ+h3)`, plus small tilt ±0.045/±0.030. The ramp bands
+  therefore form broad wavy contour-following ~20° slopes along the mountain sides (descents wrap around flanks,
+  not radial ribs from the centre), while cliff levels keep layered rocky faces. **Arc balconies:** every cliff
+  riser gets a thick curved overhanging shelf (thickness 3.0..4.6, protruding 8..17 blocks over broad angular arcs
+  `cos(freq*theta+phase) > threshold`, freq 1 45% / freq 2 55%, threshold -0.20..0.30), attached at the cliff top
+  (`innerD` from profile) with top aligned to the upper bench, leaving flat-floored cavities beneath. Combined-mode
+  ridges exist wherever their center is low-frequency Tundra (may protrude past border);
+  `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting ridge bbox (includes bend +
+  max balcony protrusion; `RIDGE_QUERY_MARGIN = 360`) to the Tundra delegate (`getBaseColumn` too), so the complete
   ridge is generated; `applyBorderSurfaceOverride` skips columns where local field top differs by >3 blocks from
   actual top so border materials never paint over ridge rock. Strata: banded stone/tuff/andesite/deepslate/
   mossy-cobblestone with occasional extra mossy bands; top surfaces are moss/grass/podzol/coarse dirt/gravel or snow
@@ -877,7 +871,9 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
   angle is not enough: always inspect at least four yaws (~25/115/205/295) plus a wider view. `TundraIsoPreview` is
   a legacy heightmap-only renderer (misses overhang gaps). Downloaded legacy Tundra reference screenshots are cached
   uncommitted at `archpreview/ref_tundra1..3.png` (+ crops); user-attached chat images are not stored on disk and
-  must be reattached by the user if exact comparison is needed after context compaction. Never commit third-party
+  must be reattached by the user if exact comparison is needed after context compaction. Latest user examples
+  (Minecraft red diagonals + Roblox Studio wavy red contour lines) show the wanted descent language: broad smooth
+  ~20° contour-following terrace slopes wrapping the mountain sides, not radial ramps. Never commit third-party
   reference images.
 
 ## 18. Change history highlights (worldgen)
