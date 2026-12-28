@@ -39,8 +39,8 @@ public final class ArchDesertField {
     public static final double HILL_CHANCE = 0.42;
     public static final double KNOB_CHANCE = 0.62;
     public static final double OASIS_CHANCE = 0.42;
-    public static final double OASIS_ARCH_CHANCE = 0.30;
-    public static final double OASIS_NOISE_SPUR_CHANCE = 0.24;
+    public static final double OASIS_ARCH_CHANCE = 0.55;
+    public static final double OASIS_NOISE_SPUR_CHANCE = 0.33;
     private static final int ARCH_FOOTPRINT_MARGIN = 132;
     private static final int HILL_MARGIN = 72;
     private static final int KNOB_MARGIN = 50;
@@ -1155,13 +1155,11 @@ public final class ArchDesertField {
             this.shapeOffZ = rng.nextDouble() * 200.0 - 100.0;
             this.outerRadius = Math.max(radius, radius * aspect) * OASIS_HEIGHT_INFLUENCE + 8.0;
             OasisArch decoration = null;
-            if (radius >= 9.0) {
-                double roll = rng.nextDouble();
-                if (roll < OASIS_ARCH_CHANCE) {
-                    decoration = new OasisArch(this, field, rng, OasisArch.Kind.ARCH);
-                } else if (roll < OASIS_ARCH_CHANCE + OASIS_NOISE_SPUR_CHANCE) {
-                    decoration = new OasisArch(this, field, rng, OasisArch.Kind.NOISE_SPUR);
-                }
+            double roll = rng.nextDouble();
+            if (roll < OASIS_ARCH_CHANCE) {
+                decoration = new OasisArch(this, field, rng, OasisArch.Kind.ARCH);
+            } else if (roll < OASIS_ARCH_CHANCE + OASIS_NOISE_SPUR_CHANCE) {
+                decoration = new OasisArch(this, field, rng, OasisArch.Kind.NOISE_SPUR);
             }
             this.arch = decoration;
         }

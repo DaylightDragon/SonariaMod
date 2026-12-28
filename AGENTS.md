@@ -99,11 +99,11 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (~40-50 blocks across); aspect 0.62..1.08, noise-warped `shapeDistance` shoreline (`0.15*n(0.08)+0.07*n(0.19)`),
   water level from min rim at 32 points *1.48, bank profile clamped to `water+1..water+2.6` with safe no-leak shore
   blend up to `OASIS_HEIGHT_INFLUENCE=2.0`; `OASIS_INFLUENCE=1.6` still controls water/material.
-- Oasis rockwork (`OasisArch`, radius>=9, only placed into air/water, both Arch and Layered lowland generators):
-  `Kind.ARCH` (`OASIS_ARCH_CHANCE=0.30`) full bank-to-bank low parabolic sandstone bridge; `Kind.NOISE_SPUR`
-  (`OASIS_NOISE_SPUR_CHANCE=0.24`) one-sided curved anchor rib plus flattened anisotropic 3D noise sheets (two
+- Oasis rockwork (`OasisArch`, all oases, only placed into air/water, both Arch and Layered lowland generators):
+  `Kind.ARCH` (`OASIS_ARCH_CHANCE=0.55`) full bank-to-bank low parabolic sandstone bridge; `Kind.NOISE_SPUR`
+  (`OASIS_NOISE_SPUR_CHANCE=0.33`) one-sided curved anchor rib plus flattened anisotropic 3D noise sheets (two
   crossing families, y frequency 1.9..2.6x, broad horizontal/vertically thin plates, tapering over the water).
-  `/sonaria worldgen oasis` views across rockwork when present and reports arch vs noise-sheet spur.
+  Remaining ~12% plain. `/sonaria worldgen oasis` views across rockwork when present and reports arch vs spur.
 - Biome borders in combined `all_biomes` world are seamless: delegates get `borderGrid=512`; Arch drops
   `!Formation.ordinaryRelief` within 12 blocks of a region border, Layered omits plateau sites whose terrain/tunnel
   bounds come within 32 blocks of a border. Border columns are identical ordinary lowland on both sides

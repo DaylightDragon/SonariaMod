@@ -147,15 +147,16 @@ Potential affects:
   strata below. Outer shore (`1.12 <= s < 1.6`): sand cap depth <=2, sandstone depth 3..4, then strata.
 - `avoidanceRadius = max(radius, radius*aspect)*1.7 + 4.0 (+10 with arch)`; formations are rejected if any cup
   ellipse overlaps an oasis avoidance ellipse or the formation apron thickness at the oasis center exceeds 0.35.
-- Occasional oasis rockwork for `radius >= 9`: `OASIS_ARCH_CHANCE = 0.30` gives a full bank-to-bank sandstone
-  arch (`OasisArch.Kind.ARCH`, `shapeDistance >= 1.08` endpoints, parabolic arc with `rise` scaling mildly with span,
+- Common oasis rockwork (all oases): `OASIS_ARCH_CHANCE = 0.55` gives a full bank-to-bank sandstone arch
+  (`OasisArch.Kind.ARCH`, `shapeDistance >= 1.08` endpoints, parabolic arc with `rise` scaling mildly with span,
   slight plan-view bow, elliptical cross-section `halfWidth 1.15..1.8`, `halfHeight 0.85..1.3`, flared legs, mild
-  lumpy noise). `OASIS_NOISE_SPUR_CHANCE = 0.24` instead picks `Kind.NOISE_SPUR`: a one-sided curved anchor rib
+  lumpy noise). `OASIS_NOISE_SPUR_CHANCE = 0.33` instead picks `Kind.NOISE_SPUR`: a one-sided curved anchor rib
   reaching 58..76% of the way across the pond, surrounded by **flattened anisotropic noise sheets** from two crossing
   families (y frequency scaled 1.9..2.6x so rock plates are horizontally broad and vertically thin, slab half-width
   0.16..0.30, envelope ~4.8*halfWidth wide by 3.4*halfHeight high, tapered toward the free tip). This adds small
-  floating/shelf-like pieces of Arch Desert-style scaffold noise in the air over the water. Both kinds are placed
-  only into air/water so they rest on existing banks without replacing terrain; material is `strataMaterial`.
+  floating/shelf-like pieces of Arch Desert-style scaffold noise in the air over the water. The remaining 12% of oases
+  stay plain. Both kinds are placed only into air/water so they rest on existing banks without replacing terrain;
+  material is `strataMaterial`.
 - Shared by both desert variants: `LayeredPlateauField` reuses `ArchDesertField` for all open lowland columns, so these
   larger organic oases and their rock arches appear in Arch Desert and in Layered Plateau lowlands alike. Layered
   generator applies arches only to columns with `archPlan != null` (not plateaus/bench ponds).
