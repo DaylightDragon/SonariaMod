@@ -147,13 +147,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   biome JSON additionally uses vanilla tall grass/fern/flowers/berries/sugar cane/firefly bush and fixed brown-green
   grass/foliage effects. Seasonal tint is a future layer.
 - Tundra biome `sonariaworld:tundra` (preset `sonariaworld:tundra`, generator codec `tundra`,
-  `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), long
-  elongated layered mountain ranges on `RIDGE_CELL=384` chance 0.66 (half-length 85..140, half-width 22..38 ~3-5:1,
-  5..8 stacked tilted rounded-ellipse rock shelves step 5.5..8.5 / thickness step+2.6, layers shrink 0.77..0.88 with
-  36% chance of a 1.06..1.18 caprock flare wider than below -> overhang/shelf gaps and flat walkable shelf/ground
-  floors); gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds `POND_CELL=176` chance 0.26 radius
-  9..27 flat water min-rim-1 with gravel/clay banks (no mud); broad snow patches via 0.018/0.045/0.12 noise +
-  0.55*altitude over 78..98 > 0.34 (snow block tops accepted by trees), sparse GLOWSTONE 1.6% in overhang ceilings. Feature
+  `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), dense
+  elongated layered mountain ranges on `RIDGE_CELL=240` chance 0.68 (center jitter ±18, half-length 75..120,
+  half-width 20..35 ~3-6:1, 5..8 stacked tilted rounded-ellipse rock shelves step 5.5..8.5 / thickness step+2.6,
+  layers shrink 0.77..0.88 with 36% chance of a 1.06..1.18 caprock flare wider than below -> overhang/shelf gaps
+  and flat walkable shelf/ground floors). Combined-mode ridge filter checks a 12-point ellipse footprint +24 blocks
+  against low-frequency biome==tundra (not jagged distance) so ranges actually survive across tundra interior while
+  staying inside Tundra-delegate chunks. Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds
+  `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1 with gravel/clay banks (no mud); broad snow patches
+  via 0.018/0.045/0.12 noise + 0.55*altitude over 78..98 > 0.34 (snow block tops accepted by trees), sparse
+  GLOWSTONE 1.6% in overhang ceilings. Feature
   `TundraTreeFeature` codec `tundra_tree` (placed count 4) + reused `redwood_bush`: 52% snow-dusted layered spruce
   8..14, 34% birch/aspen with rounded birch/oak crown 6..10, 14% low wind-bent spruce 4..6. New biome JSON (olive
   `grass_color` #6d7a46, cold fog/sky/water, temp 0.25, taiga/fern/flower/berry/firefly/sugar-cane features), preset

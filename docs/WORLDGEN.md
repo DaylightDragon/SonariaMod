@@ -820,15 +820,17 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
 - **Terrain:** `TundraField` (`common/worldgen`) rolling base hills `76 + 11*macro + 4.2*medium + 1.4*detail`
   (roughly 60..92); in combined mode `baseHeight` delegates to `CombinedTerrainHeight` (shared global field with
   Redwoods/Arch, Tundra low-frequency weight in `BiomeBorderField.lowSpecialWeights`; flat margin 0.045 / blend 0.12).
-- **Layered shelf mountains (elongated ranges):** `RIDGE_CELL = 384`, chance 0.66, center jitter ±26, half-length
-  85..140, half-width 22..38 (~3-5:1 elongated ridge), 5..8 layers; each layer is a tilted rounded-ellipse rock shelf
-  (`step 5.5..8.5`, thickness `step + 2.6`, independent tilt ±0.10/±0.08, small offsets). Upper layers shrink by
-  0.77..0.88; 36% chance per layer of a **caprock flare** ×1.06..1.18 wider than the layer below → true
-  overhang/shelf gaps and flat sheltered spaces under the shelf (cave-like with flat terrain/rock floor). Sites within
-  border clearance are omitted in combined mode. Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with
-  occasional extra mossy bands; top surfaces are moss/grass/podzol/coarse dirt/gravel or snow block; overhang
-  gaps/ceilings get sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard in
-  `TundraChunkGenerator.placeOverhangLights`).
+- **Layered shelf mountains (dense elongated ranges):** `RIDGE_CELL = 240`, chance 0.68, center jitter ±18,
+  half-length 75..120, half-width 20..35 (~3-6:1 elongated ridge), 5..8 layers; each layer is a tilted
+  rounded-ellipse rock shelf (`step 5.5..8.5`, thickness `step + 2.6`, independent tilt ±0.10/±0.08, small offsets).
+  Upper layers shrink by 0.77..0.88; 36% chance per layer of a **caprock flare** ×1.06..1.18 wider than the layer
+  below → true overhang/shelf gaps and flat sheltered spaces under the shelf (cave-like with flat terrain/rock floor).
+  In combined mode a ridge survives only if its 12-point ellipse footprint +24 blocks is low-frequency biome Tundra
+  (so ranges appear throughout the Tundra region while never crossing into non-Tundra delegate chunks; after this
+  change seed16/12345 have ~23-25 ridges in a 4096×4096 Tundra sample vs almost none with the old jagged-border
+  clearance). Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with occasional extra mossy bands; top
+  surfaces are moss/grass/podzol/coarse dirt/gravel or snow block; overhang gaps/ceilings get sparse `GLOWSTONE`
+  (1.6% hash, ≥2-block roof guard in `TundraChunkGenerator.placeOverhangLights`).
 - **Ponds:** `POND_CELL = 176`, chance 0.26, radius 9..27, aspect 0.55..0.97, organic noise+3-lobe outline, flat
   water level = min rim baseHeight − 1, basin floor `min(water-2.4, centerHeight-0.7)`, gravel/clay shore/bed (no
   mud), flush banks. Border clearance applied in combined mode.

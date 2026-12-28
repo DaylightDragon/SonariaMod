@@ -35,13 +35,13 @@ public final class TundraField {
     public static final int WATER = 15;
     public static final int MATERIAL_COUNT = 16;
 
-    public static final int RIDGE_CELL = 384;
-    public static final double RIDGE_CHANCE = 0.66;
+    public static final int RIDGE_CELL = 240;
+    public static final double RIDGE_CHANCE = 0.68;
     public static final int POND_CELL = 176;
     public static final double POND_CHANCE = 0.26;
     private static final double POND_INFLUENCE = 1.6;
     private static final double POND_HEIGHT_INFLUENCE = 2.3;
-    private static final int RIDGE_QUERY_MARGIN = 190;
+    private static final int RIDGE_QUERY_MARGIN = 135;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long SALT = 0x7D4A2C19L;
@@ -258,16 +258,38 @@ public final class TundraField {
         if (rng.nextDouble() > RIDGE_CHANCE) {
             return null;
         }
-        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        // Strongly elongated ridges (roughly 3..5:1 length:width) so neighbouring sites read as long mountain ranges.
-        double halfLen = 85.0 + rng.nextDouble() * 55.0;
-        double halfWid = 22.0 + rng.nextDouble() * 16.0;
-        double reach = halfLen + 34.0;
-        if (this.borderGrid > 0 && BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, reach)) {
-            return null;
-        }
+        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
+        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
+        // Strongly elongated ridges (roughly 3..6:1 length:width) so neighbouring sites read as long mountain ranges.
+        double halfLen = 75.0 + rng.nextDouble() * 45.0;
+        double halfWid = 20.0 + rng.nextDouble() * 15.0;
         double yaw = rng.nextDouble() * Math.PI;
+        if (this.borderGrid > 0) {
+            int tundraIdx = BiomeBorderField.tundraIndex();
+            int count = BiomeBorderField.biomeCount();
+            if (tundraIdx >= 0 && count > 1) {
+                // Keep the full ridge inside chunks that will actually pick the Tundra delegate (low-frequency
+                // biome at chunk centres), with a 24-block extra margin for chunk centres/edge footprint.
+                double cos = Math.cos(yaw);
+                double sin = Math.sin(yaw);
+                double a = halfLen + 24.0;
+                double b = halfWid + 24.0;
+                boolean inside = BiomeBorderField.lowBiomeIndexAt(centerX, centerZ, this.borderGrid, count) == tundraIdx;
+                for (int k = 0; k < 12 && inside; k++) {
+                    double ang = k * (Math.PI * 2.0 / 12.0);
+                    double ru = Math.cos(ang) * a;
+                    double rv = Math.sin(ang) * b;
+                    double px = centerX + ru * cos - rv * sin;
+                    double pz = centerZ + ru * sin + rv * cos;
+                    if (BiomeBorderField.lowBiomeIndexAt(px, pz, this.borderGrid, count) != tundraIdx) {
+                        inside = false;
+                    }
+                }
+                if (!inside) {
+                    return null;
+                }
+            }
+        }
         double base = this.rawBaseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
         int baseFloor = (int) Math.floor(base);
         int count = 5 + rng.nextInt(4);
