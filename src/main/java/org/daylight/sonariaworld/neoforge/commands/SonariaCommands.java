@@ -540,15 +540,24 @@ public final class SonariaCommands {
             source.sendFailure(Component.literal("No oasis found within " + cellRadius + " grid cells"));
             return 0;
         }
-        double distance = oasis.radius * 1.55 + 4.0;
-        double viewX = oasis.centerX + distance;
-        double viewZ = oasis.centerZ;
+        double dirX = 1.0;
+        double dirZ = 0.0;
+        if (oasis.arch != null) {
+            // Look across the arch span so the rock bridge over the pond is clearly visible.
+            dirX = -oasis.arch.dirZ;
+            dirZ = oasis.arch.dirX;
+        }
+        double distance = Math.max(oasis.radius, oasis.radius * oasis.aspect) * 1.75 + 6.0;
+        double viewX = oasis.centerX + dirX * distance;
+        double viewZ = oasis.centerZ + dirZ * distance;
         int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(viewX), (int) Math.floor(viewZ));
         float yawToOasis = (float) Math.toDegrees(Math.atan2(oasis.centerZ - viewZ, oasis.centerX - viewX)) - 90.0F;
         player.teleportTo(level, viewX, topY + 1.0, viewZ, java.util.Set.of(), yawToOasis, 15.0F, true);
+        String archInfo = oasis.arch != null
+            ? String.format(", sandstone arch span=%.0f", oasis.arch.length) : "";
         source.sendSuccess(() -> Component.literal(String.format(
-            "Nearest oasis at (%.0f, water y=%d, %.0f), pond radius=%.1f. Teleported to the shore.",
-            oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius
+            "Nearest oasis at (%.0f, water y=%d, %.0f), pond radius=%.1f%s. Teleported to the shore.",
+            oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius, archInfo
         )), false);
         return 1;
     }

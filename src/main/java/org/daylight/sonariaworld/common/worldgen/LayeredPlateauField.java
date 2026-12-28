@@ -35,6 +35,8 @@ public final class LayeredPlateauField {
     public static final double PLATEAU_CHANCE = 0.68;
     /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
     private static final int PLATEAU_QUERY_MARGIN = 260;
+    /** Lowland corridor kept free of plateau/tunnel footprints along combined-world biome borders. */
+    public static final double BORDER_CLEARANCE = 32.0;
 
     /** Separate short worm-like radial tunnels connecting the outside environment with the inner basin floors. */
     private static final int RIM_TUNNEL_QUERY_MARGIN = 260;
@@ -123,6 +125,7 @@ public final class LayeredPlateauField {
     public static final int MATERIAL_COUNT = ArchDesertField.MATERIAL_COUNT;
 
     private final long seed;
+    private final int borderGrid;
     private final ArchDesertField.SeedNoise noise;
     private final ArchDesertField landscape;
     private final ArchDesertField palette;
@@ -131,11 +134,25 @@ public final class LayeredPlateauField {
     private final ConcurrentHashMap<Long, Optional<Waterfall>> waterfallCache = new ConcurrentHashMap<>();
 
     public LayeredPlateauField(long seed) {
+        this(seed, 0);
+    }
+
+    /**
+     * @param borderGrid when positive (combined-world biome region size), plateau complexes whose terrain or tunnels
+     *                   would cross or approach a region border are omitted so both sides of a biome border meet in
+     *                   the identical ordinary lowland landscape.
+     */
+    public LayeredPlateauField(long seed, int borderGrid) {
         this.seed = seed;
+        this.borderGrid = borderGrid;
         this.noise = new ArchDesertField.SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
         // Ordinary lowland landscape (dunes, mountain-free relief, oases) comes from the previous Arch Desert biome.
         this.landscape = new ArchDesertField(seed);
         this.palette = this.landscape;
+    }
+
+    public List<ArchDesertField.OasisArch> oasisArchesNear(int minX, int minZ, int maxX, int maxZ) {
+        return this.landscape.oasisArchesNear(minX, minZ, maxX, maxZ);
     }
 
     public long seed() {
@@ -269,7 +286,35 @@ public final class LayeredPlateauField {
         Lobe[] used = new Lobe[1 + satCount];
         System.arraycopy(lobes, 0, used, 0, used.length);
         RimTunnel[] tunnels = createRimTunnels(lobes[0], radius, rng);
-        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
+        PlateauSite site = new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
+        if (this.crossesBorder(site)) {
+            return null;
+        }
+        return site;
+    }
+
+    private boolean crossesBorder(PlateauSite site) {
+        if (this.borderGrid <= 0) {
+            return false;
+        }
+        double minX = site.centerX - site.reach;
+        double maxX = site.centerX + site.reach;
+        double minZ = site.centerZ - site.reach;
+        double maxZ = site.centerZ + site.reach;
+        for (RimTunnel tunnel : site.rimTunnels) {
+            minX = Math.min(minX, tunnel.minX());
+            maxX = Math.max(maxX, tunnel.maxX());
+            minZ = Math.min(minZ, tunnel.minZ());
+            maxZ = Math.max(maxZ, tunnel.maxZ());
+        }
+        long regionX = Math.floorDiv((long) Math.floor(site.centerX), this.borderGrid);
+        long regionZ = Math.floorDiv((long) Math.floor(site.centerZ), this.borderGrid);
+        double regionMinX = regionX * (double) this.borderGrid;
+        double regionMinZ = regionZ * (double) this.borderGrid;
+        double regionMaxX = regionMinX + this.borderGrid;
+        double regionMaxZ = regionMinZ + this.borderGrid;
+        return minX < regionMinX + BORDER_CLEARANCE || maxX > regionMaxX - BORDER_CLEARANCE
+            || minZ < regionMinZ + BORDER_CLEARANCE || maxZ > regionMaxZ - BORDER_CLEARANCE;
     }
 
     /** Finds the closest plateau site that actually has at least one rim tunnel. */

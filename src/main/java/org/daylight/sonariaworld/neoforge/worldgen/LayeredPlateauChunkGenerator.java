@@ -58,9 +58,15 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
+    private final int borderGrid;
 
     public LayeredPlateauChunkGenerator(BiomeSource biomeSource) {
+        this(biomeSource, 0);
+    }
+
+    LayeredPlateauChunkGenerator(BiomeSource biomeSource, int borderGrid) {
         super(biomeSource);
+        this.borderGrid = borderGrid;
     }
 
     @Override
@@ -121,12 +127,20 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         Set<Holder<Biome>> possibleBiomes
     ) {
         long seed = randomState.seed();
-        return CompletableFuture.supplyAsync(() -> buildChunk(chunk, seed),
+        return CompletableFuture.supplyAsync(() -> this.buildOwnChunk(chunk, seed),
             Util.backgroundExecutor().forName("sonariaLayeredPlateau"));
     }
 
+    ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
+        return buildChunk(chunk, seed, this.borderGrid);
+    }
+
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
-        LayeredPlateauField field = new LayeredPlateauField(seed);
+        return buildChunk(chunk, seed, 0);
+    }
+
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid) {
+        LayeredPlateauField field = new LayeredPlateauField(seed, borderGrid);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -201,6 +215,10 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
 
             // Contained bench-pond waterfall channels carved/filled after tunnels so mouths stay open.
             applyWaterfalls(chunk, sections, field, minX, minZ, maxX, maxZ, postPos);
+
+            // Occasional low oasis rock arches in open lowlands (shared with Arch Desert across biome borders).
+            List<ArchDesertField.OasisArch> arches = field.oasisArchesNear(minX, minZ, maxX, maxZ);
+            ArchDesertChunkGenerator.applyOasisArches(chunk, sections, arches, minX, minZ, maxX, maxZ, plans);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
@@ -425,8 +443,10 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
         int minY = heightAccessor.getMinY();
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
-        LayeredPlateauField field = new LayeredPlateauField(randomState.seed());
+        LayeredPlateauField field = new LayeredPlateauField(randomState.seed(), this.borderGrid);
         LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+        List<ArchDesertField.OasisArch> arches = plan.archPlan() != null
+            ? field.oasisArchesNear(x, z, x, z) : List.of();
         int reliefTop = plan.topSolid();
         if (plan.archPlan() != null) {
             List<ArchDesertField.Formation> relief = field.landscapeReliefNear(x, z, x, z);
@@ -440,6 +460,14 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 continue;
             }
             int material = field.terrainMaterial(plan, x, y, z);
+            if (material == LayeredPlateauField.AIR || material == LayeredPlateauField.WATER) {
+                for (int i = 0; i < arches.size(); i++) {
+                    if (arches.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
+                        material = arches.get(i).material(x, y, z);
+                        break;
+                    }
+                }
+            }
             if (material == LayeredPlateauField.AIR) {
                 continue;
             }

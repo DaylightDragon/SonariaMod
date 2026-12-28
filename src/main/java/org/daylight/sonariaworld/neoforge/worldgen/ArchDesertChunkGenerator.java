@@ -29,6 +29,7 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -53,6 +54,9 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
 
     private static final BlockState[] STATES = createStates();
     private static final BlockState ARCH_STATE_FALLBACK = Blocks.SANDSTONE.defaultBlockState();
+    /** Lowland corridor kept free of large biome-specific formations along combined-world biome borders. */
+    static final double BORDER_FORMATION_CLEARANCE = 12.0;
+    private final int borderGrid;
 
     private static BlockState[] createStates() {
         BlockState[] states = new BlockState[ArchDesertField.MATERIAL_COUNT];
@@ -77,7 +81,12 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     }
 
     public ArchDesertChunkGenerator(BiomeSource biomeSource) {
+        this(biomeSource, 0);
+    }
+
+    ArchDesertChunkGenerator(BiomeSource biomeSource, int borderGrid) {
         super(biomeSource);
+        this.borderGrid = borderGrid;
     }
 
     @Override
@@ -145,10 +154,19 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         Set<Holder<Biome>> possibleBiomes
     ) {
         long seed = randomState.seed();
-        return CompletableFuture.supplyAsync(() -> buildChunk(chunk, seed), Util.backgroundExecutor().forName("sonariaArchDesert"));
+        return CompletableFuture.supplyAsync(() -> this.buildOwnChunk(chunk, seed),
+            Util.backgroundExecutor().forName("sonariaArchDesert"));
+    }
+
+    ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
+        return buildChunk(chunk, seed, this.borderGrid);
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
+        return buildChunk(chunk, seed, 0);
+    }
+
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid) {
         ArchDesertField field = new ArchDesertField(seed);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
@@ -158,6 +176,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
 
         List<ArchDesertField.Oasis> oases = field.oasesNear(minX - 4, minZ - 4, maxX + 4, maxZ + 4);
         List<ArchDesertField.Formation> formations = field.formationsNear(minX, minZ, maxX, maxZ);
+        filterBorderFormations(formations, minX, minZ, borderGrid);
 
         ArchDesertField.ColumnPlan[][] plans = new ArchDesertField.ColumnPlan[16][16];
         BlockPos.MutableBlockPos postPos = new BlockPos.MutableBlockPos();
@@ -246,12 +265,72 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                     }
                 }
             }
+
+            // 4. Occasional low oasis rock arches bridging the water between two banks.
+            List<ArchDesertField.OasisArch> arches = field.oasisArchesNear(minX, minZ, maxX, maxZ);
+            applyOasisArches(chunk, sections, arches, minX, minZ, maxX, maxZ, null);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
             }
         }
         return chunk;
+    }
+
+    /**
+     * Places oasis arches into open blocks only (air/water); terrain and any existing rock stay untouched. In the
+     * layered lowland wrapper {@code layeredPlans} is non-null and arch blocks are restricted to open-lowland columns.
+     */
+    static void applyOasisArches(ChunkAccess chunk, LevelChunkSection[] sections,
+                                 List<ArchDesertField.OasisArch> arches, int minX, int minZ, int maxX, int maxZ,
+                                 LayeredPlateauField.ColumnPlan[][] layeredPlans) {
+        for (int a = 0; a < arches.size(); a++) {
+            ArchDesertField.OasisArch arch = arches.get(a);
+            int fromX = Math.max(minX, (int) Math.floor(arch.minX));
+            int toX = Math.min(maxX, (int) Math.ceil(arch.maxX));
+            int fromZ = Math.max(minZ, (int) Math.floor(arch.minZ));
+            int toZ = Math.min(maxZ, (int) Math.ceil(arch.maxZ));
+            int fromY = Math.max(ArchDesertField.MIN_Y, (int) Math.floor(arch.minY));
+            int toY = Math.min(ArchDesertField.MAX_Y, (int) Math.ceil(arch.maxY));
+            for (int x = fromX; x <= toX; x++) {
+                int lx = x - minX;
+                for (int z = fromZ; z <= toZ; z++) {
+                    int lz = z - minZ;
+                    if (layeredPlans != null && layeredPlans[lx][lz].archPlan() == null) {
+                        continue;
+                    }
+                    for (int y = fromY; y <= toY; y++) {
+                        if (chunk.isOutsideBuildHeight(y) || !arch.contains(x + 0.5, y + 0.5, z + 0.5)) {
+                            continue;
+                        }
+                        LevelChunkSection section = sections[chunk.getSectionIndex(y)];
+                        BlockState existing = section.getBlockState(lx, SectionPos.sectionRelative(y), lz);
+                        if (!existing.isAir() && !existing.is(Blocks.WATER)) {
+                            continue;
+                        }
+                        setBlock(chunk, sections, lx, y, lz, STATES[arch.material(x, y, z)], ARCH_STATE_FALLBACK);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Drops non-ordinary (large/mountain) formations that would be sliced by a combined-world biome border. */
+    private static void filterBorderFormations(List<ArchDesertField.Formation> formations, int blockX, int blockZ,
+                                               int borderGrid) {
+        if (borderGrid <= 0) {
+            return;
+        }
+        int regionMinX = Math.floorDiv(blockX, borderGrid) * borderGrid;
+        int regionMinZ = Math.floorDiv(blockZ, borderGrid) * borderGrid;
+        double regionMaxX = regionMinX + borderGrid;
+        double regionMaxZ = regionMinZ + borderGrid;
+        double minX = regionMinX + BORDER_FORMATION_CLEARANCE;
+        double minZ = regionMinZ + BORDER_FORMATION_CLEARANCE;
+        double maxX = regionMaxX - BORDER_FORMATION_CLEARANCE;
+        double maxZ = regionMaxZ - BORDER_FORMATION_CLEARANCE;
+        formations.removeIf(f -> !f.ordinaryRelief
+            && (f.minX < minX || f.maxX > maxX || f.minZ < minZ || f.maxZ > maxZ));
     }
 
     private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int localX, int y, int localZ,
@@ -273,6 +352,8 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         ArchDesertField field = new ArchDesertField(randomState.seed());
         List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
         List<ArchDesertField.Formation> formations = field.formationsNear(x, z, x, z);
+        filterBorderFormations(formations, x, z, this.borderGrid);
+        List<ArchDesertField.OasisArch> arches = field.oasisArchesNear(x, z, x, z);
         ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
         int surface = plan.topSolid();
         boolean waterColumn = plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface;
@@ -298,6 +379,14 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                 }
                 if (material == ArchDesertField.AIR && y <= surface + maxApron) {
                     material = y == surface + maxApron ? plan.sandMaterial() : field.sandstoneMaterial(x, y, z);
+                }
+            }
+            if (material == ArchDesertField.AIR || material == ArchDesertField.WATER) {
+                for (int i = 0; i < arches.size(); i++) {
+                    if (arches.get(i).contains(x + 0.5, y + 0.5, z + 0.5)) {
+                        material = arches.get(i).material(x, y, z);
+                        break;
+                    }
                 }
             }
             if (material == ArchDesertField.AIR) {

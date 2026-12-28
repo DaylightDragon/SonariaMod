@@ -38,15 +38,18 @@ public final class ArchDesertField {
     public static final double ARCH_CHANCE = 0.88;
     public static final double HILL_CHANCE = 0.42;
     public static final double KNOB_CHANCE = 0.62;
-    public static final double OASIS_CHANCE = 0.50;
+    public static final double OASIS_CHANCE = 0.42;
+    public static final double OASIS_ARCH_CHANCE = 0.34;
     private static final int ARCH_FOOTPRINT_MARGIN = 132;
     private static final int HILL_MARGIN = 72;
     private static final int KNOB_MARGIN = 50;
-    private static final int OASIS_QUERY_MARGIN = 24;
+    private static final int OASIS_QUERY_MARGIN = 64;
     private static final int CACHE_LIMIT = 1024;
 
     /** Dimensionless elliptical distance below which the oasis basin / shore alters terrain. */
     public static final double OASIS_INFLUENCE = 1.6;
+    /** Wider outer height blend so raised low-side banks return smoothly to the surrounding dune. */
+    public static final double OASIS_HEIGHT_INFLUENCE = 2.0;
     private static final double ROCK_SLOPE_THRESHOLD = 0.66;
     private static final int STRATA_MIN_Y = 28;
 
@@ -292,17 +295,26 @@ public final class ArchDesertField {
         }
         double centerX = cellX * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
         double centerZ = cellZ * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        double radius = 5.5 + rng.nextDouble() * 4.0;
-        double aspect = 0.80 + rng.nextDouble() * 0.40;
+        // Mostly medium elongated ponds; occasional large lakes with long irregular shorelines.
+        double sizeRoll = rng.nextDouble();
+        double radius;
+        if (sizeRoll < 0.55) {
+            radius = 7.0 + rng.nextDouble() * 3.0;
+        } else if (sizeRoll < 0.86) {
+            radius = 10.0 + rng.nextDouble() * 4.0;
+        } else {
+            radius = 14.0 + rng.nextDouble() * 4.0;
+        }
+        double aspect = 0.62 + rng.nextDouble() * 0.48;
         double angle = rng.nextDouble() * Math.PI;
         double cos = Math.cos(angle);
         double sin = Math.sin(angle);
 
-        // Lowest terrain point on the rim ring: guarantees the water table stays enclosed by at least one block.
+        // Lowest terrain point around the outer rim: keeps the water table enclosed by the surrounding dunes/banks.
         double minRim = Double.MAX_VALUE;
-        double rimScale = radius * 1.45;
-        for (int i = 0; i < 12; i++) {
-            double theta = i * (Math.PI * 2.0 / 12.0);
+        double rimScale = radius * 1.48;
+        for (int i = 0; i < 32; i++) {
+            double theta = i * (Math.PI * 2.0 / 32.0);
             double u = Math.cos(theta) * rimScale;
             double v = Math.sin(theta) * rimScale * aspect;
             double px = centerX + u * cos - v * sin;
@@ -311,8 +323,21 @@ public final class ArchDesertField {
         }
         int waterLevel = (int) Math.floor(minRim) - 1;
         double centerHeight = baseHeightCont(centerX, centerZ);
-        double floorY = Math.min(waterLevel - 2.1, centerHeight - 0.4);
-        return new Oasis(centerX, centerZ, radius, aspect, cos, sin, waterLevel, floorY);
+        double floorY = Math.min(waterLevel - 2.4, centerHeight - 0.6);
+        return new Oasis(this, centerX, centerZ, radius, aspect, cos, sin, waterLevel, floorY, rng);
+    }
+
+    /** Oasis rock arches whose bounds intersect the given box (a subset of the nearby oases). */
+    public List<OasisArch> oasisArchesNear(int minX, int minZ, int maxX, int maxZ) {
+        List<Oasis> oases = oasesNear(minX, minZ, maxX, maxZ);
+        List<OasisArch> out = new ArrayList<>();
+        for (int i = 0; i < oases.size(); i++) {
+            OasisArch arch = oases.get(i).arch;
+            if (arch != null && arch.intersects(minX, minZ, maxX, maxZ)) {
+                out.add(arch);
+            }
+        }
+        return out;
     }
 
     /** Finds the oasis whose centre is closest to the query point, searching at most maxCellRadius grid cells. */
@@ -358,7 +383,7 @@ public final class ArchDesertField {
         for (int i = 0; i < oases.size(); i++) {
             Oasis oasis = oases.get(i);
             double s = oasis.distance(x, z);
-            if (s < OASIS_INFLUENCE && s < activeS) {
+            if (s < OASIS_HEIGHT_INFLUENCE && s < activeS) {
                 active = oasis;
                 activeS = s;
             }
@@ -369,7 +394,7 @@ public final class ArchDesertField {
         }
         int topSolid = (int) Math.floor(height);
         int waterLevel = Integer.MIN_VALUE;
-        if (active != null) {
+        if (active != null && activeS < OASIS_INFLUENCE) {
             int oasisWater = (int) Math.floor(active.waterLevel);
             if (topSolid < oasisWater) {
                 waterLevel = oasisWater;
@@ -567,7 +592,7 @@ public final class ArchDesertField {
         if (potential < 0.52) {
             // Transition-zone "proto mountain": a smooth plain-sandstone hill that gradually grows into a full
             // cave-network mountain as the mountain-wave amplitude rises.
-            Formation proto = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, new Cup[0], rng, true, potential);
+            Formation proto = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, new Cup[0], rng, true, false, potential);
             return overlapsOasis(proto) ? null : proto;
         }
 
@@ -613,7 +638,7 @@ public final class ArchDesertField {
             }
         }
 
-        Formation formation = new Formation(this, cellX, cellZ, style, main, satellites, rng, false, potential);
+        Formation formation = new Formation(this, cellX, cellZ, style, main, satellites, rng, false, false, potential);
 
         if (overlapsOasis(formation)) {
             return null;
@@ -661,7 +686,7 @@ public final class ArchDesertField {
         double yaw = rng.nextDouble() * Math.PI;
         double baseY = baseHeightCont(centerX, centerZ);
         Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
-        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true, potential);
+        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true, true, potential);
         return overlapsOasis(formation) ? null : formation;
     }
 
@@ -698,7 +723,7 @@ public final class ArchDesertField {
         } else {
             satellites = new Cup[0];
         }
-        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, satellites, rng, true, potential);
+        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, satellites, rng, true, true, potential);
         return overlapsOasis(formation) ? null : formation;
     }
 
@@ -1090,7 +1115,11 @@ public final class ArchDesertField {
         HILL
     }
 
-    /** Small closed oasis basin. Distances are normalised elliptical radii (s = 1 at the nominal pond edge). */
+    /**
+     * Organic closed oasis basin: a noise-warped ellipse with an occasional sandstone rock arch spanning the water.
+     * Distances are normalised elliptical radii (s = 1 at the nominal pond edge), slightly perturbed by low-frequency
+     * shoreline noise so large ponds get bays and peninsulas instead of clean ellipses.
+     */
     public static final class Oasis {
         public final double centerX;
         public final double centerZ;
@@ -1100,10 +1129,16 @@ public final class ArchDesertField {
         private final double sin;
         public final double waterLevel;
         public final double floorY;
+        public final OasisArch arch;
+        private final ArchDesertField field;
+        private final SeedNoise noise;
+        private final double shapeOffX;
+        private final double shapeOffZ;
         private final double outerRadius;
 
-        Oasis(double centerX, double centerZ, double radius, double aspect, double cos, double sin,
-              double waterLevel, double floorY) {
+        Oasis(ArchDesertField field, double centerX, double centerZ, double radius, double aspect, double cos, double sin,
+              double waterLevel, double floorY, SiteRandom rng) {
+            this.field = field;
             this.centerX = centerX;
             this.centerZ = centerZ;
             this.radius = radius;
@@ -1112,29 +1147,61 @@ public final class ArchDesertField {
             this.sin = sin;
             this.waterLevel = waterLevel;
             this.floorY = floorY;
-            this.outerRadius = Math.max(radius, radius * aspect) * OASIS_INFLUENCE + 2.0;
+            this.noise = field.noise;
+            this.shapeOffX = rng.nextDouble() * 200.0 - 100.0;
+            this.shapeOffZ = rng.nextDouble() * 200.0 - 100.0;
+            this.outerRadius = Math.max(radius, radius * aspect) * OASIS_HEIGHT_INFLUENCE + 6.0;
+            boolean hasArch = radius >= 9.0 && rng.nextDouble() < OASIS_ARCH_CHANCE;
+            this.arch = hasArch ? new OasisArch(this, field, rng) : null;
         }
 
         public double distance(double blockX, double blockZ) {
-            double dx = blockX + 0.5 - this.centerX;
-            double dz = blockZ + 0.5 - this.centerZ;
+            return this.shapeDistance(blockX + 0.5, blockZ + 0.5);
+        }
+
+        /** Normalised shoreline distance for continuous world coordinates. */
+        public double shapeDistance(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
             double u = dx * this.cos + dz * this.sin;
             double v = -dx * this.sin + dz * this.cos;
             double a = u / this.radius;
             double b = v / (this.radius * this.aspect);
-            return Math.sqrt(a * a + b * b);
+            double rad = Math.sqrt(a * a + b * b);
+            double shape = 1.0
+                + 0.15 * this.noise.noise2(px * 0.080 + this.shapeOffX, pz * 0.080 + this.shapeOffZ)
+                + 0.07 * this.noise.noise2(px * 0.190 + this.shapeOffX * 1.7, pz * 0.190 + this.shapeOffZ * 1.7);
+            return rad * shape;
         }
 
         public double adjustHeight(double base, double s) {
-            if (s >= 1.0) {
+            if (s >= OASIS_HEIGHT_INFLUENCE) {
                 return base;
             }
-            double t = smoothstep(0.38, 1.0, s);
-            return this.floorY + (base - this.floorY) * t;
+            // Natural low sandy bank: raise low rim spots to water+1, cut high ones down to water+2.6. Up to the
+            // outer shore influence the blended height never drops below water+1, so water cannot leak down a dune
+            // slope; the wider outer blend returns smoothly to the original terrain outside the basin.
+            double bank = Math.max(this.waterLevel + 1.0, Math.min(base, this.waterLevel + 2.6));
+            if (s < 0.86) {
+                double t = smoothstep(0.20, 0.86, s);
+                double shallowRim = this.waterLevel - 0.9;
+                return this.floorY + (shallowRim - this.floorY) * t;
+            }
+            if (s < 1.04) {
+                double t = smoothstep(0.86, 1.04, s);
+                return (this.waterLevel - 0.9) + (bank - (this.waterLevel - 0.9)) * t;
+            }
+            double shoreFloor = Math.max(base, this.waterLevel + 1.0);
+            if (s < OASIS_INFLUENCE) {
+                double t = smoothstep(1.04, OASIS_INFLUENCE, s);
+                return bank + (shoreFloor - bank) * t;
+            }
+            double t = smoothstep(OASIS_INFLUENCE, OASIS_HEIGHT_INFLUENCE, s);
+            return shoreFloor + (base - shoreFloor) * t;
         }
 
         public double avoidanceRadius() {
-            return Math.max(this.radius, this.radius * this.aspect) * 1.7 + 4.0;
+            return Math.max(this.radius, this.radius * this.aspect) * 1.7 + 4.0 + (this.arch != null ? 10.0 : 0.0);
         }
 
         boolean mayAffect(int minX, int minZ, int maxX, int maxZ) {
@@ -1143,6 +1210,113 @@ public final class ArchDesertField {
             double dx = closestX - this.centerX;
             double dz = closestZ - this.centerZ;
             return dx * dx + dz * dz <= this.outerRadius * this.outerRadius;
+        }
+    }
+
+    /**
+     * Occasional low sandstone rock arch bridging an oasis from bank to bank. It is a simple noise-modulated elliptical
+     * tube following a gentle parabolic arc with a slight plan-view bow; solid only where generated blocks are open
+     * (air or water) so it rests on the existing banks without replacing terrain.
+     */
+    public static final class OasisArch {
+        public final Oasis oasis;
+        public final double minX;
+        public final double maxX;
+        public final double minY;
+        public final double maxY;
+        public final double minZ;
+        public final double maxZ;
+        private final ArchDesertField field;
+        private final SeedNoise noise;
+        public final double ax;
+        public final double az;
+        public final double bx;
+        public final double bz;
+        public final double dirX;
+        public final double dirZ;
+        public final double length;
+        public final double baseY;
+        public final double rise;
+        private final double halfWidth;
+        private final double halfHeight;
+        private final double planCurve;
+        private final double noiseOff1;
+        private final double noiseOff2;
+
+        OasisArch(Oasis oasis, ArchDesertField field, SiteRandom rng) {
+            this.oasis = oasis;
+            this.field = field;
+            this.noise = field.noise;
+            double angle = rng.nextDouble() * Math.PI;
+            double rayX = Math.cos(angle);
+            double rayZ = Math.sin(angle);
+            double reach = Math.max(oasis.radius, oasis.radius * oasis.aspect) * 1.7 + 4.0;
+            double tA = this.findShore(oasis, rayX, rayZ, reach);
+            double tB = this.findShore(oasis, -rayX, -rayZ, reach);
+            this.ax = oasis.centerX + rayX * tA;
+            this.az = oasis.centerZ + rayZ * tA;
+            this.bx = oasis.centerX - rayX * tB;
+            this.bz = oasis.centerZ - rayZ * tB;
+            double dx = this.bx - this.ax;
+            double dz = this.bz - this.az;
+            this.length = Math.max(1.0, Math.sqrt(dx * dx + dz * dz));
+            this.dirX = dx / this.length;
+            this.dirZ = dz / this.length;
+            this.baseY = oasis.waterLevel + 0.4;
+            this.rise = 4.6 + rng.nextDouble() * 2.4;
+            this.halfWidth = 1.15 + rng.nextDouble() * 0.65;
+            this.halfHeight = 0.85 + rng.nextDouble() * 0.45;
+            this.planCurve = (rng.nextBoolean() ? 1.0 : -1.0) * (1.5 + rng.nextDouble() * 2.2);
+            this.noiseOff1 = rng.nextDouble() * 200.0 - 100.0;
+            this.noiseOff2 = rng.nextDouble() * 200.0 - 100.0;
+            double pad = this.halfWidth * 2.2 + Math.abs(this.planCurve) + this.halfHeight * 2.2 + 3.0;
+            this.minX = Math.min(this.ax, this.bx) - pad;
+            this.maxX = Math.max(this.ax, this.bx) + pad;
+            this.minZ = Math.min(this.az, this.bz) - pad;
+            this.maxZ = Math.max(this.az, this.bz) + pad;
+            this.minY = this.baseY - this.halfHeight * 2.2 - 2.0;
+            this.maxY = this.baseY + this.rise + this.halfHeight * 2.2 + 2.0;
+        }
+
+        private double findShore(Oasis oasis, double dx, double dz, double maxDistance) {
+            for (double d = 0.5; d <= maxDistance; d += 0.25) {
+                if (oasis.shapeDistance(oasis.centerX + dx * d, oasis.centerZ + dz * d) >= 1.08) {
+                    return d;
+                }
+            }
+            return maxDistance;
+        }
+
+        public boolean intersects(int minX, int minZ, int maxX, int maxZ) {
+            return this.maxX >= minX && this.minX <= maxX + 1.0 && this.maxZ >= minZ && this.minZ <= maxZ + 1.0;
+        }
+
+        public boolean contains(double px, double py, double pz) {
+            if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY || pz < this.minZ || pz > this.maxZ) {
+                return false;
+            }
+            double rx = px - this.ax;
+            double rz = pz - this.az;
+            double along = rx * this.dirX + rz * this.dirZ;
+            double t = along / this.length;
+            if (t < 0.0 || t > 1.0) {
+                return false;
+            }
+            double lateral = -rx * this.dirZ + rz * this.dirX - this.planCurve * Math.sin(Math.PI * t);
+            double s = along;
+            double widthMod = 1.0 + 0.16 * this.noise.noise2(s * 0.17 + this.noiseOff1, 0.37);
+            double heightMod = 1.0 + 0.14 * this.noise.noise2(s * 0.13 + this.noiseOff2, 4.1);
+            double flare = 1.0 + 0.28 * (1.0 - smoothstep(0.0, 0.12, Math.min(t, 1.0 - t)));
+            double hw = this.halfWidth * widthMod * flare;
+            double hh = this.halfHeight * heightMod * flare;
+            double centerY = this.baseY + this.rise * 4.0 * t * (1.0 - t);
+            double dy = py - centerY;
+            double q = (lateral / hw) * (lateral / hw) + (dy / hh) * (dy / hh);
+            return q < 1.0;
+        }
+
+        public int material(int x, int y, int z) {
+            return this.field.strataMaterial(x, y, z);
         }
     }
 
@@ -1431,6 +1605,8 @@ public final class ArchDesertField {
         public final double minZ;
         public final double maxZ;
         public final boolean simple;
+        /** True only for the ordinary lowland hill/knob relief shared by both desert variants. */
+        public final boolean ordinaryRelief;
         /** World height below which this formation is built from plain sandstone to blend into the desert. */
         public final double sandstoneBaseY;
         /** Horizontal width and height of the smooth sandstone apron that spreads the base into the terrain. */
@@ -1452,11 +1628,12 @@ public final class ArchDesertField {
         private double carveOffset;
 
         Formation(ArchDesertField field, long cellX, long cellZ, FormationStyle style,
-                  Cup main, Cup[] satellites, SiteRandom rng, boolean simple, double potential) {
+                  Cup main, Cup[] satellites, SiteRandom rng, boolean simple, boolean ordinaryRelief, double potential) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.style = style;
             this.simple = simple;
+            this.ordinaryRelief = ordinaryRelief;
             this.sandstoneBaseY = main.baseY + main.height * (0.14 + 0.34 * (1.0 - clamp(potential, 0.0, 1.0)));
             this.centerX = main.centerX;
             this.centerZ = main.centerZ;

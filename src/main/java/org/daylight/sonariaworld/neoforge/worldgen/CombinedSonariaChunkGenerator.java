@@ -52,8 +52,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
-        this.archDelegate = new ArchDesertChunkGenerator(biomeSource);
-        this.layeredDelegate = new LayeredPlateauChunkGenerator(biomeSource);
+        int borderGrid = AllModBiomesBiomeSource.REGION_BLOCKS;
+        this.archDelegate = new ArchDesertChunkGenerator(biomeSource, borderGrid);
+        this.layeredDelegate = new LayeredPlateauChunkGenerator(biomeSource, borderGrid);
     }
 
     @Override
@@ -94,8 +95,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         String biomePath = biomePathAt(centerX, centerZ, randomState);
         boolean layered = biomePath.equals("layered_plateau_desert");
         return CompletableFuture.supplyAsync(
-            () -> layered ? LayeredPlateauChunkGenerator.buildChunk(chunk, seed)
-                : ArchDesertChunkGenerator.buildChunk(chunk, seed),
+            () -> layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
+                : this.archDelegate.buildOwnChunk(chunk, seed),
             Util.backgroundExecutor().forName("sonariaCombined")
         );
     }
