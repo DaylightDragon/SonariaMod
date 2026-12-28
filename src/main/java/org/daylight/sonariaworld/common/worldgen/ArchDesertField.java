@@ -39,11 +39,12 @@ public final class ArchDesertField {
     public static final double HILL_CHANCE = 0.42;
     public static final double KNOB_CHANCE = 0.62;
     public static final double OASIS_CHANCE = 0.42;
-    public static final double OASIS_ARCH_CHANCE = 0.34;
+    public static final double OASIS_ARCH_CHANCE = 0.30;
+    public static final double OASIS_NOISE_SPUR_CHANCE = 0.24;
     private static final int ARCH_FOOTPRINT_MARGIN = 132;
     private static final int HILL_MARGIN = 72;
     private static final int KNOB_MARGIN = 50;
-    private static final int OASIS_QUERY_MARGIN = 64;
+    private static final int OASIS_QUERY_MARGIN = 90;
     private static final int CACHE_LIMIT = 1024;
 
     /** Dimensionless elliptical distance below which the oasis basin / shore alters terrain. */
@@ -293,19 +294,21 @@ public final class ArchDesertField {
         if (rng.nextDouble() > OASIS_CHANCE) {
             return null;
         }
-        double centerX = cellX * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        double centerZ = cellZ * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        // Mostly medium elongated ponds; occasional large lakes with long irregular shorelines.
+        double centerX = cellX * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
+        double centerZ = cellZ * OASIS_CELL + OASIS_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
+        // Mostly medium elongated ponds, with large lakes and rare very large oases.
         double sizeRoll = rng.nextDouble();
         double radius;
-        if (sizeRoll < 0.55) {
+        if (sizeRoll < 0.46) {
             radius = 7.0 + rng.nextDouble() * 3.0;
-        } else if (sizeRoll < 0.86) {
-            radius = 10.0 + rng.nextDouble() * 4.0;
+        } else if (sizeRoll < 0.74) {
+            radius = 10.0 + rng.nextDouble() * 5.0;
+        } else if (sizeRoll < 0.87) {
+            radius = 15.0 + rng.nextDouble() * 6.0;
         } else {
-            radius = 14.0 + rng.nextDouble() * 4.0;
+            radius = 22.0 + rng.nextDouble() * 6.0;
         }
-        double aspect = 0.62 + rng.nextDouble() * 0.48;
+        double aspect = 0.62 + rng.nextDouble() * 0.46;
         double angle = rng.nextDouble() * Math.PI;
         double cos = Math.cos(angle);
         double sin = Math.sin(angle);
@@ -1150,9 +1153,17 @@ public final class ArchDesertField {
             this.noise = field.noise;
             this.shapeOffX = rng.nextDouble() * 200.0 - 100.0;
             this.shapeOffZ = rng.nextDouble() * 200.0 - 100.0;
-            this.outerRadius = Math.max(radius, radius * aspect) * OASIS_HEIGHT_INFLUENCE + 6.0;
-            boolean hasArch = radius >= 9.0 && rng.nextDouble() < OASIS_ARCH_CHANCE;
-            this.arch = hasArch ? new OasisArch(this, field, rng) : null;
+            this.outerRadius = Math.max(radius, radius * aspect) * OASIS_HEIGHT_INFLUENCE + 8.0;
+            OasisArch decoration = null;
+            if (radius >= 9.0) {
+                double roll = rng.nextDouble();
+                if (roll < OASIS_ARCH_CHANCE) {
+                    decoration = new OasisArch(this, field, rng, OasisArch.Kind.ARCH);
+                } else if (roll < OASIS_ARCH_CHANCE + OASIS_NOISE_SPUR_CHANCE) {
+                    decoration = new OasisArch(this, field, rng, OasisArch.Kind.NOISE_SPUR);
+                }
+            }
+            this.arch = decoration;
         }
 
         public double distance(double blockX, double blockZ) {
@@ -1214,11 +1225,23 @@ public final class ArchDesertField {
     }
 
     /**
-     * Occasional low sandstone rock arch bridging an oasis from bank to bank. It is a simple noise-modulated elliptical
-     * tube following a gentle parabolic arc with a slight plan-view bow; solid only where generated blocks are open
-     * (air or water) so it rests on the existing banks without replacing terrain.
+     * Occasional sandstone rockwork above/over an oasis. Two kinds are chosen deterministically:
+     * <ul>
+     *     <li>{@link Kind#ARCH}: a complete low bridge crossing from bank to bank, following a gentle parabolic arc
+     *     with a slight plan-view bow and mild noise-modulated thickness;</li>
+     *     <li>{@link Kind#NOISE_SPUR}: a one-sided curved rock arm reaching from one bank over the water, whose lumpy
+     *     core is surrounded by flattened anisotropic noise bands (horizontally broad, vertically thin sheets, like a
+     *     small piece of Arch Desert's inverted rock scaffold) so some shelves/fins hang in the air over the pond.</li>
+     * </ul>
+     * Rock is only placed into open blocks (air/water), so it rests on existing banks without replacing terrain.
      */
     public static final class OasisArch {
+        public enum Kind {
+            ARCH,
+            NOISE_SPUR
+        }
+
+        public final Kind kind;
         public final Oasis oasis;
         public final double minX;
         public final double maxX;
@@ -1237,13 +1260,30 @@ public final class ArchDesertField {
         public final double length;
         public final double baseY;
         public final double rise;
+        private final double fullLength;
+        private final double tMax;
         private final double halfWidth;
         private final double halfHeight;
         private final double planCurve;
         private final double noiseOff1;
         private final double noiseOff2;
+        private final double slabFreq;
+        private final double slabWidth;
+        private final double slabYScale;
+        private final double slabOffX;
+        private final double slabOffY;
+        private final double slabOffZ;
+        private final double slab2Freq;
+        private final double slab2Width;
+        private final double slab2YScale;
+        private final double slab2Cos;
+        private final double slab2Sin;
+        private final double slab2OffX;
+        private final double slab2OffY;
+        private final double slab2OffZ;
 
-        OasisArch(Oasis oasis, ArchDesertField field, SiteRandom rng) {
+        OasisArch(Oasis oasis, ArchDesertField field, SiteRandom rng, Kind kind) {
+            this.kind = kind;
             this.oasis = oasis;
             this.field = field;
             this.noise = field.noise;
@@ -1253,29 +1293,60 @@ public final class ArchDesertField {
             double reach = Math.max(oasis.radius, oasis.radius * oasis.aspect) * 1.7 + 4.0;
             double tA = this.findShore(oasis, rayX, rayZ, reach);
             double tB = this.findShore(oasis, -rayX, -rayZ, reach);
-            this.ax = oasis.centerX + rayX * tA;
-            this.az = oasis.centerZ + rayZ * tA;
-            this.bx = oasis.centerX - rayX * tB;
-            this.bz = oasis.centerZ - rayZ * tB;
+            double ax = oasis.centerX + rayX * tA;
+            double az = oasis.centerZ + rayZ * tA;
+            double bx = oasis.centerX - rayX * tB;
+            double bz = oasis.centerZ - rayZ * tB;
+            if (kind == Kind.NOISE_SPUR && rng.nextBoolean()) {
+                double tx = ax;
+                double tz = az;
+                ax = bx;
+                az = bz;
+                bx = tx;
+                bz = tz;
+            }
+            this.ax = ax;
+            this.az = az;
+            this.bx = bx;
+            this.bz = bz;
             double dx = this.bx - this.ax;
             double dz = this.bz - this.az;
-            this.length = Math.max(1.0, Math.sqrt(dx * dx + dz * dz));
-            this.dirX = dx / this.length;
-            this.dirZ = dz / this.length;
+            this.fullLength = Math.max(1.0, Math.sqrt(dx * dx + dz * dz));
+            this.dirX = dx / this.fullLength;
+            this.dirZ = dz / this.fullLength;
+            this.tMax = kind == Kind.NOISE_SPUR ? 0.58 + rng.nextDouble() * 0.18 : 1.0;
+            this.length = this.fullLength * this.tMax;
             this.baseY = oasis.waterLevel + 0.4;
-            this.rise = 4.6 + rng.nextDouble() * 2.4;
+            this.rise = 4.2 + Math.min(3.2, this.length * 0.085) + rng.nextDouble() * 1.5;
             this.halfWidth = 1.15 + rng.nextDouble() * 0.65;
             this.halfHeight = 0.85 + rng.nextDouble() * 0.45;
             this.planCurve = (rng.nextBoolean() ? 1.0 : -1.0) * (1.5 + rng.nextDouble() * 2.2);
             this.noiseOff1 = rng.nextDouble() * 200.0 - 100.0;
             this.noiseOff2 = rng.nextDouble() * 200.0 - 100.0;
-            double pad = this.halfWidth * 2.2 + Math.abs(this.planCurve) + this.halfHeight * 2.2 + 3.0;
+            this.slabFreq = 1.0 / (8.0 + rng.nextDouble() * 4.0);
+            this.slabWidth = 0.19 + rng.nextDouble() * 0.11;
+            this.slabYScale = 1.90 + rng.nextDouble() * 0.60;
+            this.slabOffX = rng.nextDouble() * 200.0 - 100.0;
+            this.slabOffY = rng.nextDouble() * 200.0 - 100.0;
+            this.slabOffZ = rng.nextDouble() * 200.0 - 100.0;
+            this.slab2Freq = 1.0 / (8.0 + rng.nextDouble() * 4.0);
+            this.slab2Width = 0.16 + rng.nextDouble() * 0.09;
+            this.slab2YScale = 2.00 + rng.nextDouble() * 0.60;
+            double slabAngle = rng.nextDouble() * Math.PI;
+            this.slab2Cos = Math.cos(slabAngle);
+            this.slab2Sin = Math.sin(slabAngle);
+            this.slab2OffX = rng.nextDouble() * 200.0 - 100.0;
+            this.slab2OffY = rng.nextDouble() * 200.0 - 100.0;
+            this.slab2OffZ = rng.nextDouble() * 200.0 - 100.0;
+            double padW = kind == Kind.NOISE_SPUR ? this.halfWidth * 5.0 : this.halfWidth * 2.2;
+            double padH = kind == Kind.NOISE_SPUR ? this.halfHeight * 3.8 : this.halfHeight * 2.2;
+            double pad = Math.max(padW, padH) + Math.abs(this.planCurve) + 4.0;
             this.minX = Math.min(this.ax, this.bx) - pad;
             this.maxX = Math.max(this.ax, this.bx) + pad;
             this.minZ = Math.min(this.az, this.bz) - pad;
             this.maxZ = Math.max(this.az, this.bz) + pad;
-            this.minY = this.baseY - this.halfHeight * 2.2 - 2.0;
-            this.maxY = this.baseY + this.rise + this.halfHeight * 2.2 + 2.0;
+            this.minY = this.baseY - padH - 3.0;
+            this.maxY = this.baseY + this.rise * 1.5 + padH + 3.0;
         }
 
         private double findShore(Oasis oasis, double dx, double dz, double maxDistance) {
@@ -1298,21 +1369,61 @@ public final class ArchDesertField {
             double rx = px - this.ax;
             double rz = pz - this.az;
             double along = rx * this.dirX + rz * this.dirZ;
-            double t = along / this.length;
-            if (t < 0.0 || t > 1.0) {
+            double t = along / this.fullLength;
+            if (t < 0.0 || t > this.tMax) {
                 return false;
             }
-            double lateral = -rx * this.dirZ + rz * this.dirX - this.planCurve * Math.sin(Math.PI * t);
+            double u = t / this.tMax;
+            double lateral = -rx * this.dirZ + rz * this.dirX
+                - this.planCurve * Math.sin(Math.PI * u) * (this.kind == Kind.NOISE_SPUR ? 0.9 : 1.0);
             double s = along;
-            double widthMod = 1.0 + 0.16 * this.noise.noise2(s * 0.17 + this.noiseOff1, 0.37);
-            double heightMod = 1.0 + 0.14 * this.noise.noise2(s * 0.13 + this.noiseOff2, 4.1);
-            double flare = 1.0 + 0.28 * (1.0 - smoothstep(0.0, 0.12, Math.min(t, 1.0 - t)));
-            double hw = this.halfWidth * widthMod * flare;
-            double hh = this.halfHeight * heightMod * flare;
-            double centerY = this.baseY + this.rise * 4.0 * t * (1.0 - t);
+            double widthMod = 1.0 + (this.kind == Kind.NOISE_SPUR ? 0.26 : 0.16)
+                * this.noise.noise2(s * 0.17 + this.noiseOff1, 0.37);
+            double heightMod = 1.0 + (this.kind == Kind.NOISE_SPUR ? 0.22 : 0.14)
+                * this.noise.noise2(s * 0.13 + this.noiseOff2, 4.1);
+            double endDist = this.kind == Kind.NOISE_SPUR ? u : Math.min(u, 1.0 - u);
+            double flare = 1.0 + (this.kind == Kind.NOISE_SPUR ? 0.22 : 0.28)
+                * (1.0 - smoothstep(0.0, 0.12, endDist));
+            double taper = this.kind == Kind.NOISE_SPUR ? 1.0 - 0.58 * smoothstep(0.58, 1.0, u) : 1.0;
+            double hw = this.halfWidth * widthMod * flare * taper;
+            double hh = this.halfHeight * heightMod * flare * taper;
+            double centerY = this.kind == Kind.NOISE_SPUR
+                ? this.baseY + this.rise * Math.sin(Math.PI * 0.72 * u) / Math.sin(Math.PI * 0.72)
+                : this.baseY + this.rise * 4.0 * u * (1.0 - u);
             double dy = py - centerY;
-            double q = (lateral / hw) * (lateral / hw) + (dy / hh) * (dy / hh);
-            return q < 1.0;
+            double coreW = this.kind == Kind.NOISE_SPUR ? hw * 0.64 : hw;
+            double coreH = this.kind == Kind.NOISE_SPUR ? hh * 0.82 : hh;
+            double radial = Math.sqrt((lateral / coreW) * (lateral / coreW) + (dy / coreH) * (dy / coreH));
+            double lump = this.noise.noise3((px + this.noiseOff1) * 0.17, (py + this.noiseOff2) * 0.21,
+                (pz + this.noiseOff1 * 0.7) * 0.17);
+            if (radial < 1.0 + (this.kind == Kind.NOISE_SPUR ? 0.22 : 0.08) * lump) {
+                return true;
+            }
+            if (this.kind != Kind.NOISE_SPUR) {
+                return false;
+            }
+            // Flattened anisotropic noise sheets: two crossing families, broad horizontally and thin vertically
+            // (y frequency scaled up), enveloping the thin curved anchor rib like a small Arch Desert scaffold.
+            double envW = this.halfWidth * 4.8 * flare * taper;
+            double envH = this.halfHeight * 3.4 * flare * taper;
+            double env = (lateral / envW) * (lateral / envW) + (dy / envH) * (dy / envH);
+            if (env >= 1.0) {
+                return false;
+            }
+            double sheet1 = this.noise.noise3(
+                (px + this.slabOffX) * this.slabFreq,
+                (py + this.slabOffY) * this.slabFreq * this.slabYScale,
+                (pz + this.slabOffZ) * this.slabFreq);
+            if (Math.abs(sheet1) < this.slabWidth) {
+                return true;
+            }
+            double rx2 = px * this.slab2Cos + pz * this.slab2Sin;
+            double rz2 = -px * this.slab2Sin + pz * this.slab2Cos;
+            double sheet2 = this.noise.noise3(
+                (rx2 + this.slab2OffX) * this.slab2Freq,
+                (py + this.slab2OffY) * this.slab2Freq * this.slab2YScale,
+                (rz2 + this.slab2OffZ) * this.slab2Freq);
+            return Math.abs(sheet2) < this.slab2Width;
         }
 
         public int material(int x, int y, int z) {

@@ -553,8 +553,9 @@ public final class SonariaCommands {
         int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(viewX), (int) Math.floor(viewZ));
         float yawToOasis = (float) Math.toDegrees(Math.atan2(oasis.centerZ - viewZ, oasis.centerX - viewX)) - 90.0F;
         player.teleportTo(level, viewX, topY + 1.0, viewZ, java.util.Set.of(), yawToOasis, 15.0F, true);
-        String archInfo = oasis.arch != null
-            ? String.format(", sandstone arch span=%.0f", oasis.arch.length) : "";
+        final String archInfo = oasis.arch == null ? "" : String.format(", %s span=%.0f",
+            oasis.arch.kind == ArchDesertField.OasisArch.Kind.ARCH ? "sandstone arch" : "noise-sheet rock spur",
+            oasis.arch.length);
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest oasis at (%.0f, water y=%d, %.0f), pond radius=%.1f%s. Teleported to the shore.",
             oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius, archInfo

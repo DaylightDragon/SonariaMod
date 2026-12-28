@@ -132,8 +132,8 @@ Potential affects:
 
 ## 5. Oases
 
-- Grid: `OASIS_CELL = 120`, `OASIS_CHANCE = 0.42`, center jitter +26; size classes give mostly medium ponds
-  (radius 7..10) plus medium-large (10..14) and occasional large lakes (14..18), aspect 0.62..1.10, random rotation.
+- Grid: `OASIS_CELL = 120`, `OASIS_CHANCE = 0.42`, center jitter +20; size classes: 46% radius 7..10, 28% 10..15,
+  13% 15..21, 13% large lakes 22..28; aspect 0.62..1.08, random rotation. Large lakes reach ~40-50 blocks across.
 - Organic shoreline: `shapeDistance(px, pz)` warps the normalized ellipse radius with two low-frequency noise terms
   (`0.15*noise2(0.080x) + 0.07*noise2(0.190x)`), giving bays, peninsulas and irregular shores like the reference
   desert ponds. `Oasis.distance(x, z)` samples it at block centers.
@@ -147,16 +147,21 @@ Potential affects:
   strata below. Outer shore (`1.12 <= s < 1.6`): sand cap depth <=2, sandstone depth 3..4, then strata.
 - `avoidanceRadius = max(radius, radius*aspect)*1.7 + 4.0 (+10 with arch)`; formations are rejected if any cup
   ellipse overlaps an oasis avoidance ellipse or the formation apron thickness at the oasis center exceeds 0.35.
-- Occasional sandstone rock arch: `OASIS_ARCH_CHANCE = 0.34` for oases with `radius >= 9`; `OasisArch` spans between
-  opposite banks (`shapeDistance >= 1.08`), follows a gentle parabolic vertical arc (`rise 4.6..7.0`, base
-  `waterLevel + 0.4`) with a slight plan-view bow, elliptical cross-section (`halfWidth 1.15..1.8`,
-  `halfHeight 0.85..1.3`), flare at the legs and noise-modulated thickness. It is placed only into air/water so it
-  rests on banks without replacing terrain; material is `strataMaterial`.
+- Occasional oasis rockwork for `radius >= 9`: `OASIS_ARCH_CHANCE = 0.30` gives a full bank-to-bank sandstone
+  arch (`OasisArch.Kind.ARCH`, `shapeDistance >= 1.08` endpoints, parabolic arc with `rise` scaling mildly with span,
+  slight plan-view bow, elliptical cross-section `halfWidth 1.15..1.8`, `halfHeight 0.85..1.3`, flared legs, mild
+  lumpy noise). `OASIS_NOISE_SPUR_CHANCE = 0.24` instead picks `Kind.NOISE_SPUR`: a one-sided curved anchor rib
+  reaching 58..76% of the way across the pond, surrounded by **flattened anisotropic noise sheets** from two crossing
+  families (y frequency scaled 1.9..2.6x so rock plates are horizontally broad and vertically thin, slab half-width
+  0.16..0.30, envelope ~4.8*halfWidth wide by 3.4*halfHeight high, tapered toward the free tip). This adds small
+  floating/shelf-like pieces of Arch Desert-style scaffold noise in the air over the water. Both kinds are placed
+  only into air/water so they rest on existing banks without replacing terrain; material is `strataMaterial`.
 - Shared by both desert variants: `LayeredPlateauField` reuses `ArchDesertField` for all open lowland columns, so these
   larger organic oases and their rock arches appear in Arch Desert and in Layered Plateau lowlands alike. Layered
   generator applies arches only to columns with `archPlan != null` (not plateaus/bench ponds).
-- Generator queries `oasesNear` with a 4-block margin around the chunk (`OASIS_QUERY_MARGIN = 64` in field) and
-  marks water positions for post-processing. `/sonaria worldgen oasis` looks across the arch when one is present.
+- Generator queries `oasesNear` with a 4-block margin around the chunk (`OASIS_QUERY_MARGIN = 90` in field) and
+  marks water positions for post-processing. `/sonaria worldgen oasis` looks across the rockwork when one is present
+  and reports whether it is an arch or a noise-sheet spur.
 
 ## 6. Column terrain materials
 
