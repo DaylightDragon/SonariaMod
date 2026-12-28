@@ -38,7 +38,6 @@ public final class RedwoodsField {
     private static final double CAVE_WALL_MARGIN = 4.0;
 
     private static final int CACHE_LIMIT = 1024;
-    private static final double ROCK_SLOPE_THRESHOLD = 0.62;
 
     // Material ids (mapped to vanilla blocks by RedwoodsChunkGenerator; no custom blocks/textures).
     public static final int AIR = 0;
@@ -818,11 +817,9 @@ public final class RedwoodsField {
         if (activePond != null && activeS < POND_INFLUENCE && groundTop < activePond.waterLevel) {
             waterLevel = activePond.waterLevel;
         }
-        double gx = (baseHeight(x + 1, z) - baseHeight(x - 1, z)) * 0.5;
-        double gz = (baseHeight(x, z + 1) - baseHeight(x, z - 1)) * 0.5;
-        double slope = Math.sqrt(gx * gx + gz * gz);
-        double rockBias = 0.10 * this.noise.noise2(x * 0.017 + 3.7, z * 0.017 - 8.2);
-        boolean exposedRock = activePond == null && slope + rockBias > ROCK_SLOPE_THRESHOLD;
+        // Ordinary rolling forest hills are always soil-covered; real rocky strata belong to explicit Mountain
+        // features. Slope-based rock exposure here turned normal hillsides into large treeless banded-rock patches.
+        boolean exposedRock = false;
 
         List<Mountain> local = new ArrayList<>();
         int topSolid = groundTop;

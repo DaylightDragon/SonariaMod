@@ -699,7 +699,10 @@ tinting can layer a season-dependent material/colormap swap on top of these fixe
 uses Minecraft's biome tint path and can follow its palette.
 
 ### 16.2 Redwoods generation (`RedwoodsField` / `RedwoodsChunkGenerator`)
-- Rolling base hills: `75 + 14*macro + 4.6*medium + 2.2*(ridge-0.55) + 1.1*detail` (~55..95).
+- Rolling base hills: `75 + 14*macro + 4.6*medium + 2.2*(ridge-0.55) + 1.1*detail` (~55..95). Ordinary rolling
+  hills are always soil-covered (`exposedRock = false`): slope-based exposed strata on ordinary hills were removed
+  because they produced large treeless banded dirt/rock patches; rocky strata belong only to explicit Mountain
+  features (and pond beds). Surface is grass/moss/podzol/coarse/rooted dirt, all accepted by redwood trees.
 - Forest ponds/lakes: `POND_CELL=144`, `POND_CHANCE=0.26`, larger lake-like sizes (45% radius 9..14, 35% 14..20,
   20% 20..27; aspect 0.55..0.97), arbitrary noise+3-lobe shoreline (`1 + 0.18*n1 + 0.09*n2 + 0.07*sin(3θ+phase)`,
   clamped 0.78..1.30), deeper basin `water-2.2-min(2,radius*0.08)`, bank clamped to `water..water+2.5` (flush shore),

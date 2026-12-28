@@ -126,8 +126,10 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   with `level-type=sonariaworld\:all_biomes` (spawn area prepared, `Done`, no errors).
 - Temp offline preview tools: `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java` (uncommitted).
 - Redwoods forest biome `sonariaworld:redwoods` (preset `sonariaworld:redwoods`, generator codec `redwoods`,
-  `RedwoodsField`/`RedwoodsChunkGenerator`): rolling brown-green hills (grass/podzol/moss/coarse/rooted dirt surfaces,
-  stone/tuff/deepslate/mossy-cobble strata), larger organic ponds/lakes (`POND_CELL=144`, chance 0.26; radius mostly
+  `RedwoodsField`/`RedwoodsChunkGenerator`): rolling brown-green hills (grass/podzol/moss/coarse/rooted dirt surfaces;
+  ordinary rolling hills are always soil-covered — slope-based `exposedRock` on ordinary hills was removed because it
+  made large treeless banded dirt/rock patches; rocky strata appear only on explicit Mountain features and pond
+  beds), larger organic ponds/lakes (`POND_CELL=144`, chance 0.26; radius mostly
   9..20, some 20..27; 3-lobe noise shoreline) with seagrass/lily pads placed by generator, and rocky massifs
   (`MOUNTAIN_CELL=220`, chance 0.46) built from 1-3 tilted rounded vertical
   cylinders + 2-3 tilted horizontal rounded box slab layers, smooth-unioned (k~5-7) with soft 3D-noise edges. Caves
