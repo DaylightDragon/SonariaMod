@@ -43,6 +43,7 @@ public final class TundraField {
     private static final double POND_INFLUENCE = 1.6;
     private static final double POND_HEIGHT_INFLUENCE = 2.3;
     private static final int RIDGE_QUERY_MARGIN = 310;
+    private static final double BORDER_FADE_BLOCKS = 110.0;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long SALT = 0x7D4A2C19L;
@@ -415,6 +416,17 @@ public final class TundraField {
         }
 
         public int topBlockY(int x, int z) {
+            return this.topBlockY(x, z, 1.0, 0.0);
+        }
+
+        /**
+         * Top solid Y with a smooth biome-border fade: {@code fade=1} is the full mountain, {@code fade=0} sinks the
+         * whole ridge (dome + shelves) into the local ground height so it disappears without a cliff or plateau.
+         */
+        public int topBlockY(int x, int z, double fade, double groundHeight) {
+            if (fade <= 0.0) {
+                return Integer.MIN_VALUE;
+            }
             double px = x + 0.5;
             double pz = z + 0.5;
             if (px < this.minX || px > this.maxX || pz < this.minZ || pz > this.maxZ) {
@@ -428,24 +440,32 @@ public final class TundraField {
             double d = this.contourD(u, v, tr);
             double theta = tr[0];
             double mix = this.profileMix(theta, u);
-            int best = Integer.MIN_VALUE;
+            double best = Double.NEGATIVE_INFINITY;
             double h = this.terraceHeight(u, v, theta, d, mix);
             if (h != Double.NEGATIVE_INFINITY) {
-                best = this.baseFloor + (int) Math.floor(h - 0.5);
+                best = this.baseFloor + h;
             }
             for (Shelf s : this.shelves) {
                 double top = this.activeShelfTop(s, u, v, theta, d, mix, null);
-                if (!Double.isNaN(top)) {
-                    int sy = (int) Math.floor(top - 0.5);
-                    if (sy > best) {
-                        best = sy;
-                    }
+                if (!Double.isNaN(top) && top > best) {
+                    best = top;
                 }
             }
-            return best;
+            if (best == Double.NEGATIVE_INFINITY) {
+                return Integer.MIN_VALUE;
+            }
+            double blended = groundHeight + (best - groundHeight) * fade;
+            return (int) Math.floor(blended - 0.5);
         }
 
         public boolean containsBlock(int x, int y, int z) {
+            return this.containsBlock(x, y, z, 1.0, 0.0);
+        }
+
+        public boolean containsBlock(int x, int y, int z, double fade, double groundHeight) {
+            if (fade <= 0.0) {
+                return false;
+            }
             double px = x + 0.5;
             double py = y + 0.5;
             double pz = z + 0.5;
@@ -462,14 +482,21 @@ public final class TundraField {
             double theta = tr[0];
             double mix = this.profileMix(theta, u);
             double h = this.terraceHeight(u, v, theta, d, mix);
-            if (h != Double.NEGATIVE_INFINITY && py <= this.baseFloor + h) {
-                return true;
+            if (h != Double.NEGATIVE_INFINITY) {
+                double domeTop = groundHeight + ((this.baseFloor + h) - groundHeight) * fade;
+                if (py <= domeTop) {
+                    return true;
+                }
             }
             double[] thick = new double[1];
             for (Shelf s : this.shelves) {
                 double top = this.activeShelfTop(s, u, v, theta, d, mix, thick);
-                if (!Double.isNaN(top) && py <= top && py >= top - thick[0]) {
-                    return true;
+                if (!Double.isNaN(top)) {
+                    double blendedTop = groundHeight + (top - groundHeight) * fade;
+                    double blendedThick = thick[0] * fade;
+                    if (py <= blendedTop && py >= blendedTop - blendedThick) {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -927,6 +954,8 @@ public final class TundraField {
         TundraPond pond,
         double pondDistance,
         boolean snowTop,
+        double ridgeFade,
+        double ridgeGround,
         LayeredRidge[] ridges
     ) {
     }
@@ -951,16 +980,21 @@ public final class TundraField {
         if (activePond != null && activeS < POND_INFLUENCE && groundTop < activePond.waterLevel) {
             waterLevel = activePond.waterLevel;
         }
+        double ridgeFade = this.ridgeBorderFade(x, z);
+        double ridgeGround = height;
         List<LayeredRidge> hit = new ArrayList<>();
         int ridgeTop = Integer.MIN_VALUE;
-        for (LayeredRidge ridge : ridges) {
-            if (x + 0.5 < ridge.minX || x + 0.5 > ridge.maxX || z + 0.5 < ridge.minZ || z + 0.5 > ridge.maxZ) {
-                continue;
-            }
-            int top = ridge.topBlockY(x, z);
-            if (top > Integer.MIN_VALUE) {
-                hit.add(ridge);
-                ridgeTop = Math.max(ridgeTop, top);
+        if (ridgeFade > 0.0) {
+            for (LayeredRidge ridge : ridges) {
+                if (x + 0.5 < ridge.minX || x + 0.5 > ridge.maxX
+                    || z + 0.5 < ridge.minZ || z + 0.5 > ridge.maxZ) {
+                    continue;
+                }
+                int top = ridge.topBlockY(x, z, ridgeFade, ridgeGround);
+                if (top > groundTop) {
+                    hit.add(ridge);
+                    ridgeTop = Math.max(ridgeTop, top);
+                }
             }
         }
         int topSolid = Math.max(groundTop, ridgeTop);
@@ -970,7 +1004,7 @@ public final class TundraField {
             + 0.05 * this.noise.noise2(x * 0.12 + 1.1, z * 0.12 - 5.5);
         boolean snowTop = snowNoise + 1.0 * altitude > 0.50;
         return new ColumnPlan(base, height, groundTop, topSolid, waterLevel, activePond, activeS, snowTop,
-            hit.toArray(new LayeredRidge[0]));
+            ridgeFade, ridgeGround, hit.toArray(new LayeredRidge[0]));
     }
 
     public ColumnPlan planColumn(int x, int z) {
@@ -1006,12 +1040,44 @@ public final class TundraField {
     }
 
     private boolean ridgeSolid(ColumnPlan plan, int x, int y, int z) {
+        if (plan.ridgeFade <= 0.0) {
+            return false;
+        }
         for (LayeredRidge ridge : plan.ridges) {
-            if (ridge.containsBlock(x, y, z)) {
+            if (ridge.containsBlock(x, y, z, plan.ridgeFade, plan.ridgeGround)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Smooth fade 0..1 for ridge mountains near the actual smooth Tundra biome border in combined mode:
+     * 0 outside Tundra or on the border, smoothly rising to 1 over BORDER_FADE_BLOCKS inside Tundra. Standalone
+     * worlds (borderGrid=0) always use 1.
+     */
+    private double ridgeBorderFade(int x, int z) {
+        if (this.borderGrid <= 0) {
+            return 1.0;
+        }
+        int count = BiomeBorderField.biomeCount();
+        int tundraIdx = BiomeBorderField.tundraIndex();
+        if (count <= 1 || tundraIdx < 0 || tundraIdx >= count) {
+            return 1.0;
+        }
+        double px = x + 0.5;
+        double pz = z + 0.5;
+        if (BiomeBorderField.biomeIndexAt(px, pz, this.borderGrid, count) != tundraIdx) {
+            return 0.0;
+        }
+        double approxDist = BiomeBorderField.borderDistanceWarped(px, pz, this.borderGrid)
+            / BiomeBorderField.WARP_DISTANCE_SAFETY;
+        double[] weights = new double[2];
+        BiomeBorderField.lowSpecialWeights(px, pz, RedwoodsField.BORDER_WARP_FLAT, RedwoodsField.BORDER_BLEND,
+            weights);
+        // Also follow the smooth low-frequency Tundra terrain weight: this suppresses tiny jagged-border Tundra
+        // pockets outside the main region, so no bare mountain remnants appear among foreign-biome vegetation.
+        return smoothstep(0.0, BORDER_FADE_BLOCKS, approxDist) * weights[1];
     }
 
     private int groundMaterial(ColumnPlan plan, int x, int y, int z) {

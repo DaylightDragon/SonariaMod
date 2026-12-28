@@ -31,6 +31,7 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
@@ -363,7 +364,28 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private boolean intersectsTundraRidge(long seed, int minX, int minZ, int maxX, int maxZ) {
         TundraField field = this.tundraFields.computeIfAbsent(seed,
             s -> new TundraField(s, AllModBiomesBiomeSource.REGION_BLOCKS));
-        return !field.ridgesNear(minX, minZ, maxX, maxZ).isEmpty();
+        if (field.ridgesNear(minX, minZ, maxX, maxZ).isEmpty()) {
+            return false;
+        }
+        // Ridges now fade to zero on/outside the smooth Tundra border, so a non-Tundra chunk only needs the Tundra
+        // delegate if it actually contains some smooth-Tundra columns (jagged border pockets). This keeps ordinary
+        // Redwoods/desert chunks inside the conservative ridge bbox on their own delegates and preserves their
+        // local vegetation, rivers and decor instead of routing huge foreign areas to Tundra.
+        int count = BiomeBorderField.biomeCount();
+        int tundraIdx = BiomeBorderField.tundraIndex();
+        if (count <= 1 || tundraIdx < 0 || tundraIdx >= count) {
+            return true;
+        }
+        for (int ix = 0; ix < 5; ix++) {
+            double px = minX + 0.5 + ix * (maxX - minX) / 4.0;
+            for (int iz = 0; iz < 5; iz++) {
+                double pz = minZ + 0.5 + iz * (maxZ - minZ) / 4.0;
+                if (BiomeBorderField.biomeIndexAt(px, pz, AllModBiomesBiomeSource.REGION_BLOCKS, count) == tundraIdx) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private RiverField createRiverField(long seed) {
