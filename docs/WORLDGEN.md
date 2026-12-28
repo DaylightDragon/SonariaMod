@@ -658,10 +658,12 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   stay disabled via the same empty flat structure state. Spawn origin delegates to the Arch calm-spawn search when
   region (0,0) is Arch, otherwise uses chunk (8,8) inside that region.
 - **Organic biome layout and seamless borders:** `BiomeBorderField` replaces the old grid entirely with a
-  vanilla-like climate-space layout: seven climate-noise octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
-  `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`; weights
-  0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006) map every column to 2D climate space; the 64-block octave
-  forms lobes while the 34/17/8/4-block octaves add multi-scale fine jagged notches/hooks/jerks along the border.
+  vanilla-like climate-space layout: nine climate-noise octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
+  `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`, `FREQ8=1/2.2`, `FREQ9=1/1.3`; weights
+  0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006 + 0.0024/0.0010) map every column to 2D climate space; the
+  64/34-block octaves form broad ragged lobes while 17/8/4/2.2/1.3-block octaves add multi-scale fine jagged
+  notches/hooks/tendrils along the border (low-frequency blend weights still use only the first four octaves).
+
   Deterministic biome centres are placed around a circle (radius 0.58) for
   each currently loaded mod biome and the nearest centre wins. This gives irregular organic regions/islands with no
   grid and no chunk alignment. `AllModBiomesBiomeSource.biomeAtQuart` samples each 4x4 quart-cell centre; the same
@@ -735,39 +737,40 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   ordering for shared placed features across all biomes, otherwise feature sorting throws
   `Feature order cycle found` during chunk generation (fixed swamp's vanilla feature order to match Tundra/Redwoods;
   extinct_volcano only shares the identical ore sequence and `glow_lichen` first in the decoration stage).
-- **Extinct Volcano in combined world:** `AllModBiomesBiomeSource` detects the sorted biome path `extinct_volcano`
-  (index 1) and sets `BiomeBorderField.volcanoIndex`; `CombinedSonariaChunkGenerator` routes `extinct_volcano` chunks
-  to `VolcanoChunkGenerator(..., borderGrid=512)`, resolves its base column/spawn origin, includes it in the surface
-  override, sets shared-river density to 0 and skips `RiverCarver` for volcano chunks so rivers can never breach the
-  sealed crater/lava or hollow cavity. Combined volcano height has two parts: `CombinedTerrainHeight` blends the smooth
-  lowland/ridge weight `wv = 1 - (1 - w[3])^6`, while `VolcanoField.combinedCoreMask(seed,x,z)` returns 1.0 over each
-  accepted site's dense core (physical circle `radius*1.30 + 8`, smooth fade over `+ radius*0.35 + 8`) and the global
-  height uses `eff = max(wv, coreMask)` with `VolcanoField.combinedRawHeight` (combined-accepted sites and ridges only -
-  no rejected raw-field sites, so border zones no longer get phantom dirt mounds). `VolcanoField` accepts combined
-  sites when the cell centre lies in either the low-frequency or the full jagged `extinct_volcano` biome (97 accepted
-  sites in ±12 cell cells at seed 16); combined chunks intersecting a core circle (`combinedCoreIntersects`, checked
-  before Tundra/other delegates in `buildTerrain` and `getBaseColumn`) use the Volcano delegate, and
-  `applyBorderSurfaceOverride` skips columns with `combinedCoreMask >= 0.99` so cones keep dark volcanic rock right at
-  biome borders while surrounding columns follow the smooth biome contour. Lowland features were also un-gated for
-  combined worlds: spires/ridges are generated without the old full-weight/border clearance gates (their heights blend
-  via `CombinedTerrainHeight` or anchor to blended base), lowland flows/ponds require only the volcano low-biome centre
-  (pond water levels are computed from combined surface height, rim flatness from actual combined terrain), and
-  volcano-site flank spires/site flows stay inside the routed core footprint. This fixes both the flat/biome-gated
-  All Biomes biome (near-origin 500x500 seed16 density: 168 spire columns / 348 flow columns / 874 ridge columns within
-  volume vs standalone 226/1321/822; old gating gave 34/0/83 and a fake mound at `(-171,-203)` now reports top 88)
-  and missing crater lava/interior at `(959,-916)`: site `(589,-219)` has 1971/1971 expected hollow columns
-  (missing=0, lava=56, water=252), 1/1 entrance open/start-in-hollow/max step 0.5; near-origin probe `(300,-100,
-  half=300)` reports lava=217, water=975 (interior=612), hollow 1.6%, leaks 0; deep probe `(3500,1700, half=300)`
-  reports lava=312, water=2253 (interior=1801), hollow 4.1%, leaks 0; combined swamp probe at `(-180,600)` still has
-  0 leaks. Combined convenience test centre for the nearest volcano sector is around `(300,-100)`.
+- **Extinct Volcano in combined world:** `AllModBiomesBiomeSource` detects `extinct_volcano` (index 1) and sets
+  `BiomeBorderField.volcanoIndex`; `CombinedSonariaChunkGenerator` routes `extinct_volcano` chunks to
+  `VolcanoChunkGenerator(..., borderGrid=512)`, resolves base column/spawn origin, includes it in surface override,
+  sets shared-river density to 0 and skips `RiverCarver` for volcano chunks so rivers never breach the sealed crater/
+  lava or hollow cavity. Combined volcano height uses `eff = max(wv, coreMask)` with `wv = 1-(1-w[3])^6`,
+  `VolcanoField.combinedCoreMask(seed,x,z)` (1 inside accepted site circle `radius*1.30 + 8` with fade over
+  `+ radius*0.35 + 8`, plus ridge masks over extended ridge ellipses `halfLen+6`/`halfWid+7` fading to `q=1.45`) and
+  `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only; no phantom rejected-site mounds).
+  Combined sites are accepted when the cell centre is in the low-frequency or full jagged `extinct_volcano` biome
+  (97 sites in ±12 cells at seed16). Chunks intersecting a site/ridge core (`combinedCoreIntersects`, checked before
+  Tundra/other delegates) route to the Volcano delegate; `applyBorderSurfaceOverride` skips columns with
+  `combinedCoreMask >= 0.99` so cones/ridges keep dark rock at borders, while surrounding columns follow the smooth
+  contour. Combined lowland features are no longer full-weight gated: spires are un-gated, ridges are accepted by
+  low/full biome and masked/routed, flows/ponds require only the volcano low-biome centre (ponds sample combined
+  heights for water levels), and volcano-site flank spires/site flows stay in the routed core. Extra fine border
+  noise octaves (FREQ8/9 above) roughen biome contours (smooth-vs-quart mismatch ~0.67% on a 1200x1200 origin map),
+  and `VolcanoChunkGenerator.decorateSurface` scatters dark boulders, basalt stubs, magma/obsidian outcrops and dead
+  bushes over volcano chunks and (borderMode, `volcanoHint` 2-block dilation) over ragged foreign border patches
+  that carry volcano surface colors. Verification seed16: near-origin 500x500 density 169 spire / 342 flow / 387
+  ridge columns vs standalone 221/1419/1373 (old gating 34/0/83); phantom mound `(-171,-203)` now top 88; site
+  `(589,-219)` hollow 1971/1971 missing=0, lava=56, water=250, entrance open/max step 0.5; inside-hollow terrain is
+  now 5-6 terraced 3-4 block mounds with slab-stepped ramps (0 bad ramp pairs maxStep 0.5) + 3x3 glowstone vent
+  clusters; near-origin probe `(300,-100,half=300)` lava=217 water=977 (interior 603) leaks 0; deep probe
+  `(3500,1700,half=300)` lava=312 water=2335 (interior 1883) leaks 0; `CombinedSwampProbe (-180,600)` still 0 leaks.
+  Combined convenience test centre for the nearest volcano sector is around `(300,-100)`.
+
 - Verified with dedicated-server smoke tests using `level-type=sonariaworld\:all_biomes` and standalone
   `sonariaworld\:swamp` / `sonariaworld\:extinct_volcano` (`level-seed=16`): world created, spawn area prepared,
-  server reached `Done` with no datapack/registry/biome-source/feature-sorter errors. The volcano smoke runs also
-  forceloaded core+entrance chunks (standalone site `(176,176)`; combined near-origin site `(589,-219)` including
-  foreign-delegated chunk `(520,-232)` whose interior water/air is still generated by the Volcano delegate, plus a
-  mixed origin patch) and asserted real blocks via `/execute if block` (foreign-chunk interior water/hollow air,
-  crater lava, hollow air, calcite+pointed dripstone stalactite, glowstone ceiling vent, interior mangrove log,
-  blackstone/polished slabs, spire top) - all probes `PROBE_OK`.
+  server reached `Done` with no datapack/registry/biome-source/feature-sorter errors. The volcano smoke runs
+  forceloaded standalone site `(176,176)` and combined site `(589,-219)` including foreign-center chunk `(520,-232)`
+  plus an origin mixed patch, and asserted lava, hollow air, interior water, calcite/pointed dripstone, glowstone,
+  interior mangrove log, blackstone/polished slabs, interior ramp slabs (`tuff_slab` / `polished_blackstone_slab`),
+  surface decor boulders (`blackstone` / `basalt`) and spire tops - all `PROBE_OK`.
+
 - Rare tall thin formation silhouettes were checked for chunk-border clipping: `formationsNear` cell query margins
   (132/72/50) exceed the measured maximum formation/hill/knob bounds extension beyond their grid cells across sampled
   seeds (`FormationBoundsProbe`: max 58.0/57.4/41.3 blocks), and `contains` is fully analytic per column, so those
@@ -1251,34 +1254,56 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
 ### 19.3 Hollow dome interior and slab-stepped entrance tunnels
 - Every volcano is hollow beneath the crater/lava floor: `hollowR = 0.62..0.70` (fraction of radius),
   `roofShellNoise = 8 + floor(1.8*(0.5+0.5*noise2(0.055)))` (8..9 solid roof blocks), and
-  `ceilY = terrainFloor - roofBlocks + 1`; the interior exists only when `ceilY >= floorBlock + 4`. Five flat floor
-  layers (`TIERS = 5`) sit in 1-block steps at `tierY[t] = baseY + floor(height*0.09) + t`; tier index comes from
-  the noisy radial coordinate `u = (1 - d/hollowR)*5 + 0.95*noise2(0.042)` (floor clamped 0..4), giving irregular
-  nested organic terrace contours (each lower tier contains higher ones). Because the crater lava's surface is
+  `ceilY = terrainFloor - roofBlocks + 1`; the interior exists only when `ceilY >= floorBlock + 4`. The hollow base
+  floor is one continuous level `tierY[*] = interiorBase = baseY + floor(height*0.09)` (the old 1-block concentric
+  tiers were visually flat and made 3-4 block interior layers/ramps impossible). Because the crater lava's surface is
   above the exterior crater floor while the hollow ceiling is roof blocks below it, a solid rock seal always
   separates lava from the hollow (even directly beneath the crater); interior pool depth is forced to 0 under
-  `localD < craterR + 0.03`. Interior floor material is soil/rock or pool bed (`MUD`/`GRAVEL`/`SOUL_SOIL`); interior
-  water pools use `poolNoise(0.052/0.125) >= 0.27` (depth 1, or 2 when `> 0.46`), require neighbor tiers not lower
-  and roof clearance, and are suppressed within 2 blocks of any entrance tunnel column so pools cannot leak into
-  passages. `VolcanoChunkGenerator` marks every water block for post-processing.
+  `localD < craterR + 0.03` and on terraced mounds/ramps. Interior floor material is soil/rock or pool bed
+  (`MUD`/`GRAVEL`/`SOUL_SOIL`); interior water pools use `poolNoise(0.052/0.125) >= 0.27` (depth 1, or 2 when
+  `> 0.46`), require roof clearance, and are suppressed within 2 blocks of any entrance tunnel column and
+  everywhere a mound/ramp is active (`interiorGroundAbsHalf != MIN_VALUE`), so pools cannot leak into passages or
+  break ramp geometry. `VolcanoChunkGenerator` marks every water block for post-processing.
+- **Terraced miniature terrain and walkable ramps (`InteriorMound`, 5..6 per site):** organic elliptical mounds
+  (round rx 7..13, elongated rx 12..20, rz 4.2..6.2; wobbly edge `1 + 0.12 sin(3θ+p1) + 0.06 sin(5θ+p2) +
+  0.08 noise2(0.10)` clamped 0.74..1.26) with 1 or 2 flat terraces. Each terrace step is **3 or 4 blocks** high
+  (`step = 3..4`, `topHeight = step` or `2*step` = 3..8 blocks total; 2-level outline `qq < 0.48` top, `qq < 0.82`
+  first terrace, single `qq < 0.74`), giving flat-topped 3-4 block cliffs instead of 1-block noise bumps.
+  Every mound has one 2-3 block wide ramp corridor (`rampHalfWidth = 0.85..1.15`) cut along its local axis from
+  surrounding floor to the top plateau: `plateauU` is solved so the whole corridor width fits inside the top
+  terrace under worst-case edge noise (`qTarget = topThreshold*0.62`, `uFrac = sqrt(max(0.015, qTarget² -
+  (rampHalfWidth/rz)²))`), the ramp foot base uses the minimum base floor around the approach, and
+  `rampStartU = plateauU + max(4, 2.2*(topGroundY-startBaseY) + 2)` keeps the climb under ~0.45 blocks/block.
+  Heights are absolute (independent of noise-tier boundaries): the ramp interpolates `startBaseY -> topGroundY`
+  in half-block steps (`ColumnPlan.rampSlab` marks odd half-steps), slabs are placed by
+  `VolcanoChunkGenerator.placeRampSlabs` as bottom `BLACKSTONE_SLAB`/`POLISHED_BLACKSTONE_SLAB`/`TUFF_SLAB` before
+  stalactites/trees, and the generated walking surface rises in exact 0.5-block increments. Mounds avoid entrance
+  tunnels, keep all ramp centreline samples inside `hollowR*0.90`, and avoid overlapping other mounds/ramps.
+  Verified with `VolcanoRampWalkProbe` seed16 on 6 sites: 64..139 ramp slab columns per site, 85..196 adjacent
+  corridor column pairs, **badPairs(>0.5)=0, maxStep=0.50** on every site.
+- **Interior lighting and growth:** `GlowSpot`s increased to 34..49 per site (plus one per fifth tunnel sample);
+  `VolcanoChunkGenerator.placeGlowSpots` places a **3x3 `GLOWSTONE` ceiling-vent cluster** around every spot
+  (solid roof block above air only), lighting the dome. 8..13 interior spires (heights 3..10, absolute mound base,
+  skipped on odd ramp slab columns, clamped below ceiling); 26..41 stalactite candidates (55% 0-2 `CALCITE` blocks
+  + 1-3 `POINTED_DRIPSTONE` hanging modules with `TIP_DIRECTION=DOWN`, base/frustum/middle/tip, clipped by actual
+  floor/ceiling); 4..6 dark interior trees per site on real soil patches (`buildTrees` tries 170, only
+  `GRASS`/`PODZOL`/`COARSE_DIRT`/`SOUL_SOIL`, never gravel, skips odd ramp cells) built by the chunk generator as a
+  curved 1-block bend trunk of `MANGROVE_WOOD` with rounded persistent `DARK_OAK_LEAVES` + occasional
+  `AZALEA_LEAVES` lobes that only fill air. `VolcanoBlockSamples` + server smoke asserted lava, air, water,
+  calcite, pointed dripstone, glowstone, mangrove log, entrance slabs and interior ramp slab blocks in real chunks.
 - Each site gets 1 or 2 `EntranceTunnel`s (second with 35% chance, roughly opposite side). A tunnel has 25 samples
   from `startR = radius*(1.04..1.08)` (outside the cone, open mouth) to `endR` inside `hollowR*(0.70..0.80)` (retreats
   if the end is not safely inside); half-width radius ~2.35..2.9, height ~4.2..5.1, gentle bend; floor ramps from
-  `floor(lowBase(mouth))+1` to the interior tier floor over the first 61% then follows the tier. Carving applies
+  `floor(lowBase(mouth))+1` to the interior base floor over the first 61% then follows the base floor. Carving applies
   `tFloorAir..min(tCeilAir, exteriorTop)` through exterior rock; inside the hollow it clamps the tunnel floor above
   the interior floor, and `EntranceSlab`s are placed where the quantized walking surface is a half-step (bottom
-  `BLACKSTONE_SLAB`, `POLISHED_BLACKSTONE_SLAB` or `TUFF_SLAB`; only in air above solid non-slab support).
+  `BLACKSTONE_SLAB`, `POLISHED_BLACKSTONE_SLAB` or `TUFF_SLAB`; only in air above solid non-slab support). Interior
+  relief/ramps are suppressed on every tunnel grid column so the path stays flush and unobstructed.
   Standalone `VolcanoEntranceProbe` seed16 (4 sites/4 entrances in a 520x520 area): open mouths=4, open starts=4,
   ends in hollow=4, blocked cells=0, fluid hits=0, 2433 neighbor pairs, `badPairs(>0.5)=0`, `maxStep=0.5`.
-- Interior features: 8..13 interior spires (heights 3..10, clamped below the ceiling and kept away from entrances);
-  10..15 embedded `GLOWSTONE` ceiling vents inside the hollow (`localD < 0.9*hollowR`) plus one every fifth tunnel
-  sample; hanging pale stalactites (55% chance 1-2 `CALCITE` blocks then 1-3 `POINTED_DRIPSTONE` hanging modules:
-  base/frustum/middle/tip with `TIP_DIRECTION=DOWN`, reset to air above); 2-3 dark interior trees on real soil
-  patches (`buildTrees`, only `GRASS`/`PODZOL`/`COARSE_DIRT`/`SOUL_SOIL`, never gravel), built by the chunk generator
-  as a curved 1-block bend trunk of `MANGROVE_WOOD` (axis-aware connector at the bend) with rounded persistent
-  `DARK_OAK_LEAVES` + occasional `AZALEA_LEAVES` lobes that only fill air; base `floor` is `groundTop`, validated
-  against pools/spires/entrances. `VolcanoBlockSamples` + server smoke asserted actual lava, air, water, calcite,
-  pointed dripstone, glowstone, mangrove log and slab blocks in generated chunks.
+- `VolcanoMapPreview`/`VolcanoVoxelRender`/`VolcanoSlice` plus the probes show dark terraced cones, orange crater
+  lakes, rim spires, cracked cliffs, flow ribbons, lit hollow interiors with terraced mini-hills, pools, stalactites
+  and trees; interior tree probe: 19/19 valid trees on hollow soil columns in the standalone sample window.
 
 ### 19.4 Exterior spires, mini-ridges, cooled flow ridges and ponds
 - **Spires:** volcano flank/rim spires per site (20..28 flank, height 8..34; 4..7 taller rim spires, height 18..35;
@@ -1287,15 +1312,21 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   combined worlds they are not additionally weight/border-gated, so volcano-delegated chunks keep standalone-like
   density). Both render via `spireMaterial` (polished blackstone/deepslate tip, mixed dark shaft) and can carry small
   snow-free dark caps; no floating tops (`spireTop` absolute, material drawn from the actual exterior upward).
-- **Mini-ridges:** `RidgeSite` on `RIDGE_CELL = 124` (chance 0.66, jitter ±26), half-length 18..38, half-width
-  2.8..5.2, height 17..34, 3-5 sharp narrow peaks (`centers {-0.72,-0.36,0,0.36,0.72}`, `peakW 0.11..0.22`,
-  `peakH` 0.5..1.0 with at least one full peak; `max(1-|u-peak|/w)^1.55` crests, `1-|u|^5` length envelope,
-  `1-|v|^1.35` cross-section, slight bend, jag noise ±12%), rejected on volcano slopes. In combined worlds ridge
-  heights blend through `CombinedTerrainHeight` (no border-clearance gate). They read as small elongated multi-peaked
-  ridges rather than one round hill.
+- **Mini-ridges:** `RidgeSite` on `RIDGE_CELL = 124` (chance 0.66, jitter ±26), half-length **20..46**, half-width
+  **2.3..4.5**, height **20..40**, **4-6 sharp peaks** evenly spread along the spine (`s = -0.74..0.74`, `peakW
+  0.075..0.16`, `peakH` 0.46..1.0 with two full peaks): connected narrow wall `wall = 0.26 + 0.74*crest` with
+  `pow(1-d, 1.45)` towers, `1-|u|^6` length envelope, `(1-|v|)^1.58` narrow cross-section and two-scale jag noise
+  (`0.25`/`0.55` frequencies) — reference-style connected high jagged ridge instead of isolated peaks. Rejected on
+  volcano slopes. In combined worlds ridges are accepted when the cell centre lies in the low-frequency or full
+  `extinct_volcano` biome, their height is multiplied by the global `max(wv, coreMask)` field, and
+  `RidgeSite.maskAt` (extended ellipse `halfLen+6`, `halfWid+7`, fade to `q=1.45`) is included in
+  `combinedCoreMask`/`combinedCoreIntersects`: chunks around ridges route to the Volcano delegate, ridges keep full
+  height/dark rock near borders, and surface override skips their core. `VolcanoFeatureStats` standalone maxRidge
+  ~31-38; combined maxRidge 31.6 at the near-origin probe.
 - **Cooled flow ridges:** lowland `FlowSite` on `FLOW_CELL = 96` (chance 0.42, jitter ±24, length 32..68, 17
   samples, half-width 1.7..2.9, height 1.3..2.6) plus 3..5 outward flows per volcano site (15 samples, starts at
-  `0.30..0.50 * radius`, ends at `0.95..1.13 * radius`, half-width 1.8..3.0, height 1.8..3.4, curved). Rasterized
+  `0.30..0.50 * radius`, ends at `0.95..1.13 * radius`, half-width 1.8..3.0, height 1.8..3.4, curved; built for all
+  sites in combined mode inside the routed core). Rasterized
   `FlowPath` grids add a raised crust; crest noise (`0.075` + `0.20` octave, threshold > 0.22, hash < 0.72) swaps
   patches of the crust top to `MAGMA_BLOCK`; the rest is `BLACKSTONE`/`BASALT`/`SMOOTH_BASALT`/`POLISHED_BLACKSTONE`
   strata. No lava liquid is placed.
@@ -1305,47 +1336,62 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   (`VolcanoProbe pondWaterLeaks=0`, combined too). In combined mode ponds only require the centre to be in the
   volcano low-biome; rim/center base heights are sampled from combined `surfaceBaseHeightAt`/`baseHeight` so water
   levels match blended terrain and remain contained.
-- **Probe results (seed 16):** standalone `VolcanoProbe 16 0 0 256 0`: lava=972 columns (0.37%), water=5312
-  (interior 4647), hollow=18.9% of the 512x512 sample (multiple sites in the window), spires>exterior=0.5%,
+- **Surface decoration (`VolcanoChunkGenerator.decorateSurface`):** deterministic hash scatter run after terrain
+  (in combined worlds after surface override; border mode uses nearby volcano-painted columns as a 2-block proximity
+  hint). ~7.5% of columns inside volcano-delegated chunks (5.5% in border-mode foreign chunks near volcano patches)
+  get one of: small rock piles/boulders 1-3 high (`BLACKSTONE`, `BASALT`, `TUFF`, `SMOOTH_BASALT`, `COBBLESTONE`,
+  `GRAVEL`, `OBSIDIAN`; 36% also place a 1-block neighbor), `DEAD_BUSH` on valid sand/dirt/coarse/podzol/rooted soil,
+  thin `BASALT` stubs 2-4 high, `MAGMA_BLOCK` outcrops 1-2 high, `OBSIDIAN` shards 1-2 high or tuff/gravel pebbles.
+  Decor never replaces water/lava/leaves/logs, only sits on air above valid decorative ground, and calls
+  `field.planColumn(...).inAir(top+1)` to avoid blocking entrance tunnels/hollow openings. This plus border scatter
+  makes the dark lowland and ragged biome transition visibly populated instead of empty flat terrain.
+- **Probe results (seed 16):** standalone `VolcanoProbe 16 0 0 256 0`: lava=972 columns (0.37%), water=5174
+  (interior 4509), hollow=18.9% of the 512x512 sample (multiple sites in the window), spires>exterior=0.5%,
   `lavaLeaks=0 lavaUnderHollow=0 hollowLavaClose=0 interiorWaterLeaks=0 pondWaterLeaks=0`; one 256x256 quadrant
-  extras slabs=98, stalactites=38, glowSpots=15; groundTop 66..193.
+  extras slabs=98, stalactites=26, glowSpots=43; groundTop 66..193.
   `VolcanoEntranceProbe 16 0 0 260 0`: 4 sites/4 entrances, open mouths=4, open starts=4, ends in hollow=4,
   blocked=0, fluid=0, 2433 neighbor pairs, badPairs(>0.5)=0, maxStep=0.5.
   `VolcanoHollowProbe 16 0 0 1 0`: 8 sites, all expected hollow samples present (missing=0), lava present under
-  every crater. `VolcanoMapPreview`/`VolcanoVoxelRender`/`VolcanoSlice` show dark terraced cones, orange crater
-  lakes, rim spires, cracked cliffs, flow ribbons and interior tiers/water/stalactites. Interior trees checked by
-  `VolcanoTreeProbe`: 9/9 standalone and combined site `(589,-219)` 2/2 trees on valid hollow soil columns.
+  every crater. `VolcanoRampWalkProbe 0`: all 6 sites 0 bad ramp pairs maxStep 0.50 (see 19.3).
+  `VolcanoTreeProbe`: 19/19 valid trees in the standalone sample window; interior spires/glow/trees remain
+  leak-free with the new terraced mounds + ramps (`VolcanoProbe` leak counters all 0).
 
 ### 19.5 Combined world, command, preview tools and smoke tests
 - **Combined integration:** weight index 3 in `BiomeBorderField.lowSpecialWeights` (`out[3]` Volcano) with
   `BiomeBorderField.volcanoIndex`; `VolcanoField.baseHeight` returns the combined height when `borderGrid>0`;
   `CombinedSonariaChunkGenerator` routes `extinct_volcano` chunks (terrain, `getBaseColumn`, `getOrigin`), includes
   `VolcanoField` in surface override, skips the shared `RiverCarver` and sets `RiverField` density 0 (arch base as
-  river terrain callback) in the volcano biome. **Core-mask design (fixes flat biome/phantom mounds/missing lava):**
-  combined sites are accepted when the cell centre is in either the low-frequency or the full jagged
-  `extinct_volcano` biome (no full-weight hollow rejection); `CombinedTerrainHeight` computes
-  `wv = 1-(1-w[3])^6`, `coreMask = VolcanoField.combinedCoreMask(seed,x,z)` (1.0 inside accepted site circle
-  `radius*1.30 + 8`, smooth fade to 0 over `+ radius*0.35 + 8`) and uses `eff = max(wv, coreMask)` with
-  `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only). Chunks overlapping a core circle are
-  routed to the Volcano delegate (`combinedCoreIntersects`, cached; volcano core takes priority before Tundra ridge
-  routing); `applyBorderSurfaceOverride` skips columns with core mask >= 0.99 so cones keep dark volcanic rock at
-  biome borders while surrounding columns still follow the smooth biome contour. Combined lowland features no longer
-  require full weight: spires are re-enabled (standalone-like density), ridges contribute height globally via
-  `CombinedTerrainHeight` (no border-clearance gate), flows require the center in volcano low-biome, ponds require the
-  center in volcano low-biome and sample combined terrain for water levels, and all site flank spires/site flows sit
-  inside the routed core footprint. `VolcanoChunkGenerator.getOrigin` uses the same `borderGrid`.
-  `CombinedSonariaChunkGenerator` surface/subsurface sets also include `POLISHED_BLACKSTONE_BRICKS`, `CALCITE`,
-  `DRIPSTONE_BLOCK`, `OBSIDIAN` etc. for complete mixed-chunk resurfacing.
-  Combined verification (seed 16): 97 accepted sites in ±12 volcano cells (previous full-weight gating left 2);
-  former phantom mound column `(-171,-203)` now reports flat top 88; near-origin 500x500 density changed from
-  34 spire/0 flow/83 ridge columns (old gating) to 168/348/874 vs standalone 226/1321/822. Combined site
-  `(589,-219)` (r84): `VolcanoHollowProbe` expected 1971 / hollow 1971, missing=0, lava=56, water=252;
-  `VolcanoEntranceProbe` 1/1 open mouth/open start/end in hollow, blocked=0, fluid=0, maxStep=0.5; its core
-  overlaps foreign-delegated chunk `(520,-232)` (low-biome arch_desert) which still generated hollow air/water at
-  `(525,-230)` because of core routing. Near-origin probe `(300,-100, half=300)` reports lava=217, water=975
-  (interior=612), hollow 1.6%, all leak counters 0; deep probe `(3500,1700, half=300)` reports lava=312, water=2253
-  (interior=1801), hollow 4.1%, leaks 0; combined `VolcanoFeatureStats` near origin matches this improved density.
-  `CombinedSwampProbe 16 -180 600 320` after all changes still reports 0 leaks, swampChunks=299, water 13.1%.
+  river terrain callback) in the volcano biome. **Core-mask design:** combined sites are accepted when the cell
+  centre is in either the low-frequency or the full jagged `extinct_volcano` biome; `CombinedTerrainHeight` computes
+  `wv = 1-(1-w[3])^6`, `coreMask = VolcanoField.combinedCoreMask(seed,x,z)` and uses `eff = max(wv, coreMask)` with
+  `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only). `coreMask` is the maximum of accepted
+  site cores (`radius*1.30 + 8` full, smooth fade over `+ radius*0.35 + 8`) and ridge masks
+  (`RidgeSite.maskAt`: extended ellipse `halfLen+6`, `halfWid+7`, fade to `q=1.45`); `combinedCoreIntersects`
+  includes both, and chunks overlapping either route to the Volcano delegate (cached; priority before Tundra ridge /
+  other delegates in `buildTerrain` and `getBaseColumn`); `applyBorderSurfaceOverride` skips columns with
+  `combinedCoreMask >= 0.99` so cones and ridges keep dark volcanic rock at biome borders. Combined lowland features
+  no longer require full weight: spires are un-gated, ridges are accepted by low/full biome and use the masks above,
+  flows/ponds require only the volcano low-biome centre (pond heights from combined terrain), site flank spires/site
+  flows stay in the routed core. `VolcanoChunkGenerator.getOrigin` uses the same `borderGrid`.
+  **Border noise + feature scatter:** `BiomeBorderField.climateA/climateB/climateWithGradient` gain two extra fine
+  octaves (`FREQ8 = 1/2.2`, `WEIGHT8 = 0.0024`; `FREQ9 = 1/1.3`, `WEIGHT9 = 0.0010`) while the 4-octave low-frequency
+  blend weights stay unchanged, roughening biome contours (smooth-vs-quart mismatch ~0.67% on a 1200x1200 origin map);
+  combined volcano chunks are decorated after surface override (`decorateSurface(... borderMode=false)`), and foreign
+  chunks whose smooth columns include volcano surface patches get a borderMode scatter pass using `volcanoHint`
+  (2-block dilation around those columns; 5.5% column chance) so ragged border patches also carry dark boulders,
+  basalt stubs, magma outcrops, obsidian shards and occasional dead bushes instead of looking bare.
+  Combined verification (seed 16): 97 accepted sites in ±12 volcano cells (old gating left 2); former phantom mound
+  column `(-171,-203)` now reports flat top 88; near-origin 500x500 density is 169 spire / 342 flow / 387 ridge
+  columns vs standalone 221/1419/1373 (old gating 34/0/83; ridge count changed after ranking ridges to the volcano
+  biome + ridge masks). Combined site `(589,-219)` (r84): `VolcanoHollowProbe` expected 1971 / hollow 1971,
+  missing=0, lava=56, water=250; `VolcanoEntranceProbe` 1/1 open mouth/open start/end in hollow, blocked=0, fluid=0,
+  maxStep=0.5; its core overlaps foreign-delegated chunk `(520,-232)` (low-biome arch_desert) which still generated
+  hollow air/water at `(525,-230)` because of core routing; combined `VolcanoRampWalkProbe` 0 bad ramp pairs
+  maxStep=0.5 at sites `(1,-1)`, `(8,4)`, `(-8,-5)`. Near-origin probe `(300,-100, half=300)` reports lava=217,
+  water=977 (interior=603), hollow 1.6%, all leak counters 0; deep probe `(3500,1700, half=300)` reports lava=312,
+  water=2335 (interior=1883), hollow 4.1%, leaks 0. `CombinedSwampProbe 16 -180 600 320` still reports 0 leaks,
+  swampChunks=299, water 13.1%.
+
 - **Command:** `/sonaria worldgen volcano [cellRadius]` (default 8 volcano cells, 380-block cells) uses
   `VolcanoField(seed, borderGrid)` where `borderGrid` is 512 only for `CombinedSonariaChunkGenerator` and 0 for
   standalone preset, calls `nearestVolcano`, and teleports to the first entrance mouth facing the centre with a
@@ -1360,19 +1406,25 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   columns, lava, water, roof), `VolcanoInspect <x,z>...`, `VolcanoCombinedSites` / `VolcanoWeightStats` (combined
   site acceptance/weight histogram), `VolcanoFeatureStats <cx> <cz> <half> <borderGrid>` / `VolcanoCoverageStats`
   (feature density and biome/weight coverage), `VolcanoRouteProbe` (foreign-low-biome core chunk samples),
-  `VolcanoBlockSamples` (sample coordinates for server block assertions), `VolcanoTreeProbe`, `VolcanoTunnelWeights`,
-  `FindVolcano`, `VolcanoRegionMap`, `VolcanoCellProbe`, `VolcanoSpotProbe`, `VolcanoHollowDetail`, `VolcanoCoreProbe`.
+  `VolcanoBlockSamples` (sample coordinates for server block assertions), `VolcanoRampWalkProbe` (interior ramp
+  corridor adjacent-column step check), `VolcanoRampAccessProbe`, `VolcanoDecorSampleProbe` (surface decor/ramp-slab
+  coordinates for smoke assertions), `BorderNoise6Preview` (9-octave biome contour map, smooth-vs-quart mismatch),
+  `VolcanoTreeProbe`, `VolcanoTunnelWeights`, `FindVolcano`, `VolcanoRegionMap`, `VolcanoCellProbe`,
+  `VolcanoSpotProbe`, `VolcanoHollowDetail`, `VolcanoCoreProbe`.
   Remember to set all six indices in these tools:
   `setBiomeCount(6); setRedwoodsIndex(3); setSwampIndex(4); setTundraIndex(5); setVolcanoIndex(1)`.
 - **Smoke tests:** dedicated server with `level-type=sonariaworld\:extinct_volcano` and with
   `level-type=sonariaworld\:all_biomes` (`level-seed=16`, `max-tick-time=-1` during forceload) reached `Done` with
-  no datapack/registry/biome-source/feature-sorter errors. Temporary load/check datapack forceloaded standalone core
+  no datapack/registry/biome-source/feature-sorter errors. Temporary load/check datapacks forceloaded standalone
   chunks around `(176,176)` and combined core+entrance chunks around `(589,-219)` (including foreign-center chunk
-  `(520,-232)`) plus an origin mixed-biome patch, then asserted real generated blocks (`lava`, `interior_water`,
+  `(520,-232)`) plus an origin mixed-biome patch, then asserted real generated blocks: `lava`, `interior_water`,
   `hollow_air`, `calcite`, `pointed_dripstone`, `glowstone`, `mangrove_wood`, `blackstone_slab`,
-  `polished_blackstone_slab`, `spire_top`; combined smoke explicitly checked foreign-chunk interior water at
-  `(525,80,-230)` and hollow air at `(525,98,-230)`): all `PROBE_OK`, `PROBE_DONE`. World folders/eula removed and
-  `run/server.properties` restored after testing.
+  `polished_blackstone_slab`, `spire_top`, interior ramp slabs (`tuff_slab` at `(159,80,167)` standalone /
+  `polished_blackstone_slab` at `(560,81,-201)` combined) and surface decoration boulders (`blackstone` at
+  `(96,84,129)` standalone / `basalt` at `(509,104,-224)` combined); combined smoke also checked foreign-chunk
+  interior water `(525,80,-230)` / hollow air `(525,98,-230)`. All assertions `PROBE_OK`, `PROBE_DONE`; worlds/eula
+  removed and `run/server.properties` restored after testing.
+
 
 ## 20. Change history highlights (worldgen)
 
@@ -1393,8 +1445,11 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
 - Added shared hydrology (`RiverField`/`RiverCarver`), Redwoods and Tundra biomes, the organic climate-space combined
   world (`AllModBiomesBiomeSource`, `BiomeBorderField`, `CombinedTerrainHeight`, `CombinedSonariaChunkGenerator`),
   Swamp biome (shallow channel bog, crystals, caves/ramps, shoreline shelves), and finally the **Extinct Volcano**
-  biome (`sonariaworld:extinct_volcano`): dark terraced cones with closed summit lava lakes, hollow tiered domes with
-  pools/interior trees/stalactites/glow vents and slab-stepped exterior entrances, spires, narrow multi-peaked
-  mini-ridges, cooled magma flow ridges and ponds; combined-world core-mask terrain/volcano-core chunk routing,
-  river exclusion and cycle-safe biome features. Documented in section 19 above; verified with analytic probes and
-  dedicated-server standalone + combined block-assertion smoke tests.
+  biome (`sonariaworld:extinct_volcano`): dark terraced cones with closed summit lava lakes, hollow domes with
+  terraced mini-hills/ramps, pools/interior trees/stalactites/glow vents and slab-stepped exterior entrances,
+  spires, narrow multi-peaked mini-ridges, cooled magma flow ridges and ponds; combined-world core-mask terrain/
+  volcano-core+ridge chunk routing, river exclusion and cycle-safe biome features. Interior reworked to 3-4 block
+  terraced mounds with half-slab ramp paths and 3x3 glowstone ceiling vents; ridges strengthened to 4-6 peak narrow
+  walls with core masks/routing; deterministic surface decor (boulders, basalt stubs, magma/obsidian, dead bushes)
+  added in volcano chunks and mixed border chunks; two extra fine biome-border noise octaves. Documented in section
+  19 above; verified with analytic probes and dedicated-server standalone + combined block-assertion smoke tests.

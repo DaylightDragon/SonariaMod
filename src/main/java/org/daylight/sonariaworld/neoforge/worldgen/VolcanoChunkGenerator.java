@@ -49,10 +49,10 @@ import java.util.stream.Stream;
 /**
  * Code-driven chunk generator for the extinct volcano biome: dark terraced blackstone/basalt cones with closed summit
  * lava lakes, dark lowlands with spires, narrow multi-peaked mini-ridges, cooled magma flow ridges and small ponds.
- * Every large volcano is hollow under the crater floor/lava seal: a large dome cavity with five 1-block-stepped flat
- * floor layers, shallow water pools, interior spires, hanging pale calcite/pointed-dripstone stalactites, glowing
- * embedded ceiling vents, dark curving interior trees and at least one open slab-stepped entrance tunnel from
- * outside. No lava exists outside the closed crater.
+ * Every large volcano is hollow under the crater floor/lava seal: a large dome cavity with a continuous base floor,
+ * 5-6 terraced 3-4 block mini-mounds with half-slab ramp paths, shallow water pools, interior spires, hanging pale
+ * calcite/pointed-dripstone stalactites, 3x3 glowstone ceiling vent clusters, dark curving interior trees and at
+ * least one open slab-stepped entrance tunnel from outside. No lava exists outside the closed crater.
  */
 public final class VolcanoChunkGenerator extends ChunkGenerator {
     public static final MapCodec<VolcanoChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
@@ -92,6 +92,7 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
     private static final BlockState DRIP_BASE = drip(SpeleothemThickness.BASE);
 
     private final int borderGrid;
+    private final boolean decorateOnBuild;
     private final ConcurrentHashMap<Long, VolcanoField> fieldCache = new ConcurrentHashMap<>();
 
     private static BlockState drip(SpeleothemThickness thickness) {
@@ -136,12 +137,17 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
     }
 
     public VolcanoChunkGenerator(BiomeSource biomeSource) {
-        this(biomeSource, 0);
+        this(biomeSource, 0, true);
     }
 
     VolcanoChunkGenerator(BiomeSource biomeSource, int borderGrid) {
+        this(biomeSource, borderGrid, true);
+    }
+
+    VolcanoChunkGenerator(BiomeSource biomeSource, int borderGrid, boolean decorateOnBuild) {
         super(biomeSource);
         this.borderGrid = borderGrid;
+        this.decorateOnBuild = decorateOnBuild;
     }
 
     @Override
@@ -196,7 +202,7 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
     }
 
     ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, this.borderGrid, this.field(seed));
+        return buildChunk(chunk, seed, this.borderGrid, this.field(seed), this.decorateOnBuild);
     }
 
     VolcanoField field(long seed) {
@@ -204,6 +210,11 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, VolcanoField field) {
+        return buildChunk(chunk, seed, borderGrid, field, true);
+    }
+
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, VolcanoField field,
+                                  boolean decorateOnBuild) {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -245,11 +256,293 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
                 section.release();
             }
         }
+        placeRampSlabs(chunk, sections, plans, seed, minX, minZ);
         placeEntranceSlabs(chunk, sections, field, minX, minZ, maxX, maxZ);
         placeStalactites(chunk, sections, field, minX, minZ, maxX, maxZ);
         placeGlowSpots(chunk, sections, field, minX, minZ, maxX, maxZ);
         placeInteriorTrees(chunk, sections, field, seed, minX, minZ, maxX, maxZ);
+        if (decorateOnBuild) {
+            decorateSurface(chunk, sections, seed, minX, minZ, maxX, maxZ, false, null, field);
+        }
         return chunk;
+    }
+
+    /** Half-block slab steps along the interior mound ramps (gentle walkable paths up the mini terraces). */
+    private static void placeRampSlabs(ChunkAccess chunk, LevelChunkSection[] sections,
+                                       VolcanoField.ColumnPlan[][] plans, long seed, int minX, int minZ) {
+        boolean any = false;
+        for (int lx = 0; lx < 16 && !any; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                if (plans[lx][lz].rampSlab()) {
+                    any = true;
+                    break;
+                }
+            }
+        }
+        if (!any) {
+            return;
+        }
+        for (LevelChunkSection section : sections) {
+            section.acquire();
+        }
+        try {
+            for (int lx = 0; lx < 16; lx++) {
+                for (int lz = 0; lz < 16; lz++) {
+                    VolcanoField.ColumnPlan p = plans[lx][lz];
+                    if (!p.rampSlab()) {
+                        continue;
+                    }
+                    int y = p.groundTop() + 1;
+                    if (y <= VolcanoField.MIN_Y + 1 || y > VolcanoField.MAX_Y
+                        || chunk.isOutsideBuildHeight(y) || chunk.isOutsideBuildHeight(y - 1)) {
+                        continue;
+                    }
+                    if (!getBlock(chunk, sections, lx, y, lz).isAir()) {
+                        continue;
+                    }
+                    BlockState below = getBlock(chunk, sections, lx, y - 1, lz);
+                    if (below.isAir() || below.is(Blocks.WATER) || below.is(Blocks.LAVA)
+                        || below.getBlock() instanceof SlabBlock) {
+                        continue;
+                    }
+                    double h = hash01(seed, minX + lx, minZ + lz, 0x51AB5L);
+                    BlockState state = h < 0.34 ? SLAB_BLACKSTONE : (h < 0.67 ? SLAB_POLISHED : SLAB_TUFF);
+                    setBlock(chunk, sections, lx, y, lz, state);
+                }
+            }
+        } finally {
+            for (LevelChunkSection section : sections) {
+                section.release();
+            }
+        }
+    }
+
+    private static double hash01(long seed, int x, int z, long salt) {
+        long h = seed ^ salt ^ (x * 0x9E3779B97F4A7C15L) ^ (z * 0xC2B2AE3D27D4EB4FL);
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        return (h >>> 11) * 0x1.0p-53;
+    }
+
+    private static boolean isDecorGround(BlockState state) {
+        return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT)
+            || state.is(Blocks.PODZOL) || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.MOSS_BLOCK)
+            || state.is(Blocks.MUD) || state.is(Blocks.SOUL_SOIL) || state.is(Blocks.GRAVEL)
+            || state.is(Blocks.CLAY) || state.is(Blocks.SAND) || state.is(Blocks.RED_SAND)
+            || state.is(Blocks.SANDSTONE) || state.is(Blocks.RED_SANDSTONE)
+            || state.is(Blocks.SMOOTH_SANDSTONE) || state.is(Blocks.CUT_SANDSTONE)
+            || state.is(Blocks.SMOOTH_RED_SANDSTONE) || state.is(Blocks.CUT_RED_SANDSTONE)
+            || state.is(Blocks.TUFF) || state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE)
+            || state.is(Blocks.BASALT) || state.is(Blocks.BLACKSTONE) || state.is(Blocks.SMOOTH_BASALT)
+            || state.is(Blocks.POLISHED_BLACKSTONE) || state.is(Blocks.POLISHED_BLACKSTONE_BRICKS)
+            || state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.OBSIDIAN) || state.is(Blocks.CALCITE)
+            || state.is(Blocks.ANDESITE) || state.is(Blocks.MOSSY_COBBLESTONE)
+            || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.SNOW);
+    }
+
+    private static boolean isDeadBushGround(BlockState state) {
+        return state.is(Blocks.SAND) || state.is(Blocks.RED_SAND) || state.is(Blocks.COARSE_DIRT)
+            || state.is(Blocks.PODZOL) || state.is(Blocks.DIRT) || state.is(Blocks.ROOTED_DIRT);
+    }
+
+    /**
+     * Deterministic surface decoration pass (small boulders, basalt stubs, obsidian shards, magma outcrops, dead
+     * bushes) so the dark lowland is not empty. In border mode it only scatters near columns whose smooth surface
+     * belongs to the volcano biome, creating a ragged volcanic transition into neighbouring biomes.
+     */
+    static void decorateSurface(ChunkAccess chunk, LevelChunkSection[] sections, long seed,
+                                int minX, int minZ, int maxX, int maxZ, boolean borderMode,
+                                boolean[][] volcanoHint, VolcanoField field) {
+        boolean[][] nearVolcano = null;
+        if (borderMode) {
+            if (volcanoHint == null) {
+                return;
+            }
+            nearVolcano = new boolean[16][16];
+            boolean any = false;
+            for (int lx = 0; lx < 16; lx++) {
+                for (int lz = 0; lz < 16; lz++) {
+                    if (!volcanoHint[lx][lz]) {
+                        continue;
+                    }
+                    any = true;
+                    for (int dx = -2; dx <= 2; dx++) {
+                        for (int dz = -2; dz <= 2; dz++) {
+                            int nx = lx + dx, nz = lz + dz;
+                            if (nx >= 0 && nx < 16 && nz >= 0 && nz < 16) {
+                                nearVolcano[nx][nz] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (!any) {
+                return;
+            }
+        }
+        for (LevelChunkSection section : sections) {
+            section.acquire();
+        }
+        try {
+            boolean[] occupied = new boolean[256];
+            int scanTop = Math.min(chunk.getMaxY() - 1, VolcanoField.MAX_Y + 24);
+            int scanBottom = Math.max(chunk.getMinY() + 2, VolcanoField.MIN_Y + 2);
+            for (int lx = 0; lx < 16; lx++) {
+                for (int lz = 0; lz < 16; lz++) {
+                    if (borderMode && !nearVolcano[lx][lz]) {
+                        continue;
+                    }
+                    int wx = minX + lx;
+                    int wz = minZ + lz;
+                    double roll = hash01(seed, wx, wz, 0x5EEDC0DEL);
+                    double probability = borderMode ? 0.055 : 0.075;
+                    if (roll >= probability) {
+                        continue;
+                    }
+                    int topY = -1;
+                    for (int y = scanTop; y >= scanBottom; y--) {
+                        if (!getBlock(chunk, sections, lx, y, lz).isAir()) {
+                            topY = y;
+                            break;
+                        }
+                    }
+                    if (topY < 0 || topY + 1 > chunk.getMaxY() - 1) {
+                        continue;
+                    }
+                    BlockState top = getBlock(chunk, sections, lx, topY, lz);
+                    if (top.is(Blocks.WATER) || top.is(Blocks.LAVA) || !isDecorGround(top)
+                        || !getBlock(chunk, sections, lx, topY + 1, lz).isAir()) {
+                        continue;
+                    }
+                    if (field != null && field.planColumn(wx, wz).inAir(topY + 1)) {
+                        continue; // never block entrance tunnels / hollow openings with surface decor
+                    }
+                    int oi = lx * 16 + lz;
+                    if (occupied[oi]) {
+                        continue;
+                    }
+                    double type = hash01(seed, wx, wz, 0x1234ABCDL);
+                    if (type < 0.46) {
+                        // small rock pile / boulder
+                        double hr = hash01(seed, wx, wz, 0x11A0L);
+                        int hgt = hr < 0.56 ? 1 : (hr < 0.86 ? 2 : 3);
+                        double m = hash01(seed, wx, wz, 0x7A11L);
+                        BlockState mat = m < 0.30 ? Blocks.BLACKSTONE.defaultBlockState()
+                            : (m < 0.54 ? Blocks.BASALT.defaultBlockState()
+                                .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y)
+                            : (m < 0.72 ? Blocks.TUFF.defaultBlockState()
+                                : (m < 0.84 ? Blocks.SMOOTH_BASALT.defaultBlockState()
+                                    : (m < 0.92 ? Blocks.COBBLESTONE.defaultBlockState()
+                                        : (m < 0.97 ? Blocks.GRAVEL.defaultBlockState()
+                                            : Blocks.OBSIDIAN.defaultBlockState())))));
+                        if (mat.is(Blocks.GRAVEL) || mat.is(Blocks.OBSIDIAN)) {
+                            hgt = 1;
+                        }
+                        boolean ok = true;
+                        for (int i = 1; i <= hgt; i++) {
+                            if (!getBlock(chunk, sections, lx, topY + i, lz).isAir()) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok) {
+                            for (int i = 1; i <= hgt; i++) {
+                                setBlock(chunk, sections, lx, topY + i, lz, mat);
+                            }
+                            occupied[oi] = true;
+                            if (hash01(seed, wx, wz, 0x9911L) < 0.36) {
+                                int dx = hash01(seed, wx, wz, 0x4411L) < 0.5 ? 1 : 0;
+                                int dz = dx == 0 ? 1 : 0;
+                                int nlx = lx + dx, nlz = lz + dz;
+                                if (nlx < 16 && nlz < 16 && !occupied[nlx * 16 + nlz]) {
+                                    int nwx = minX + nlx, nwz = minZ + nlz;
+                                    int ntopY = -1;
+                                    for (int y = scanTop; y >= scanBottom; y--) {
+                                        if (!getBlock(chunk, sections, nlx, y, nlz).isAir()) {
+                                            ntopY = y;
+                                            break;
+                                        }
+                                    }
+                                    if (ntopY > 0 && Math.abs(ntopY - topY) <= 1
+                                        && isDecorGround(getBlock(chunk, sections, nlx, ntopY, nlz))
+                                        && getBlock(chunk, sections, nlx, ntopY + 1, nlz).isAir()) {
+                                        setBlock(chunk, sections, nlx, ntopY + 1, nlz, mat);
+                                        occupied[nlx * 16 + nlz] = true;
+                                    }
+                                }
+                            }
+                        }
+                    } else if (type < 0.64) {
+                        if (isDeadBushGround(top)
+                            && getBlock(chunk, sections, lx, topY + 1, lz).isAir()) {
+                            setBlock(chunk, sections, lx, topY + 1, lz, Blocks.DEAD_BUSH.defaultBlockState());
+                            occupied[oi] = true;
+                        }
+                    } else if (type < 0.80) {
+                        // thin basalt stub / needle
+                        int hgt = 2 + (int) Math.floor(hash01(seed, wx, wz, 0xAB12L) * 3.0);
+                        boolean ok = true;
+                        for (int i = 1; i <= hgt; i++) {
+                            if (!getBlock(chunk, sections, lx, topY + i, lz).isAir()) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok && topY + hgt <= chunk.getMaxY() - 1) {
+                            BlockState basalt = Blocks.BASALT.defaultBlockState()
+                                .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
+                            for (int i = 1; i <= hgt; i++) {
+                                setBlock(chunk, sections, lx, topY + i, lz, basalt);
+                            }
+                            occupied[oi] = true;
+                        }
+                    } else if (type < 0.91) {
+                        // cooled magma outcrop
+                        int hgt = hash01(seed, wx, wz, 0x3A3AL) < 0.30 ? 2 : 1;
+                        boolean ok = true;
+                        for (int i = 1; i <= hgt; i++) {
+                            if (!getBlock(chunk, sections, lx, topY + i, lz).isAir()) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok) {
+                            for (int i = 1; i <= hgt; i++) {
+                                setBlock(chunk, sections, lx, topY + i, lz, Blocks.MAGMA_BLOCK.defaultBlockState());
+                            }
+                            occupied[oi] = true;
+                        }
+                    } else if (type < 0.97) {
+                        int hgt = hash01(seed, wx, wz, 0x0B5L) < 0.60 ? 1 : 2;
+                        boolean ok = true;
+                        for (int i = 1; i <= hgt; i++) {
+                            if (!getBlock(chunk, sections, lx, topY + i, lz).isAir()) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok) {
+                            for (int i = 1; i <= hgt; i++) {
+                                setBlock(chunk, sections, lx, topY + i, lz, Blocks.OBSIDIAN.defaultBlockState());
+                            }
+                            occupied[oi] = true;
+                        }
+                    } else {
+                        BlockState pebble = hash01(seed, wx, wz, 0x77L) < 0.5
+                            ? Blocks.TUFF.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
+                        setBlock(chunk, sections, lx, topY + 1, lz, pebble);
+                        occupied[oi] = true;
+                    }
+                }
+            }
+        } finally {
+            for (LevelChunkSection section : sections) {
+                section.release();
+            }
+        }
     }
 
     /** Bottom slabs for the gentle half-block steps of the volcano entrance tunnels. */
@@ -373,7 +666,7 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
     /** Embedded glowstone in hollow/entrance ceilings for sparse interior light. */
     private static void placeGlowSpots(ChunkAccess chunk, LevelChunkSection[] sections, VolcanoField field,
                                        int minX, int minZ, int maxX, int maxZ) {
-        List<VolcanoField.GlowSpot> spots = field.glowSpotsNear(minX, minZ, maxX, maxZ);
+        List<VolcanoField.GlowSpot> spots = field.glowSpotsNear(minX - 1, minZ - 1, maxX + 1, maxZ + 1);
         if (spots.isEmpty()) {
             return;
         }
@@ -384,7 +677,7 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
             for (VolcanoField.GlowSpot spot : spots) {
                 int lx = spot.x() - minX;
                 int lz = spot.z() - minZ;
-                if (lx < 0 || lx > 15 || lz < 0 || lz > 15) {
+                if (lx < -1 || lx > 16 || lz < -1 || lz > 16) {
                     continue;
                 }
                 VolcanoField.ColumnPlan plan = field.planColumn(spot.x(), spot.z());
@@ -400,10 +693,20 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
                     || chunk.isOutsideBuildHeight(y - 1)) {
                     continue;
                 }
-                BlockState at = getBlock(chunk, sections, lx, y, lz);
-                BlockState below = getBlock(chunk, sections, lx, y - 1, lz);
-                if (!at.isAir() && !at.is(Blocks.WATER) && !at.is(Blocks.LAVA) && below.isAir()) {
-                    setBlock(chunk, sections, lx, y, lz, GLOWSTONE);
+                // 3x3 ceiling vent so the large hollow dome is actually lit and easy to navigate.
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        int nlx = lx + dx;
+                        int nlz = lz + dz;
+                        if (nlx < 0 || nlx > 15 || nlz < 0 || nlz > 15) {
+                            continue;
+                        }
+                        BlockState at = getBlock(chunk, sections, nlx, y, nlz);
+                        BlockState below = getBlock(chunk, sections, nlx, y - 1, nlz);
+                        if (!at.isAir() && !at.is(Blocks.WATER) && !at.is(Blocks.LAVA) && below.isAir()) {
+                            setBlock(chunk, sections, nlx, y, nlz, GLOWSTONE);
+                        }
+                    }
                 }
             }
         } finally {

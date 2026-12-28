@@ -11,8 +11,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * Pure-Java analytic model for the Extinct Volcano biome (inactive volcano): a raised dark basaltic lowland dotted with small
  * dark ponds, tall black spires, narrow multi-peaked mini-ridges, cooled magma flow ridges and large terraced
  * blackstone/basalt volcano cones with a closed summit lava lake. Each large volcano is hollow under the lava/crater
- * floor: a large irregular dome cavity with several flat terrace-floor tiers, shallow water pools, interior spires,
- * hanging pale stalactites and at least one gently sloped slab-stepped entrance tunnel leading in from the outside.
+ * floor: a large irregular dome cavity with a continuous base floor, terraced 3-4 block mini-mounds connected by
+ * half-slab ramp paths, shallow water pools, interior spires, hanging pale stalactites and at least one gently
+ * sloped slab-stepped entrance tunnel leading in from the outside.
  * No lava exists outside the summit crater; exterior "flowing magma" is represented by raised cooled flow ridges
  * with embedded magma blocks.
  */
@@ -158,6 +159,23 @@ public final class VolcanoField {
                 }
             }
         }
+        long rx0 = Math.floorDiv((long) x, RIDGE_CELL);
+        long rz0 = Math.floorDiv((long) z, RIDGE_CELL);
+        for (long cx = rx0 - 1; cx <= rx0 + 1; cx++) {
+            for (long cz = rz0 - 1; cz <= rz0 + 1; cz++) {
+                RidgeSite r = this.ridgeSiteAt(cx, cz);
+                if (r == null) {
+                    continue;
+                }
+                double mask = r.maskAt(x, z);
+                if (mask > best) {
+                    best = mask;
+                    if (best >= 1.0) {
+                        return 1.0;
+                    }
+                }
+            }
+        }
         return best;
     }
 
@@ -182,6 +200,27 @@ public final class VolcanoField {
                 double dx = nx - s.centerX;
                 double dz = nz - s.centerZ;
                 if (dx * dx + dz * dz < full * full) {
+                    return true;
+                }
+            }
+        }
+        double ridgePad = 46.0 + 12.0 + 4.0;
+        long rx0 = Math.floorDiv((long) Math.floor(minX - ridgePad), RIDGE_CELL);
+        long rx1 = Math.floorDiv((long) Math.ceil(maxX + ridgePad), RIDGE_CELL);
+        long rz0 = Math.floorDiv((long) Math.floor(minZ - ridgePad), RIDGE_CELL);
+        long rz1 = Math.floorDiv((long) Math.ceil(maxZ + ridgePad), RIDGE_CELL);
+        for (long cx = rx0; cx <= rx1; cx++) {
+            for (long cz = rz0; cz <= rz1; cz++) {
+                RidgeSite r = this.ridgeSiteAt(cx, cz);
+                if (r == null) {
+                    continue;
+                }
+                double radius = r.halfLen + 12.0;
+                double nx = clamp(r.centerX, minX, maxX + 1.0);
+                double nz = clamp(r.centerZ, minZ, maxZ + 1.0);
+                double dx = nx - r.centerX;
+                double dz = nz - r.centerZ;
+                if (dx * dx + dz * dz < radius * radius) {
                     return true;
                 }
             }
@@ -654,6 +693,52 @@ public final class VolcanoField {
         final List<GlowSpot> glowSpots = new ArrayList<>();
         final List<TreeSpot> trees = new ArrayList<>();
         final List<FlowPath> flows = new ArrayList<>();
+        final List<InteriorMound> interiorMounds = new ArrayList<>();
+
+        static final class InteriorMound {
+            final double cx;
+            final double cz;
+            final double rx;
+            final double rz;
+            final double cos;
+            final double sin;
+            final int step;
+            final int topHeight;
+            final int startBaseY;
+            final int topGroundY;
+            final double rampHalfWidth;
+            final double rampStartU;
+            final double plateauU;
+            final int rampSign;
+            final double phase1;
+            final double phase2;
+            final double noiseX;
+            final double noiseZ;
+
+            InteriorMound(double cx, double cz, double rx, double rz, double cos, double sin, int step,
+                          int topHeight, int startBaseY, int topGroundY, double rampHalfWidth, double rampStartU,
+                          double plateauU, int rampSign, double phase1, double phase2, double noiseX,
+                          double noiseZ) {
+                this.cx = cx;
+                this.cz = cz;
+                this.rx = rx;
+                this.rz = rz;
+                this.cos = cos;
+                this.sin = sin;
+                this.step = step;
+                this.topHeight = topHeight;
+                this.startBaseY = startBaseY;
+                this.topGroundY = topGroundY;
+                this.rampHalfWidth = rampHalfWidth;
+                this.rampStartU = rampStartU;
+                this.plateauU = plateauU;
+                this.rampSign = rampSign;
+                this.phase1 = phase1;
+                this.phase2 = phase2;
+                this.noiseX = noiseX;
+                this.noiseZ = noiseZ;
+            }
+        }
 
         VolcanoSite(long cellX, long cellZ, double centerX, double centerZ, double radius, double aspect,
                     double cos, double sin, double height, double craterR, double rimR, double craterDepth,
@@ -676,8 +761,8 @@ public final class VolcanoField {
             this.lavaY = (int) Math.floor(this.baseY + height - craterDepth * 0.55);
             int interiorBase = this.baseY + (int) Math.floor(height * 0.09);
             for (int t = 0; t < TIERS; t++) {
-                // five flat floor layers in 1-block steps -> each layer is reachable by a normal 1-block step
-                this.tierY[t] = interiorBase + t;
+                // one continuous floor level; the layered interior terrain comes from 3-4 block terraced mounds + ramps
+                this.tierY[t] = interiorBase;
             }
             this.phase2 = rng.nextDouble() * Math.PI * 2.0;
             this.phase3 = rng.nextDouble() * Math.PI * 2.0;
@@ -700,6 +785,7 @@ public final class VolcanoField {
                 this.entrances[e] = this.buildEntrance(ang, rng);
             }
             this.buildFlankSpires(rng);
+            this.buildInteriorMounds(rng);
             this.buildInteriorSpires(rng);
             this.buildTrees(rng);
             this.buildStalactites(rng);
@@ -950,6 +1036,242 @@ public final class VolcanoField {
             return false;
         }
 
+        void buildInteriorMounds(SiteRandom rng) {
+            int wanted = 5 + rng.nextInt(2);
+            int tries = 0;
+            while (this.interiorMounds.size() < wanted && tries++ < wanted * 34) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double hf = 0.06 + rng.nextDouble() * 0.42;
+                double rad = this.radius * this.hollowR * hf;
+                double px = this.localX(ang, rad);
+                double pz = this.localZ(ang, rad);
+                int ix = (int) Math.floor(px), iz = (int) Math.floor(pz);
+                if (this.localD(ix, iz) >= this.hollowR * 0.72) {
+                    continue;
+                }
+                double dir = rng.nextDouble() * Math.PI;
+                double dirX = Math.cos(dir), dirZ = Math.sin(dir);
+                boolean elongated = rng.nextDouble() < 0.50;
+                double rx = elongated ? 12.0 + rng.nextDouble() * 8.0 : 7.0 + rng.nextDouble() * 6.0;
+                double rz = elongated ? 4.2 + rng.nextDouble() * 2.2 : rx * (0.70 + rng.nextDouble() * 0.28);
+                int tier = this.interiorTier(px, pz);
+                int floor = this.tierY[tier];
+                int ceil = this.approxCeilY(ix, iz, 9);
+                int available = ceil - floor - 4;
+                int step = 3 + rng.nextInt(2);
+                if (available < step) {
+                    continue;
+                }
+                int terraces = rng.nextDouble() < 0.55 && available >= step * 2 ? 2 : 1;
+                int topHeight = step * terraces;
+                int plateauBaseY = this.tierY[tier];
+                int topGroundY = plateauBaseY + topHeight;
+                double topThreshold = terraces == 2 ? 0.48 : 0.74;
+                double rampHalfWidth = 0.85 + rng.nextDouble() * 0.30;
+                double qTarget = topThreshold * 0.62;
+                double vTerm = rampHalfWidth / rz;
+                double uFrac = Math.sqrt(Math.max(0.015, qTarget * qTarget - vTerm * vTerm));
+                double plateauU = rx * uFrac;
+                if (this.entranceNear(px, pz, Math.max(rx, rz) + 4.0)) {
+                    continue;
+                }
+                boolean fits = true;
+                for (int k = 0; k < 8 && fits; k++) {
+                    double aa = k * Math.PI / 4.0;
+                    double ex = px + Math.cos(aa) * rx * dirX + Math.sin(aa) * rz * (-dirZ);
+                    double ez = pz + Math.cos(aa) * rx * dirZ + Math.sin(aa) * rz * dirX;
+                    if (this.localD((int) Math.floor(ex), (int) Math.floor(ez)) >= this.hollowR * 0.86) {
+                        fits = false;
+                    }
+                }
+                if (!fits) {
+                    continue;
+                }
+                int firstTry = rng.nextBoolean() ? 1 : -1;
+                int rampSign = 0;
+                double rampStartU = 0.0;
+                int startBaseY = 0;
+                for (int attempt = 0; attempt < 2 && rampSign == 0; attempt++) {
+                    int cand = attempt == 0 ? firstTry : -firstTry;
+                    double startU = plateauU + (topHeight + 3) * 2.2 + 2.0;
+                    int candStartBase = 0;
+                    for (int iter = 0; iter < 4; iter++) {
+                        int minBase = Integer.MAX_VALUE;
+                        for (int da = -1; da <= 1; da++) {
+                            for (int db = -1; db <= 1; db++) {
+                                double su = startU + da * 1.4;
+                                double sv = db * (rampHalfWidth + 0.6);
+                                double tx = px + dirX * cand * su - dirZ * sv;
+                                double tz = pz + dirZ * cand * su + dirX * sv;
+                                minBase = Math.min(minBase, this.tierY[this.interiorTier(tx, tz)]);
+                            }
+                        }
+                        candStartBase = minBase;
+                        double totalRise = topGroundY - candStartBase;
+                        double nextU = plateauU + Math.max(4.0, totalRise * 2.2 + 2.0);
+                        if (Math.abs(nextU - startU) < 0.01) {
+                            break;
+                        }
+                        startU = nextU;
+                    }
+                    double sx = px + dirX * cand * startU;
+                    double sz = pz + dirZ * cand * startU;
+                    double mx = px + dirX * cand * ((plateauU + startU) * 0.5);
+                    double mz = pz + dirZ * cand * ((plateauU + startU) * 0.5);
+
+                    if (this.localD((int) Math.floor(sx), (int) Math.floor(sz)) >= this.hollowR * 0.90
+                        || this.localD((int) Math.floor(mx), (int) Math.floor(mz)) >= this.hollowR * 0.88) {
+                        continue;
+                    }
+                    if (this.entranceNear(sx, sz, rampHalfWidth + 3.0)
+                        || this.entranceNear(mx, mz, rampHalfWidth + 2.0)) {
+                        continue;
+                    }
+                    boolean blocked = false;
+                    for (int j = 0; j <= 6 && !blocked; j++) {
+                        double u = plateauU + (startU - plateauU) * (j / 6.0);
+                        double tx = px + dirX * cand * u;
+                        double tz = pz + dirZ * cand * u;
+                        if (this.localD((int) Math.floor(tx), (int) Math.floor(tz)) >= this.hollowR * 0.90) {
+                            blocked = true;
+                            break;
+                        }
+                        for (InteriorMound om : this.interiorMounds) {
+                            double qx = (tx - om.cx) * om.cos + (tz - om.cz) * om.sin;
+                            double qz = -(tx - om.cx) * om.sin + (tz - om.cz) * om.cos;
+                            double qq = Math.sqrt((qx / (om.rx * 1.10)) * (qx / (om.rx * 1.10))
+                                + (qz / (om.rz * 1.10)) * (qz / (om.rz * 1.10)));
+                            if (qq < 1.0) {
+                                blocked = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!blocked) {
+                        rampSign = cand;
+                        rampStartU = startU;
+                        startBaseY = candStartBase;
+                    }
+                }
+                if (rampSign == 0) {
+                    continue;
+                }
+                boolean blocksRamp = false;
+                for (InteriorMound om : this.interiorMounds) {
+                    for (int j = 0; j <= 6 && !blocksRamp; j++) {
+                        double u = om.plateauU + (om.rampStartU - om.plateauU) * (j / 6.0);
+                        double tx = om.cx + om.cos * om.rampSign * u;
+                        double tz = om.cz + om.sin * om.rampSign * u;
+                        double qx = (tx - px) * dirX + (tz - pz) * dirZ;
+                        double qz = -(tx - px) * dirZ + (tz - pz) * dirX;
+                        double qq = Math.sqrt((qx / (rx * 1.02)) * (qx / (rx * 1.02))
+                            + (qz / (rz * 1.02)) * (qz / (rz * 1.02)));
+                        if (qq < 1.0) {
+                            blocksRamp = true;
+                            break;
+                        }
+                    }
+                    if (blocksRamp) {
+                        break;
+                    }
+                }
+                if (blocksRamp) {
+                    continue;
+                }
+                boolean crowded = false;
+                for (InteriorMound other : this.interiorMounds) {
+                    double dx = px - other.cx, dz = pz - other.cz;
+                    double minD = (Math.max(rx, rz) + Math.max(other.rx, other.rz)) * 0.36 + 2.0;
+                    if (dx * dx + dz * dz < minD * minD) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) {
+                    continue;
+                }
+                this.interiorMounds.add(new InteriorMound(px, pz, rx, rz, dirX, dirZ, step, topHeight,
+                    startBaseY, topGroundY, rampHalfWidth, rampStartU, plateauU, rampSign,
+                    rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0,
+                    rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0));
+            }
+        }
+
+        boolean inInteriorRampCorridor(int x, int z) {
+            double px = x + 0.5;
+            double pz = z + 0.5;
+            for (InteriorMound m : this.interiorMounds) {
+                double dx = px - m.cx;
+                double dz = pz - m.cz;
+                double u = dx * m.cos + dz * m.sin;
+                double v = -dx * m.sin + dz * m.cos;
+                double ur = u * m.rampSign;
+                if (Math.abs(v) <= m.rampHalfWidth && ur > m.plateauU && ur < m.rampStartU) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Absolute interior floor height encoded as {@code 2*groundTopY + (slabFlag ? 1 : 0)}, or
+         * {@code Integer.MIN_VALUE} to use the regular tier floor. Mound terraces are 3-4 blocks high and their
+         * ramps interpolate absolute heights in half-block steps, so crossing base-tier boundaries never adds a cliff.
+         */
+        int interiorGroundAbsHalf(int x, int z) {
+            for (EntranceTunnel en : this.entrances) {
+                if (en != null && en.covers(x, z)) {
+                    return Integer.MIN_VALUE; // keep tunnel floor flush with tier floor
+                }
+            }
+            int best = Integer.MIN_VALUE;
+            for (InteriorMound m : this.interiorMounds) {
+                double dx = x + 0.5 - m.cx;
+                double dz = z + 0.5 - m.cz;
+                double u = dx * m.cos + dz * m.sin;
+                double v = -dx * m.sin + dz * m.cos;
+                double ur = u * m.rampSign;
+                if (Math.abs(v) <= m.rampHalfWidth && ur > m.plateauU && ur < m.rampStartU) {
+                    double t = (m.rampStartU - ur) / (m.rampStartU - m.plateauU);
+                    double startHalf = 2.0 * m.startBaseY;
+                    double endHalf = 2.0 * m.topGroundY;
+                    int ah = (int) Math.floor(startHalf + t * (endHalf - startHalf) + 0.5);
+                    if (ah > best) {
+                        best = ah;
+                    }
+                    continue;
+                }
+                double q = Math.sqrt((u / m.rx) * (u / m.rx) + (v / m.rz) * (v / m.rz));
+                if (q >= 1.30) {
+                    continue;
+                }
+                double theta = Math.atan2(v / m.rz, u / m.rx);
+                double edge = 1.0 + 0.12 * Math.sin(3.0 * theta + m.phase1)
+                    + 0.06 * Math.sin(5.0 * theta + m.phase2)
+                    + 0.08 * VolcanoField.this.noise.noise2(x * 0.10 + m.noiseX, z * 0.10 + m.noiseZ);
+                double qq = q / Math.max(0.74, Math.min(1.26, edge));
+                if (qq >= 1.0) {
+                    continue;
+                }
+                int groundY = Integer.MIN_VALUE;
+                if (m.topHeight > m.step) {
+                    if (qq < 0.48) {
+                        groundY = m.topGroundY;
+                    } else if (qq < 0.82) {
+                        groundY = m.topGroundY - m.step;
+                    }
+                } else if (qq < 0.74) {
+                    groundY = m.topGroundY;
+                }
+                if (groundY != Integer.MIN_VALUE) {
+                    int ah = 2 * groundY;
+                    if (ah > best) {
+                        best = ah;
+                    }
+                }
+            }
+            return best;
+        }
         void buildInteriorSpires(SiteRandom rng) {
             int wanted = 8 + (int) (rng.nextDouble() * 6.0);
             for (int tries = 0; tries < wanted * 4 && this.interiorSpires.size() < wanted; tries++) {
@@ -971,11 +1293,18 @@ public final class VolcanoField {
                 int tier = this.interiorTier(px, pz);
                 int floor = this.tierY[tier];
                 int ceil = this.approxCeilY(ix, iz, 9);
-                if (ceil < floor + 7) {
+                int absHalf = this.interiorGroundAbsHalf(ix, iz);
+                if (absHalf == Integer.MIN_VALUE) {
+                    absHalf = floor * 2;
+                } else if ((absHalf & 1) != 0) {
+                    continue; // keep spires off slab ramp steps
+                }
+                int base = absHalf / 2;
+                if (ceil < base + 7) {
                     continue;
                 }
                 double h = 3.0 + rng.nextDouble() * 7.0;
-                h = Math.min(h, ceil - floor - 3.5);
+                h = Math.min(h, ceil - base - 3.5);
                 if (h < 2.0) {
                     continue;
                 }
@@ -995,15 +1324,15 @@ public final class VolcanoField {
                 if (!inside) {
                     continue;
                 }
-                this.interiorSpires.add(new SpireSite(px, pz, rr, h, floor, ba,
+                this.interiorSpires.add(new SpireSite(px, pz, rr, h, base, ba,
                     Math.cos(ba + rng.nextDouble()) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
             }
         }
 
         void buildTrees(SiteRandom rng) {
-            int wanted = 2 + rng.nextInt(2);
+            int wanted = 4 + rng.nextInt(3);
             int tries = 0;
-            while (this.trees.size() < wanted && tries++ < 90) {
+            while (this.trees.size() < wanted && tries++ < 170) {
                 double ang = rng.nextDouble() * Math.PI * 2.0;
                 double hf = 0.16 + rng.nextDouble() * 0.64;
                 double rad = this.radius * this.hollowR * hf;
@@ -1019,7 +1348,7 @@ public final class VolcanoField {
                 if (this.poolNoise(ix, iz) > 0.04) {
                     continue;
                 }
-                double soil = VolcanoField.this.noise.noise2(px * 0.055 + 31.2, pz * 0.055 - 17.8);
+                double soil = VolcanoField.this.noise.noise2(ix * 0.055 + 31.2, iz * 0.055 - 17.8);
                 if (soil <= 0.24) {
                     continue;
                 }
@@ -1029,8 +1358,15 @@ public final class VolcanoField {
                 int tier = this.interiorTier(px, pz);
                 int floor = this.tierY[tier];
                 int ceil = this.approxCeilY(ix, iz, 9);
+                int absHalf = this.interiorGroundAbsHalf(ix, iz);
+                if (absHalf == Integer.MIN_VALUE) {
+                    absHalf = floor * 2;
+                } else if ((absHalf & 1) != 0) {
+                    continue;
+                }
+                int base = absHalf / 2;
                 int height = 5 + rng.nextInt(3);
-                if (ceil < floor + height + 5) {
+                if (ceil < base + height + 5) {
                     continue;
                 }
                 double radius = 2.3 + rng.nextDouble() * 1.2;
@@ -1059,7 +1395,7 @@ public final class VolcanoField {
                 int bdz = dir == 2 ? 1 : (dir == 3 ? -1 : 0);
                 double halfThick = 1.5 + rng.nextDouble() * 0.5;
                 long tseed = mix(mix(this.cellX, this.cellZ, (long) ix, (long) iz), 0x7A3E91L, 0L, 0L);
-                this.trees.add(new TreeSpot(ix, iz, floor, height, bendAt, bdx, bdz, radius, halfThick, tseed));
+                this.trees.add(new TreeSpot(ix, iz, base, height, bendAt, bdx, bdz, radius, halfThick, tseed));
             }
         }
 
@@ -1092,7 +1428,7 @@ public final class VolcanoField {
         }
 
         void buildGlowSpots(SiteRandom rng) {
-            int wanted = 10 + (int) (rng.nextDouble() * 6.0);
+            int wanted = 34 + (int) (rng.nextDouble() * 16.0);
             for (int i = 0; i < wanted; i++) {
                 double ang = rng.nextDouble() * Math.PI * 2.0;
                 double hf = rng.nextDouble() * 0.82;
@@ -1292,17 +1628,32 @@ public final class VolcanoField {
             for (int i = 0; i < this.peakS.length; i++) {
                 double d = Math.abs(u - this.peakS[i]) / this.peakW[i];
                 if (d < 1.0) {
-                    double p = this.peakH[i] * Math.pow(1.0 - d, 1.55);
+                    double p = this.peakH[i] * Math.pow(1.0 - d, 1.45);
                     if (p > crest) {
                         crest = p;
                     }
                 }
             }
-            double env = 1.0 - Math.pow(Math.abs(u), 5.0);
-            double cross = Math.pow(Math.max(0.0, 1.0 - Math.abs(v)), 1.35);
-            double jag = 1.0 + 0.12 * VolcanoField.this.noise.noise2(x * 0.24 + this.jagPhase,
-                z * 0.24 - this.jagPhase);
-            return Math.max(0.0, this.height * crest * env * cross * jag);
+            // continuous narrow wall keeps the ridge connected between jagged towers (reference-style ridge silhouette)
+            double wall = 0.26 + 0.74 * crest;
+            double env = 1.0 - Math.pow(Math.abs(u), 6.0);
+            double cross = Math.pow(Math.max(0.0, 1.0 - Math.abs(v)), 1.58);
+            double jag = 1.0 + 0.13 * VolcanoField.this.noise.noise2(x * 0.25 + this.jagPhase,
+                z * 0.25 - this.jagPhase)
+                + 0.05 * VolcanoField.this.noise.noise2(x * 0.55 - this.jagPhase, z * 0.55 + this.jagPhase);
+            return Math.max(0.0, this.height * wall * env * cross * jag);
+        }
+
+        double maskAt(int x, int z) {
+            double dx = x + 0.5 - this.centerX;
+            double dz = z + 0.5 - this.centerZ;
+            double u = (dx * this.dirX + dz * this.dirZ) / (this.halfLen + 6.0);
+            double v = (-dx * this.dirZ + dz * this.dirX) / (this.halfWid + 7.0);
+            double q = Math.sqrt(u * u + v * v);
+            if (q >= 1.45) {
+                return 0.0;
+            }
+            return q <= 1.0 ? 1.0 : 1.0 - smoothstep(1.0, 1.45, q);
         }
     }
 
@@ -1326,22 +1677,33 @@ public final class VolcanoField {
         }
         double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
         double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        double halfLen = 18.0 + rng.nextDouble() * 20.0;
+        if (this.borderGrid > 0) {
+            int count = BiomeBorderField.biomeCount();
+            int idx = BiomeBorderField.volcanoIndex();
+            if (count <= 1 || idx < 0 || idx >= count) {
+                return null;
+            }
+            if (BiomeBorderField.lowBiomeIndexAt(centerX, centerZ, this.borderGrid, count) != idx
+                && BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, count) != idx) {
+                return null;
+            }
+        }
+        double halfLen = 20.0 + rng.nextDouble() * 26.0;
         if (this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.35) {
             return null;
         }
         double angle = rng.nextDouble() * Math.PI;
-        double halfWid = 2.8 + rng.nextDouble() * 2.4;
-        double height = 17.0 + rng.nextDouble() * 17.0;
-        int peaks = 3 + rng.nextInt(3);
+        double halfWid = 2.3 + rng.nextDouble() * 2.2;
+        double height = 20.0 + rng.nextDouble() * 20.0;
+        int peaks = 4 + rng.nextInt(3);
         double[] peakS = new double[peaks];
         double[] peakW = new double[peaks];
         double[] peakH = new double[peaks];
-        double[] centers = {-0.72, -0.36, 0.0, 0.36, 0.72};
         for (int i = 0; i < peaks; i++) {
-            peakS[i] = centers[i] + (rng.nextDouble() - 0.5) * 0.12;
-            peakW[i] = 0.11 + rng.nextDouble() * 0.11;
-            peakH[i] = (i == 1 ? 1.0 : 0.50 + rng.nextDouble() * 0.42);
+            double s = -0.74 + 1.48 * i / (double) (peaks - 1);
+            peakS[i] = s + (rng.nextDouble() - 0.5) * 0.10;
+            peakW[i] = 0.075 + rng.nextDouble() * 0.085;
+            peakH[i] = (i == 1 ? 1.0 : 0.46 + rng.nextDouble() * 0.46);
         }
         peakH[1 + rng.nextInt(peaks - 1)] = 1.0;
         double baseY = this.lowBase((int) Math.floor(centerX), (int) Math.floor(centerZ));
@@ -1839,7 +2201,8 @@ public final class VolcanoField {
         boolean volcanicRock,
         boolean benchTop,
         int flowCrustDepth,
-        boolean hollow
+        boolean hollow,
+        boolean rampSlab
     ) {
         public boolean inAir(int y) {
             for (int i = 0; i < this.airLow.length; i++) {
@@ -1857,6 +2220,9 @@ public final class VolcanoField {
     }
 
     private int interiorPoolDepth(VolcanoSite site, int x, int z, int tier, int floorBlockY) {
+        if (site.interiorGroundAbsHalf(x, z) != Integer.MIN_VALUE) {
+            return 0; // keep water pools on the flat tier floor, never inside ramped terraced mounds
+        }
         if (site.localD(x, z) < site.craterR + 0.03) {
             return 0; // keep crater area dry below the lava lake (rock seal)
         }
@@ -1983,6 +2349,7 @@ public final class VolcanoField {
         boolean volcanicRock = false;
         boolean benchTop = false;
         boolean hollow = false;
+        boolean rampSlab = false;
         List<int[]> spans = new ArrayList<>();
 
         // pond water (only lowland, no volcano hollow)
@@ -2012,7 +2379,19 @@ public final class VolcanoField {
                     interior = true;
                     int poolDepth = craterLava ? 0
                         : this.interiorPoolDepth(dominant, x, z, tier, floorBlock);
-                    groundTop = floorBlock - poolDepth;
+                    int absHalf = poolDepth == 0 ? dominant.interiorGroundAbsHalf(x, z) : Integer.MIN_VALUE;
+                    if (absHalf != Integer.MIN_VALUE) {
+                        int maxGround = ceilY - 4;
+                        int gh = absHalf / 2;
+                        if (gh > maxGround) {
+                            absHalf = maxGround * 2;
+                        }
+                        groundTop = absHalf / 2;
+                        rampSlab = (absHalf & 1) != 0;
+                    } else {
+                        groundTop = floorBlock - poolDepth;
+                        rampSlab = false;
+                    }
                     exteriorTop = terrainFloor;
                     if (craterLava) {
                         fluidType = FLUID_LAVA;
@@ -2021,7 +2400,8 @@ public final class VolcanoField {
                         fluidType = FLUID_WATER;
                         fluidLevel = floorBlock;
                     }
-                    spans.add(new int[]{floorBlock + 1, ceilY - 1});
+                    int airStart = poolDepth > 0 ? floorBlock + 1 : groundTop + 1;
+                    spans.add(new int[]{airStart, ceilY - 1});
                     interiorSpireTop = this.interiorSpireTopAt(dominant, x, z);
                     if (interiorSpireTop > groundTop && interiorSpireTop >= ceilY) {
                         interiorSpireTop = Math.max(groundTop, ceilY - 2);
@@ -2120,7 +2500,7 @@ public final class VolcanoField {
             highs[i] = merged[i * 2 + 1];
         }
         return new ColumnPlan(exterior, groundTop, exteriorTop, topSolid, spireTop, interiorSpireTop,
-            fluidLevel, fluidType, lows, highs, interior, volcanicRock, benchTop, flowCrust, hollow);
+            fluidLevel, fluidType, lows, highs, interior, volcanicRock, benchTop, flowCrust, hollow, rampSlab);
     }
 
     private static int[] mergeSpans(List<int[]> spans) {

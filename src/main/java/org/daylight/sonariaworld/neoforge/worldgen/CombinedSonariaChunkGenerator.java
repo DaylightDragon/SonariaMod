@@ -84,7 +84,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         this.redwoodsDelegate = new RedwoodsChunkGenerator(biomeSource, borderGrid, false);
         this.tundraDelegate = new TundraChunkGenerator(biomeSource, borderGrid, false);
         this.swampDelegate = new SwampChunkGenerator(biomeSource, borderGrid, false);
-        this.volcanoDelegate = new VolcanoChunkGenerator(biomeSource, borderGrid);
+        this.volcanoDelegate = new VolcanoChunkGenerator(biomeSource, borderGrid, false);
     }
 
     @Override
@@ -176,7 +176,15 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                             : (useTundra ? RiverCarver.BankStyle.TUNDRA
                                 : (useSwamp ? RiverCarver.BankStyle.SWAMP : RiverCarver.BankStyle.DESERT)));
                 }
-                this.applyBorderSurfaceOverride(built, delegatePath, seed);
+                boolean[][] volcanoHint = this.applyBorderSurfaceOverride(built, delegatePath, seed);
+                if (useVolcano) {
+                    VolcanoChunkGenerator.decorateSurface(built, built.getSections(), seed, pos.getMinBlockX(),
+                        pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15, false, null,
+                        this.volcanoDelegate.field(seed));
+                } else if (volcanoHint != null) {
+                    VolcanoChunkGenerator.decorateSurface(built, built.getSections(), seed, pos.getMinBlockX(),
+                        pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15, true, volcanoHint, null);
+                }
                 return built;
             },
             Util.backgroundExecutor().forName("sonariaCombined")
@@ -245,11 +253,12 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
      * the column's actual local biome. This removes the old hash-dithered sand/soil checkerboard while keeping every
      * patch a real biome patch (the 4x4 feature/biome cells approximate the same contour around their centres).
      */
-    private void applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath, long seed) {
+    private boolean[][] applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath, long seed) {
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();
         LevelChunkSection[] sections = chunk.getSections();
+        boolean[][] volcanoHint = "extinct_volcano".equals(chunkBiomePath) ? null : new boolean[16][16];
         SurfaceFields fields = null;
         for (LevelChunkSection section : sections) {
             section.acquire();
@@ -260,6 +269,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 for (int lz = 0; lz < 16; lz++) {
                     int z = minZ + lz;
                     String colPath = this.biomePathAtBlockSmooth(x, z);
+                    if (volcanoHint != null && colPath.equals("extinct_volcano")) {
+                        volcanoHint[lx][lz] = true;
+                    }
                     if (colPath.equals(chunkBiomePath) || !isKnownBiomePath(colPath)) {
                         continue;
                     }
@@ -291,6 +303,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 section.release();
             }
         }
+        return volcanoHint;
     }
 
     private void applyColumnSurface(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz,

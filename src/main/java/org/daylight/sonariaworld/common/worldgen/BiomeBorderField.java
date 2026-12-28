@@ -20,6 +20,8 @@ public final class BiomeBorderField {
     private static final double FREQ5 = 1.0 / 17.0;
     private static final double FREQ6 = 1.0 / 8.0;
     private static final double FREQ7 = 1.0 / 4.0;
+    private static final double FREQ8 = 1.0 / 2.2;
+    private static final double FREQ9 = 1.0 / 1.3;
     private static final double WEIGHT1 = 0.5962176;
     private static final double WEIGHT2 = 0.2318624;
     private static final double WEIGHT3 = 0.11292;
@@ -27,6 +29,8 @@ public final class BiomeBorderField {
     private static final double WEIGHT5 = 0.016;
     private static final double WEIGHT6 = 0.009;
     private static final double WEIGHT7 = 0.006;
+    private static final double WEIGHT8 = 0.0024;
+    private static final double WEIGHT9 = 0.0010;
     private static final double CENTER_RADIUS = 0.58;
     private static final double CENTER_ROTATION = 0.65;
 
@@ -36,7 +40,7 @@ public final class BiomeBorderField {
     private static volatile int swampIndex = -1;
     private static volatile int volcanoIndex = -1;
 
-    private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[28]);
+    private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[36]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
 
     private BiomeBorderField() {
@@ -228,7 +232,9 @@ public final class BiomeBorderField {
             + WEIGHT4 * valueNoise(x * FREQ4 + 7.9, z * FREQ4 - 2.6)
             + WEIGHT5 * valueNoise(x * FREQ5 + 11.07, z * FREQ5 - 4.33)
             + WEIGHT6 * valueNoise(x * FREQ6 + 14.24, z * FREQ6 - 6.06)
-            + WEIGHT7 * valueNoise(x * FREQ7 + 17.41, z * FREQ7 - 7.79);
+            + WEIGHT7 * valueNoise(x * FREQ7 + 17.41, z * FREQ7 - 7.79)
+            + WEIGHT8 * valueNoise(x * FREQ8 + 21.37, z * FREQ8 - 9.11)
+            + WEIGHT9 * valueNoise(x * FREQ9 + 24.83, z * FREQ9 - 10.47);
     }
 
     private static double climateB(double x, double z) {
@@ -238,7 +244,9 @@ public final class BiomeBorderField {
             + WEIGHT4 * valueNoise(x * FREQ4 - 11.3, z * FREQ4 + 5.5)
             + WEIGHT5 * valueNoise(x * FREQ5 - 13.71, z * FREQ5 + 6.79)
             + WEIGHT6 * valueNoise(x * FREQ6 - 16.12, z * FREQ6 + 8.08)
-            + WEIGHT7 * valueNoise(x * FREQ7 - 18.53, z * FREQ7 + 9.37);
+            + WEIGHT7 * valueNoise(x * FREQ7 - 18.53, z * FREQ7 + 9.37)
+            + WEIGHT8 * valueNoise(x * FREQ8 - 22.91, z * FREQ8 + 11.63)
+            + WEIGHT9 * valueNoise(x * FREQ9 - 26.17, z * FREQ9 + 12.89);
     }
 
     /** Writes [a, b, da/dx, da/dz, db/dx, db/dz] into {@code out}. */
@@ -250,6 +258,8 @@ public final class BiomeBorderField {
         double a5 = valueNoiseD(x * FREQ5 + 11.07, z * FREQ5 - 4.33, out, 16);
         double a6 = valueNoiseD(x * FREQ6 + 14.24, z * FREQ6 - 6.06, out, 20);
         double a7 = valueNoiseD(x * FREQ7 + 17.41, z * FREQ7 - 7.79, out, 24);
+        double a8 = valueNoiseD(x * FREQ8 + 21.37, z * FREQ8 - 9.11, out, 28);
+        double a9 = valueNoiseD(x * FREQ9 + 24.83, z * FREQ9 - 10.47, out, 32);
         double b1 = valueNoiseD(x * FREQ1 - 31.7, z * FREQ1 + 21.3, out, 4);
         double b2 = valueNoiseD(x * FREQ2 + 9.6, z * FREQ2 - 3.2, out, 6);
         double b3 = valueNoiseD(x * FREQ3 - 14.2, z * FREQ3 + 8.9, out, 10);
@@ -257,22 +267,24 @@ public final class BiomeBorderField {
         double b5 = valueNoiseD(x * FREQ5 - 13.71, z * FREQ5 + 6.79, out, 18);
         double b6 = valueNoiseD(x * FREQ6 - 16.12, z * FREQ6 + 8.08, out, 22);
         double b7 = valueNoiseD(x * FREQ7 - 18.53, z * FREQ7 + 9.37, out, 26);
+        double b8 = valueNoiseD(x * FREQ8 - 22.91, z * FREQ8 + 11.63, out, 30);
+        double b9 = valueNoiseD(x * FREQ9 - 26.17, z * FREQ9 + 12.89, out, 34);
         double a = WEIGHT1 * a1 + WEIGHT2 * a2 + WEIGHT3 * a3 + WEIGHT4 * a4 + WEIGHT5 * a5 + WEIGHT6 * a6
-            + WEIGHT7 * a7;
+            + WEIGHT7 * a7 + WEIGHT8 * a8 + WEIGHT9 * a9;
         double b = WEIGHT1 * b1 + WEIGHT2 * b2 + WEIGHT3 * b3 + WEIGHT4 * b4 + WEIGHT5 * b5 + WEIGHT6 * b6
-            + WEIGHT7 * b7;
+            + WEIGHT7 * b7 + WEIGHT8 * b8 + WEIGHT9 * b9;
         double adxLow = WEIGHT1 * FREQ1 * out[0] + WEIGHT2 * FREQ2 * out[2] + WEIGHT3 * FREQ3 * out[8];
         double adzLow = WEIGHT1 * FREQ1 * out[1] + WEIGHT2 * FREQ2 * out[3] + WEIGHT3 * FREQ3 * out[9];
         double bdxLow = WEIGHT1 * FREQ1 * out[4] + WEIGHT2 * FREQ2 * out[6] + WEIGHT3 * FREQ3 * out[10];
         double bdzLow = WEIGHT1 * FREQ1 * out[5] + WEIGHT2 * FREQ2 * out[7] + WEIGHT3 * FREQ3 * out[11];
         double adx = adxLow + WEIGHT4 * FREQ4 * out[12] + WEIGHT5 * FREQ5 * out[16] + WEIGHT6 * FREQ6 * out[20]
-            + WEIGHT7 * FREQ7 * out[24];
+            + WEIGHT7 * FREQ7 * out[24] + WEIGHT8 * FREQ8 * out[28] + WEIGHT9 * FREQ9 * out[32];
         double adz = adzLow + WEIGHT4 * FREQ4 * out[13] + WEIGHT5 * FREQ5 * out[17] + WEIGHT6 * FREQ6 * out[21]
-            + WEIGHT7 * FREQ7 * out[25];
+            + WEIGHT7 * FREQ7 * out[25] + WEIGHT8 * FREQ8 * out[29] + WEIGHT9 * FREQ9 * out[33];
         double bdx = bdxLow + WEIGHT4 * FREQ4 * out[14] + WEIGHT5 * FREQ5 * out[18] + WEIGHT6 * FREQ6 * out[22]
-            + WEIGHT7 * FREQ7 * out[26];
+            + WEIGHT7 * FREQ7 * out[26] + WEIGHT8 * FREQ8 * out[30] + WEIGHT9 * FREQ9 * out[34];
         double bdz = bdzLow + WEIGHT4 * FREQ4 * out[15] + WEIGHT5 * FREQ5 * out[19] + WEIGHT6 * FREQ6 * out[23]
-            + WEIGHT7 * FREQ7 * out[27];
+            + WEIGHT7 * FREQ7 * out[27] + WEIGHT8 * FREQ8 * out[31] + WEIGHT9 * FREQ9 * out[35];
         out[0] = a;
         out[1] = b;
         out[2] = adx;
