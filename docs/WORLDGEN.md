@@ -820,18 +820,20 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
 - **Terrain:** `TundraField` (`common/worldgen`) rolling base hills `76 + 11*macro + 4.2*medium + 1.4*detail`
   (roughly 60..92); in combined mode `baseHeight` delegates to `CombinedTerrainHeight` (shared global field with
   Redwoods/Arch, Tundra low-frequency weight in `BiomeBorderField.lowSpecialWeights`; flat margin 0.045 / blend 0.12).
-- **Layered shelf mountains (dense elongated ranges):** `RIDGE_CELL = 240`, chance 0.72, center jitter ±16,
-  half-length 85..130, half-width 26..44 (~3-5:1 elongated ridge), 5..7 layers; each layer is a tilted
-  rounded-ellipse rock shelf (`step 5..8`, thickness `step + 2.6`, independent tilt ±0.07/±0.06, small offsets).
-  Slow shrink (`0.88..0.96`) keeps broad mesa/ridge tops rather than spires; 30% chance per layer of a **caprock
-  flare** ×1.05..1.15 wider than the layer below → true overhang/shelf gaps and flat sheltered spaces under the shelf.
-  In combined mode ridges exist wherever their center is low-frequency Tundra (they may protrude past the smooth
-  border); `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting a ridge bbox to the
-  Tundra delegate (and `getBaseColumn` also routes ridge columns), so the complete ridge is always generated.
-  Seed16/12345 now have ~100 ridges in 4096² (~19 within 700 blocks of an interior point; previously almost all were
-  rejected by jagged-border clearance). Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with occasional
-  extra mossy bands; top surfaces are moss/grass/podzol/coarse dirt/gravel or snow block; overhang gaps/ceilings get
-  sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard in `TundraChunkGenerator.placeOverhangLights`).
+- **Layered shelf mountains (curved arc balconies):** `RIDGE_CELL = 240`, chance 0.72, center jitter ±16,
+  half-length 85..130, half-width 26..44 (~3-5:1 elongated ridge), 6..9 layers. Layer 0 = wide low foothill apron
+  (1.14-1.24x footprint, top base+2); upper layers (`step 4.5..7`, thickness step+2.2) pick per level: 34% balcony
+  bulge (`1.06..1.19x`, cap 1.04× base), 28% steep inset (`0.74..0.84x`), 38% gentle terrace (`0.86..0.96x`), offsets
+  drift ±6/±4.5, tilts ±0.07/±0.06. Each layer ellipse is arc/lobe modulated by angular harmonics
+  (`1 + a2*cos(2θ+p2) + a3*cos(3θ+p3) + a4*cos(4θ+p4)`, amps 0.07-0.16 / 0.05-0.13 / 0.02-0.07) so shelves curve
+  into protruding balconies/indented turns. Combined-mode ridges exist wherever their center is low-frequency Tundra
+  (may protrude past border); `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting a
+  ridge bbox to Tundra delegate (`getBaseColumn` too), so the complete ridge is generated; `applyBorderSurfaceOverride`
+  skips columns where local field top differs by >3 blocks from actual top so border materials never paint over ridge
+  rock (fixed desert sand/orange bands on Tundra mountains). Seed16/12345: ~100 ridges in 4096² (~19 within 700 of deep
+  interior). Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with occasional extra mossy bands; top
+  surfaces are moss/grass/podzol/coarse dirt/gravel or snow block; snow mask 0.018/0.045/0.12 noise + 0.30*altitude >
+  0.38 (mixed snow/olive on shelves); overhang gaps/ceilings get sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard).
 - **Ponds:** `POND_CELL = 176`, chance 0.26, radius 9..27, aspect 0.55..0.97, organic noise+3-lobe outline, flat
   water level = min rim baseHeight − 1, basin floor `min(water-2.4, centerHeight-0.7)`, gravel/clay shore/bed (no
   mud), flush banks. Border clearance applied in combined mode.

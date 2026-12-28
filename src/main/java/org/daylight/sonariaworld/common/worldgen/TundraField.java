@@ -41,7 +41,7 @@ public final class TundraField {
     public static final double POND_CHANCE = 0.26;
     private static final double POND_INFLUENCE = 1.6;
     private static final double POND_HEIGHT_INFLUENCE = 2.3;
-    private static final int RIDGE_QUERY_MARGIN = 160;
+    private static final int RIDGE_QUERY_MARGIN = 195;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long SALT = 0x7D4A2C19L;
@@ -135,10 +135,11 @@ public final class TundraField {
             double x0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, z0 = Double.MAX_VALUE, z1 = -Double.MAX_VALUE;
             double y0 = Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
             for (Layer l : layers) {
-                double ex = Math.abs(this.cos) * (l.radiusU + Math.abs(l.offsetU))
-                    + Math.abs(this.sin) * (l.radiusV + Math.abs(l.offsetV));
-                double ez = Math.abs(this.sin) * (l.radiusU + Math.abs(l.offsetU))
-                    + Math.abs(this.cos) * (l.radiusV + Math.abs(l.offsetV));
+                double lobeMax = 1.0 + Math.abs(l.lobe2Amp) + Math.abs(l.lobe3Amp) + Math.abs(l.lobe4Amp);
+                double ruEff = l.radiusU * lobeMax + Math.abs(l.offsetU);
+                double rvEff = l.radiusV * lobeMax + Math.abs(l.offsetV);
+                double ex = Math.abs(this.cos) * ruEff + Math.abs(this.sin) * rvEff;
+                double ez = Math.abs(this.sin) * ruEff + Math.abs(this.cos) * rvEff;
                 x0 = Math.min(x0, centerX - ex);
                 x1 = Math.max(x1, centerX + ex);
                 z0 = Math.min(z0, centerZ - ez);
@@ -178,8 +179,7 @@ public final class TundraField {
             for (Layer l : this.layers) {
                 double lu = u - l.offsetU;
                 double lv = v - l.offsetV;
-                double q = (lu / l.radiusU) * (lu / l.radiusU) + (lv / l.radiusV) * (lv / l.radiusV);
-                if (q < 1.0) {
+                if (l.covers(lu, lv)) {
                     double top = l.topCenterY + l.tiltU * lu + l.tiltV * lv;
                     int topY = (int) Math.floor(top - 0.5);
                     if (topY > best) {
@@ -204,8 +204,7 @@ public final class TundraField {
             for (Layer l : this.layers) {
                 double lu = u - l.offsetU;
                 double lv = v - l.offsetV;
-                double q = (lu / l.radiusU) * (lu / l.radiusU) + (lv / l.radiusV) * (lv / l.radiusV);
-                if (q >= 1.0) {
+                if (!l.covers(lu, lv)) {
                     continue;
                 }
                 double top = l.topCenterY + l.tiltU * lu + l.tiltV * lv;
@@ -226,9 +225,16 @@ public final class TundraField {
         final double thickness;
         final double tiltU;
         final double tiltV;
+        final double lobe2Amp;
+        final double lobe2Phase;
+        final double lobe3Amp;
+        final double lobe3Phase;
+        final double lobe4Amp;
+        final double lobe4Phase;
 
         Layer(double offsetU, double offsetV, double radiusU, double radiusV, double topCenterY, double thickness,
-              double tiltU, double tiltV) {
+              double tiltU, double tiltV, double lobe2Amp, double lobe2Phase, double lobe3Amp, double lobe3Phase,
+              double lobe4Amp, double lobe4Phase) {
             this.offsetU = offsetU;
             this.offsetV = offsetV;
             this.radiusU = radiusU;
@@ -237,6 +243,29 @@ public final class TundraField {
             this.thickness = thickness;
             this.tiltU = tiltU;
             this.tiltV = tiltV;
+            this.lobe2Amp = lobe2Amp;
+            this.lobe2Phase = lobe2Phase;
+            this.lobe3Amp = lobe3Amp;
+            this.lobe3Phase = lobe3Phase;
+            this.lobe4Amp = lobe4Amp;
+            this.lobe4Phase = lobe4Phase;
+        }
+
+        /** Arc/lobe-modulated elliptical footprint: creates curved protruding balconies and indented turns. */
+        boolean covers(double lu, double lv) {
+            double qu = lu / this.radiusU;
+            double qv = lv / this.radiusV;
+            double rad2 = qu * qu + qv * qv;
+            if (rad2 < 1.0e-9) {
+                return true;
+            }
+            double rad = Math.sqrt(rad2);
+            double theta = Math.atan2(qv, qu);
+            double edge = 1.0
+                + this.lobe2Amp * Math.cos(2.0 * theta + this.lobe2Phase)
+                + this.lobe3Amp * Math.cos(3.0 * theta + this.lobe3Phase)
+                + this.lobe4Amp * Math.cos(4.0 * theta + this.lobe4Phase);
+            return rad < Math.max(0.55, edge);
         }
     }
 
@@ -276,32 +305,55 @@ public final class TundraField {
         double yaw = rng.nextDouble() * Math.PI;
         double base = this.rawBaseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
         int baseFloor = (int) Math.floor(base);
-        int count = 5 + rng.nextInt(3);
-        double step = 5.0 + rng.nextDouble() * 3.0;
+        int count = 6 + rng.nextInt(4);
+        double step = 4.5 + rng.nextDouble() * 2.5;
         Layer[] layers = new Layer[count];
         double ru = halfLen;
         double rv = halfWid;
         double offU = 0.0;
         double offV = 0.0;
         for (int k = 0; k < count; k++) {
-            if (k > 0) {
-                // Slow footprint shrink keeps broad mesa/ridge tops instead of needle spires; flares add caprock
-                // overhangs/shelves on selected levels.
-                ru = Math.max(18.0, ru * (0.88 + rng.nextDouble() * 0.08));
-                rv = Math.max(12.0, rv * (0.88 + rng.nextDouble() * 0.08));
-                if (rng.nextDouble() < 0.30) {
-                    double flare = 1.05 + rng.nextDouble() * 0.10;
-                    ru = Math.min(halfLen, ru * flare);
-                    rv = Math.min(halfWid, rv * flare);
+            double topCenterY;
+            double thickness;
+            if (k == 0) {
+                // Wide low foothill/apron shelf around the base, softening the first cliff into a curved step.
+                ru = halfLen * (1.14 + rng.nextDouble() * 0.10);
+                rv = halfWid * (1.16 + rng.nextDouble() * 0.12);
+                topCenterY = baseFloor + 2.0;
+                thickness = 3.2;
+            } else {
+                // Alternate between steep rises and protruding arc-shaped balconies; some levels are almost just
+                // the transition to the next floor, others bulge outward as overhanging shelves.
+                if (k > 1) {
+                    double roll = rng.nextDouble();
+                    double shrink;
+                    if (roll < 0.34) {
+                        shrink = 1.06 + rng.nextDouble() * 0.13; // balcony / caprock bulge
+                    } else if (roll < 0.62) {
+                        shrink = 0.74 + rng.nextDouble() * 0.10; // steep inset transition
+                    } else {
+                        shrink = 0.86 + rng.nextDouble() * 0.10; // gentle terrace
+                    }
+                    ru = Math.max(16.0, Math.min(halfLen * 1.04, ru * shrink));
+                    rv = Math.max(10.0, Math.min(halfWid * 1.04, rv * shrink));
+                    offU = clamp(offU + (rng.nextDouble() * 2.0 - 1.0) * 6.0, -16.0, 16.0);
+                    offV = clamp(offV + (rng.nextDouble() * 2.0 - 1.0) * 4.5, -12.0, 12.0);
+                } else {
+                    ru = halfLen;
+                    rv = halfWid;
                 }
-                offU = clamp(offU + (rng.nextDouble() * 2.0 - 1.0) * 4.0, -10.0, 10.0);
-                offV = clamp(offV + (rng.nextDouble() * 2.0 - 1.0) * 3.0, -8.0, 8.0);
+                topCenterY = baseFloor + 2.0 + k * step;
+                thickness = step + 2.2;
             }
-            double topCenterY = baseFloor + 2.0 + (k + 1) * step;
-            double thickness = step + 2.6;
             double tiltU = (rng.nextDouble() * 2.0 - 1.0) * 0.07;
             double tiltV = (rng.nextDouble() * 2.0 - 1.0) * 0.06;
-            layers[k] = new Layer(offU, offV, ru, rv, topCenterY, thickness, tiltU, tiltV);
+            double l2 = 0.07 + rng.nextDouble() * 0.09;
+            double l3 = 0.05 + rng.nextDouble() * 0.08;
+            double l4 = 0.02 + rng.nextDouble() * 0.05;
+            layers[k] = new Layer(offU, offV, ru, rv, topCenterY, thickness, tiltU, tiltV,
+                l2, rng.nextDouble() * Math.PI * 2.0,
+                l3, rng.nextDouble() * Math.PI * 2.0,
+                l4, rng.nextDouble() * Math.PI * 2.0);
         }
         return new LayeredRidge(cellX, cellZ, centerX, centerZ, yaw, layers);
     }
@@ -579,7 +631,7 @@ public final class TundraField {
         double snowNoise = 0.68 * this.noise.noise2(x * 0.018 + 17.3, z * 0.018 - 8.4)
             + 0.27 * this.noise.noise2(x * 0.045 - 4.2, z * 0.045 + 7.1)
             + 0.05 * this.noise.noise2(x * 0.12 + 1.1, z * 0.12 - 5.5);
-        boolean snowTop = snowNoise + 0.55 * altitude > 0.34;
+        boolean snowTop = snowNoise + 0.30 * altitude > 0.38;
         return new ColumnPlan(base, height, groundTop, topSolid, waterLevel, activePond, activeS, snowTop,
             hit.toArray(new LayeredRidge[0]));
     }

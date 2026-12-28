@@ -159,16 +159,19 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Tundra biome `sonariaworld:tundra` (preset `sonariaworld:tundra`, generator codec `tundra`,
   `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), dense
   broad elongated layered mountain ranges on `RIDGE_CELL=240` chance 0.72 (center jitter ±16, half-length 85..130,
-  half-width 26..44 ~3-5:1, 5..7 stacked tilted rounded-ellipse rock shelves step 5..8 / thickness step+2.6, slow
-  0.88..0.96 footprint shrink so wide mesa/ridge tops remain broad instead of spires, 30% chance of a 1.05..1.15
-  caprock flare wider than below -> overhang/shelf gaps and flat walkable shelf/ground floors). Combined-mode ridges
-  are generated whenever the ridge **center** is low-frequency Tundra; they may protrude across the smooth border and
-  `CombinedSonariaChunkGenerator` routes every chunk intersecting a Tundra ridge bbox to `TundraChunkGenerator`
-  (isTundra route), so the complete ridge is always generated (seed16/12345: ~100 combined ridges in 4096², ~19
-  within 700 blocks of deep interior; earlier jagged-border clearance left only ~3 total). Gray-green strata
-  stone/tuff/andesite/deepslate/mossy-cobble; ponds `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1
-  with gravel/clay banks (no mud); broad snow patches via 0.018/0.045/0.12 noise + 0.55*altitude over 78..98 > 0.34
-  (snow block tops accepted by trees), sparse GLOWSTONE 1.6% in overhang ceilings. Feature
+  half-width 26..44 ~3-5:1, 6..9 layers). Layer 0 is a wide low foothill apron (1.14-1.24x footprint, top base+2);
+  upper layers (`step 4.5..7.0`, thickness step+2.2) alternate 34% balconies (`1.06..1.19x` bulge), 28% steep
+  insets (`0.74..0.84x`), 38% gentle terraces (`0.86..0.96x`), offsets ±6/±4.5 — curved arc balconies, protruding
+  shelves and transitions instead of uniform round cakes. Every layer's ellipse is angular-lobe modulated
+  (`+ a2*cos(2θ+p2) + a3*cos(3θ+p3) + a4*cos(4θ+p4)`, amps up to ~0.2) giving irregular curved protrusions/indents.
+  Combined-mode ridges are generated whenever ridge center is low-frequency Tundra; they may protrude across border
+  and `CombinedSonariaChunkGenerator` routes every chunk intersecting ridge bbox to `TundraChunkGenerator`
+  (complete ridge always generated; `getBaseColumn` also routes), and `applyBorderSurfaceOverride` skips columns
+  where local field top differs by >3 blocks from actual top (so border soil/sand never paints over ridge rock).
+  Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds `POND_CELL=176` chance 0.26 radius 9..27 flat
+  water min-rim-1 with gravel/clay banks (no mud); mixed snow patches via 0.018/0.045/0.12 noise + 0.30*altitude over
+  78..98 > 0.38 (olive/rock and snow mixed on ridge tops; snow tops accepted by trees), sparse GLOWSTONE 1.6% in
+  overhang ceilings. Feature
   `TundraTreeFeature` codec `tundra_tree` (placed count 4) + reused `redwood_bush`: 52% snow-dusted layered spruce
   8..14, 34% birch/aspen with rounded birch/oak crown 6..10, 14% low wind-bent spruce 4..6. New biome JSON (olive
   `grass_color` #6d7a46, cold fog/sky/water, temp 0.25, taiga/fern/flower/berry/firefly/sugar-cane features), preset

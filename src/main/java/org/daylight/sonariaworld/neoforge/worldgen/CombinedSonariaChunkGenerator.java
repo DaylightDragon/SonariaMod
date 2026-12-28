@@ -229,24 +229,36 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             case "redwoods" -> {
                 RedwoodsField.ColumnPlan plan = fields.redwoods().planColumn(x, z, List.of(), List.of());
                 int shift = plan.topSolid() - top;
+                if (Math.abs(shift) > 3) {
+                    return; // foreign ridge/mountain geometry, keep its own material instead of painting border soil on top
+                }
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     RedwoodsChunkGenerator.blockState(fields.redwoods().terrainMaterial(plan, x, y + shift, z)));
             }
             case "layered_plateau_desert" -> {
                 LayeredPlateauField.ColumnPlan plan = fields.layered().planColumn(x, z);
                 int shift = plan.topSolid() - top;
+                if (Math.abs(shift) > 3) {
+                    return; // foreign ridge/mountain geometry, keep its own material instead of painting border soil on top
+                }
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     ArchDesertChunkGenerator.blockState(fields.layered().terrainMaterial(plan, x, y + shift, z)));
             }
             case "arch_desert" -> {
                 ArchDesertField.ColumnPlan plan = fields.arch().planColumn(x, z, List.of());
                 int shift = plan.topSolid() - top;
+                if (Math.abs(shift) > 3) {
+                    return; // foreign ridge/mountain geometry, keep its own material instead of painting border soil on top
+                }
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     ArchDesertChunkGenerator.blockState(fields.arch().terrainMaterial(plan, x, y + shift, z)));
             }
             case "tundra" -> {
                 TundraField.ColumnPlan plan = fields.tundra().planColumn(x, z, List.of(), List.of());
                 int shift = plan.topSolid() - top;
+                if (Math.abs(shift) > 3) {
+                    return; // foreign ridge/mountain geometry, keep its own material instead of painting border soil on top
+                }
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     TundraChunkGenerator.blockState(fields.tundra().terrainMaterial(plan, x, y + shift, z)));
             }
