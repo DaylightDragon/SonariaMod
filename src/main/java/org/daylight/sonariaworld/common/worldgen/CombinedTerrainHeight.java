@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class CombinedTerrainHeight {
     private static final ConcurrentHashMap<Long, ArchDesertField> RAW_ARCH = new ConcurrentHashMap<>();
-    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[3]);
+    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[4]);
 
     private CombinedTerrainHeight() {
     }
@@ -32,6 +32,11 @@ public final class CombinedTerrainHeight {
             // covers most of the biome even where the Arch base is much lower; w=0 at the border keeps it seamless.
             double ws = 1.0 - Math.pow(1.0 - w[2], 8.0);
             height += (SwampField.rawCombinedHeight(seed, x, z) - arch) * ws;
+        }
+        if (w.length > 3 && w[3] > 0.0) {
+            // Volcano rises quickly to its dark lowlands/volcano cone base inside its smooth region.
+            double wv = 1.0 - Math.pow(1.0 - w[3], 6.0);
+            height += (VolcanoField.rawCombinedHeight(seed, x, z) - arch) * wv;
         }
         return height;
     }

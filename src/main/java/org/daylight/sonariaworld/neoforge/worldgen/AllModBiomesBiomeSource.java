@@ -144,6 +144,7 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 int redwoodsIndex = -1;
                 int tundraIndex = -1;
                 int swampIndex = -1;
+                int volcanoIndex = -1;
                 for (int i = 0; i < cached.size(); i++) {
                     String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
                     if (path.equals("redwoods")) {
@@ -152,12 +153,15 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                         tundraIndex = i;
                     } else if (path.equals("swamp")) {
                         swampIndex = i;
+                    } else if (path.equals("extinct_volcano")) {
+                        volcanoIndex = i;
                     }
                 }
                 BiomeBorderField.setBiomeCount(cached.size());
                 BiomeBorderField.setRedwoodsIndex(redwoodsIndex);
                 BiomeBorderField.setTundraIndex(tundraIndex);
                 BiomeBorderField.setSwampIndex(swampIndex);
+                BiomeBorderField.setVolcanoIndex(volcanoIndex);
             }
             return cached;
         }

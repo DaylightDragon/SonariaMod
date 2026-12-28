@@ -129,7 +129,7 @@ public final class SwampField {
         if (count <= 1 || idx < 0 || idx >= count) {
             return 1.0;
         }
-        double[] weights = new double[3];
+        double[] weights = new double[4];
         BiomeBorderField.lowSpecialWeights(x + 0.5, z + 0.5, RedwoodsField.BORDER_WARP_FLAT,
             RedwoodsField.BORDER_BLEND, weights);
         return weights[2];

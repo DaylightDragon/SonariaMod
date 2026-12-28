@@ -123,7 +123,8 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (`sonariaworld:all_biomes`) routes each chunk / `getBaseColumn` by biome path: `layered_plateau_desert` -> layered
   generator, `arch_desert` + unknown future biomes -> Arch generator fallback; chunks never mix across biome borders.
   `WorldgenRegistry` registers `BIOME_SOURCES`; both existing generators expose package-private static `buildChunk`.
-  `normal.json` replaces the tag with order `all_biomes`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`,
+  `normal.json` replaces the tag with order `all_biomes`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
+  `layered_plateau_desert`, `arch_desert`,
   then vanilla normal presets; future presets go after `all_biomes` in reverse creation-date order. Smoke-tested via dedicated server
   with `level-type=sonariaworld\:all_biomes` (spawn area prepared, `Done`, no errors).
 - Temp offline preview/debug tools (uncommitted, under `C:\Users\Ivan\AppData\Local\Temp\opencode\archpreview`;
@@ -296,7 +297,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   all biomes or chunk feature sorting throws "Feature order cycle found" (swamp had large_fern before tall_grass
   vs tundra; fixed to flower -> patch_tall_grass_2 -> patch_large_fern -> mushrooms -> firefly bush).
   Preset `world_preset/swamp.json`, lang `generator/biome.sonariaworld.swamp`, `normal.json` order `all_biomes`,
-  `swamp`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. Command
+  `extinct_volcano`, `swamp`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. Command
   `/sonaria worldgen swamp [cellRadius]` teleports above nearest valid crystal landmark (`nearestCrystal`, default
   12 crystal cells) else nearest dry swamp island (`nearestDrySpot`, combined requires weight>0.3).
   Combined: `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)` routed by `CombinedSonariaChunkGenerator`
@@ -311,8 +312,40 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   trees/mushrooms/bushes + voxel render), `SwampProbe` (water/cave seal validation), `SwampCaveSlice`,
   `SwampRampProbe`, `SwampRampBlocksProbe` (block-column ramp steps), `CombinedSwampProbe`, `FindSwamp`,
   `SwampSlopeProbe`, `CrystalProbe`, `ShoreExitProbe` (water-level exits/dist-to-exit stats), `CrystalPaletteProbe`
-  (crystal material mix counts). Combined swamp test centre for seed-insensitive climate layout: `(-180,204)`
-  (biome index list sorted `arch_desert=0, layered_plateau_desert=1, redwoods=2, swamp=3, tundra=4`).
+  (crystal material mix counts). Combined swamp test centre for the current 6-biome climate layout: `(-180,600)`
+  (`CombinedSwampProbe 16 -180 600 320`: 0 leaks, swampChunks=299, water 13.1% inside swamp chunks); old
+  `(-180,204)` results were the pre-volcano 5-biome layout. Current sorted indices:
+  `arch_desert=0, extinct_volcano=1, layered_plateau_desert=2, redwoods=3, swamp=4, tundra=5`.
+- Extinct Volcano biome `sonariaworld:extinct_volcano` (preset `sonariaworld:extinct_volcano`, generator codec
+  `extinct_volcano`, `VolcanoField`/`VolcanoChunkGenerator`, biome JSON + `normal.json` after `all_biomes`): inactive
+  volcano, vanilla blocks only, no terracotta; dark lowland (base ~72.6 + 4.2 macro + 1.9 medium + 0.7 detail) with
+  dense tall narrow spires, small elongated narrow 3-4-peak `RidgeSite`s (cell 140), cooled-magma `FlowSite` ribbons
+  (cell 112, crust crests patchy MAGMA), small ponds (cell 64) and large terraced blackstone/basalt cones
+  (`VOLCANO_CELL=380`, radius 84..110, height 64..92, 6 terraces, craterR .19-.24, rimW .05-.08, closed crater lava
+  lake at `lavaY = baseY+height-craterDepth*0.55`). No surface lava; MAGMA only as embedded crack/flow blocks.
+  Each cone is hollow under the crater seal: `hollowR .62-.70`, roofShellNoise 8..9 blocks, 5 flat floor tiers
+  1-block steps (`baseY+floor(height*.09)+t`, noisy radial tiers), shallow water pools (poolNoise>=.27, depth 1-2,
+  suppressed under crater and 2 blocks around tunnels), 8-13 interior spires, calcite+pointed_dripstone stalactites,
+  glowstone ceiling vents, 2-3 dark mangrove/dark-oak interior trees placed by generator, and 1-2 entrance tunnels
+  (`EntranceTunnel`, 25 samples, start radius*1.04-1.08, end inside hollow, gentle slab-stepped floor; slabs
+  blackstone/polished/tuff placed by generator). `VolcanoProbe` seed16 standalone 512²: lava=947 cols (0.36%),
+  water=5073 (interior 4647), hollow=18.9%, leak counters all 0; `VolcanoEntranceProbe`: 4/4 open mouths, end in
+  hollow, blocked 0, fluid 0, max step 0.5; `VolcanoHollowProbe`: 8/8 intact (missing 0). Biome JSON uses basalt
+  deltas music, white ash particles, dark colors, identical ore sequence + only `glow_lichen` in stage 9 (cycle-safe).
+  Command `/sonaria worldgen volcano [cellRadius]` (default 8, borderGrid chosen from generator type) picks
+  `nearestVolcano` and teleports to entrance mouth. Combined: 4th weight `out[3]`, `wv=1-(1-w[3])^6`, 6 sorted
+  indices (volcano=1), `VolcanoField` combined height + surface override, river skipped and density 0 in volcano.
+  To keep analytic geometry exact, combined sites only exist where smooth weight is 1.0 across hollow footprint +
+  entrance paths (`coreInsideCombinedRegion`); spires/flank spires weight>=0.35 (base blended height), flows >=0.5,
+  ponds full weight on rim, ridges fade via combined height. Seed16 full combined sites: cell (8,4) at
+  `(3246,1694)` and (-8,-5) at `(-2856,-1675)`; `VolcanoProbe`/`VolcanoHollowProbe` show 0 leaks/missing there,
+  near-origin probe `(320,-184)` 0 leaks (no partial cores). Temp tools: `VolcanoMapPreview`, `VolcanoVoxelRender`,
+  `VolcanoSlice`, `VolcanoProbe`, `VolcanoEntranceProbe`, `VolcanoHollowProbe`, `VolcanoCombinedSites`,
+  `VolcanoWeightStats`, `VolcanoBlockSamples`, `VolcanoTreeProbe`, `VolcanoInspect`. Smoke-tested dedicated server
+  standalone `sonariaworld\:extinct_volcano` and combined `sonariaworld\:all_biomes` (seed16) with forceloaded core
+  chunks + temporary load/check datapack asserting real blocks (lava, interior water/air, calcite+dripstone, glowstone,
+  mangrove log, slabs, spire) - all `PROBE_OK`; worlds/eula removed, server.properties restored. Full details:
+  docs/WORLDGEN.md section 19.
 - Shared hydrology `RiverField`/`RiverCarver` is feature-based, not one endless contour: lakes on
   `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big
   radius 15..24; one flat water level per lake from median rim terrain -1; lake islands); finite meandering rivers on
@@ -367,9 +400,10 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32, Tundra ridges/ponds clearance via
   withinBorderClearance. Terrain height is a single global combined field independent of chunk delegate:
   `BiomeBorderField.lowSpecialWeights` uses only low-frequency climate (680/230/64/34) margin with flat 0.045 and
-  blend 0.12, returning Redwoods/Tundra/Swamp weights (`out[0..2]`); `CombinedTerrainHeight.height` =
-  `arch + (rawRedwoods-arch)*wRed + (rawTundra-arch)*wTun + (rawSwamp-arch)*ws` where
-  `ws = 1 - (1 - wSwamp)^8` for Swamp, and is used by ArchDesertField/RedwoodsField/TundraField/SwampField
+  blend 0.12, returning Redwoods/Tundra/Swamp/Volcano weights (`out[0..3]`); `CombinedTerrainHeight.height` =
+  `arch + (rawRedwoods-arch)*wRed + (rawTundra-arch)*wTun + (rawSwamp-arch)*ws + (rawVolcano-arch)*wv` where
+  `ws = 1 - (1 - wSwamp)^8` for Swamp and `wv = 1 - (1 - wVolcano)^6` for Volcano, and is used by
+  ArchDesertField/RedwoodsField/TundraField/SwampField/VolcanoField
   when borderGrid>0 (cached raw samplers), and Combined chunk delegate path uses `biomePathAtLow` (low-freq biome).
   This removes jagged-border height churn/cliffs no matter which actual biomes fall in a chunk.
   **Tundra ridge delegate priority (root-cause fix for sliced mountains):** `CombinedSonariaChunkGenerator.useTundraDelegate(seed, chunkMinX, chunkMinZ, lowBiomePath)`
@@ -387,16 +421,18 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   Tundra biome are suppressed. Any future border-straddling feature must follow this same helper + smooth fade rule.
   `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
   fills mixed-chunk columns from the exact terrain-material formulas of the smooth local biome's cached field
-  (`RedwoodsField`/`ArchDesertField`/`TundraField`/`SwampField`, top 6 layers, no hash sand palette); runs after
+  (`RedwoodsField`/`ArchDesertField`/`TundraField`/`SwampField`/`VolcanoField`, top 6 layers, no hash sand palette); runs after
   `RiverCarver` so banks match the local biome. There is **no** material-only border dithering: every patch is a
   real biome patch with its own vegetation/features (no bare featureless islands); border shape comes from the
   ragged climate contour, not chunk edges. Continuous quart biome lookup drives grass tint/features. Commands
-  `/sonaria worldgen redwood|redwoodpond|tundra|swamp [cellRadius]` teleport to mountain/pond/tundra ridge/swamp
-  crystal. Water banks use `shoreY = waterY` (river/lake carver) and pond/oasis bank minima `waterLevel` so shores
+  `/sonaria worldgen redwood|redwoodpond|tundra|swamp|volcano [cellRadius]` teleport to mountain/pond/tundra ridge/
+  swamp crystal/extinct volcano entrance. Water banks use `shoreY = waterY` (river/lake carver) and pond/oasis bank minima `waterLevel` so shores
   are often flush with water surface; `RiverCarver.bankFillBlock` uses scattered hash inclusions, not a periodic
   modulo checkerboard. Combined routing includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512,
-  applyRivers=false)`, `tundra` -> `TundraChunkGenerator(..., borderGrid=512, applyRivers=false)`, and `swamp` ->
-  `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)`; `normal.json` preset order: `all_biomes`,
-  `swamp`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla.
+  applyRivers=false)`, `tundra` -> `TundraChunkGenerator(..., borderGrid=512, applyRivers=false)`, `swamp` ->
+  `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)`, and `extinct_volcano` ->
+  `VolcanoChunkGenerator(..., borderGrid=512)` with shared `RiverCarver` skipped and volcano river density 0;
+  `normal.json` preset order: `all_biomes`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
+  `layered_plateau_desert`, `arch_desert`, then vanilla.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

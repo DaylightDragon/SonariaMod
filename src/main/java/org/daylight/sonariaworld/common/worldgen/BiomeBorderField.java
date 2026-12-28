@@ -34,6 +34,7 @@ public final class BiomeBorderField {
     private static volatile int redwoodsIndex = -1;
     private static volatile int tundraIndex = -1;
     private static volatile int swampIndex = -1;
+    private static volatile int volcanoIndex = -1;
 
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[28]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
@@ -74,17 +75,29 @@ public final class BiomeBorderField {
         return swampIndex;
     }
 
+    public static void setVolcanoIndex(int index) {
+        volcanoIndex = index;
+    }
+
+    public static int volcanoIndex() {
+        return volcanoIndex;
+    }
+
     /**
      * Smooth 0..1 combined terrain blend weights in one low-frequency climate evaluation:
-     * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}, {@code out[2] = Swamp weight}. At most one is
-     * nonzero (the low-frequency biome must be that biome and the point must be at least flatMargin inside its smooth
-     * border); all are 0 near any smooth border (shared Arch desert base floor).
+     * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}, {@code out[2] = Swamp weight},
+     * {@code out[3] = Volcano weight}. At most one is nonzero (the low-frequency biome must be that biome and the
+     * point must be at least flatMargin inside its smooth border); all are 0 near any smooth border (shared Arch
+     * desert base floor).
      */
     public static void lowSpecialWeights(double x, double z, double flatMargin, double blendMargin, double[] out) {
         out[0] = 0.0;
         out[1] = 0.0;
         if (out.length > 2) {
             out[2] = 0.0;
+        }
+        if (out.length > 3) {
+            out[3] = 0.0;
         }
         int count = biomeCount;
         if (count <= 1) {
@@ -117,7 +130,8 @@ public final class BiomeBorderField {
         }
         int group = first == redwoodsIndex && redwoodsIndex >= 0 ? 0
             : (first == tundraIndex && tundraIndex >= 0 ? 1
-                : (first == swampIndex && swampIndex >= 0 && out.length > 2 ? 2 : -1));
+                : (first == swampIndex && swampIndex >= 0 && out.length > 2 ? 2
+                    : (first == volcanoIndex && volcanoIndex >= 0 && out.length > 3 ? 3 : -1)));
         if (group < 0) {
             return;
         }

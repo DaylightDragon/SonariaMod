@@ -1,0 +1,2614 @@
+package org.daylight.sonariaworld.common.worldgen;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Pure-Java analytic model for the Extinct Volcano biome (inactive volcano): a raised dark basaltic lowland dotted with small
+ * dark ponds, tall black spires, narrow multi-peaked mini-ridges, cooled magma flow ridges and large terraced
+ * blackstone/basalt volcano cones with a closed summit lava lake. Each large volcano is hollow under the lava/crater
+ * floor: a large irregular dome cavity with several flat terrace-floor tiers, shallow water pools, interior spires,
+ * hanging pale stalactites and at least one gently sloped slab-stepped entrance tunnel leading in from the outside.
+ * No lava exists outside the summit crater; exterior "flowing magma" is represented by raised cooled flow ridges
+ * with embedded magma blocks.
+ */
+public final class VolcanoField {
+    public static final int MIN_Y = -64;
+    public static final int MAX_Y = 240;
+    public static final int GEN_DEPTH = 384;
+    public static final int SEA_LEVEL = 63;
+
+    public static final int AIR = 0;
+    public static final int BEDROCK = 1;
+    public static final int BLACKSTONE = 2;
+    public static final int BASALT = 3;
+    public static final int SMOOTH_BASALT = 4;
+    public static final int POLISHED_BLACKSTONE = 5;
+    public static final int POLISHED_BLACKSTONE_BRICKS = 6;
+    public static final int DEEPSLATE = 7;
+    public static final int TUFF = 8;
+    public static final int STONE = 9;
+    public static final int GRAVEL = 10;
+    public static final int COARSE_DIRT = 11;
+    public static final int DIRT = 12;
+    public static final int PODZOL = 13;
+    public static final int GRASS = 14;
+    public static final int SOUL_SOIL = 15;
+    public static final int MAGMA = 16;
+    public static final int OBSIDIAN = 17;
+    public static final int WATER = 18;
+    public static final int LAVA = 19;
+    public static final int CALCITE = 20;
+    public static final int DRIPSTONE = 21;
+    public static final int GLOWSTONE = 22;
+    public static final int MUD = 23;
+    public static final int MATERIAL_COUNT = 24;
+
+    public static final int FLUID_NONE = 0;
+    public static final int FLUID_WATER = 1;
+    public static final int FLUID_LAVA = 2;
+
+    private static final int VOLCANO_CELL = 380;
+    private static final int RIDGE_CELL = 140;
+    private static final int POND_CELL = 64;
+    private static final int FLOW_CELL = 112;
+    private static final int SPIRE_CELL = 38;
+    private static final int CACHE_LIMIT = 4096;
+
+    private static final long VOLCANO_SALT = 0x7A1C0A5EL;
+    private static final long RIDGE_SALT = 0x3D9F1C27L;
+    private static final long POND_SALT = 0x51E3A7B9L;
+    private static final long FLOW_SALT = 0x2B8C4D61L;
+    private static final long SPIRE_SALT = 0x6C2D9F15L;
+
+    private static final ConcurrentHashMap<Long, VolcanoField> RAW_SAMPLERS = new ConcurrentHashMap<>();
+
+    private final long seed;
+    private final int borderGrid;
+    private final ArchDesertField.SeedNoise noise;
+    private final ConcurrentHashMap<Long, Optional<VolcanoSite>> volcanoCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<RidgeSite>> ridgeCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<PondSite>> pondCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<FlowSite>> flowCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<SpireSite>> spireCache = new ConcurrentHashMap<>();
+
+    public VolcanoField(long seed) {
+        this(seed, 0);
+    }
+
+    public VolcanoField(long seed, int borderGrid) {
+        this.seed = seed;
+        this.borderGrid = borderGrid;
+        this.noise = new ArchDesertField.SeedNoise(mix(seed, 0x5A17B0A7L, 0x1234L, 0x5678L));
+    }
+
+    public long seed() {
+        return this.seed;
+    }
+
+    public static double rawCombinedHeight(long seed, int x, int z) {
+        VolcanoField field = RAW_SAMPLERS.computeIfAbsent(seed, s -> new VolcanoField(s, 0));
+        return field.rawExteriorHeight(x, z);
+    }
+
+    public double baseHeight(int x, int z) {
+        if (this.borderGrid > 0) {
+            return CombinedTerrainHeight.height(this.seed, x, z);
+        }
+        return this.rawExteriorHeight(x, z);
+    }
+
+    private double rawExteriorHeight(int x, int z) {
+        return this.lowBase(x, z) + Math.max(this.volcanoHeightAt(x, z), this.ridgeHeightAt(x, z));
+    }
+
+    /** Smooth dark lowland base rolling hills (around 68..80). */
+    private double lowBase(int x, int z) {
+        double macro = fbm2(x * 0.0045 + 13.7, z * 0.0045 - 6.2, 2);
+        double medium = this.noise.noise2(x * 0.015 - 4.1, z * 0.015 + 9.3);
+        double detail = this.noise.noise2(x * 0.050 + 7.4, z * 0.050 - 3.8);
+        return 72.6 + 4.2 * macro + 1.9 * medium + 0.7 * detail;
+    }
+
+    private double fbm2(double x, double z, int octaves) {
+        double sum = 0.0;
+        double amplitude = 1.0;
+        double frequency = 1.0;
+        double norm = 0.0;
+        for (int i = 0; i < octaves; i++) {
+            sum += amplitude * this.noise.noise2(x * frequency, z * frequency);
+            norm += amplitude;
+            amplitude *= 0.5;
+            frequency *= 2.0;
+        }
+        return sum / norm;
+    }
+
+    // =============================================================================================
+    // Volcano sites
+    // =============================================================================================
+
+    public static final class FlowPath {
+        final int minX;
+        final int minZ;
+        final int w;
+        final int h;
+        final float[] added;
+
+        FlowPath(int minX, int minZ, int w, int h, float[] added) {
+            this.minX = minX;
+            this.minZ = minZ;
+            this.w = w;
+            this.h = h;
+            this.added = added;
+        }
+
+        float heightAt(int x, int z) {
+            int ix = x - this.minX;
+            int iz = z - this.minZ;
+            if (ix < 0 || iz < 0 || ix >= this.w || iz >= this.h) {
+                return 0.0f;
+            }
+            return this.added[ix * this.h + iz];
+        }
+
+        boolean touches(int minX, int minZ, int maxX, int maxZ) {
+            return maxX >= this.minX && minX < this.minX + this.w
+                && maxZ >= this.minZ && minZ < this.minZ + this.h;
+        }
+    }
+
+    public static final class EntranceSlab {
+        final int x;
+        final int y;
+        final int z;
+        final int style;
+
+        EntranceSlab(int x, int y, int z, int style) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.style = style;
+        }
+
+        public int x() {
+            return this.x;
+        }
+
+        public int y() {
+            return this.y;
+        }
+
+        public int z() {
+            return this.z;
+        }
+
+        public int style() {
+            return this.style;
+        }
+    }
+
+    public static final class StalactiteSpot {
+        final int x;
+        final int z;
+        final int calciteLen;
+        final int dripLen;
+        final int style;
+
+        StalactiteSpot(int x, int z, int calciteLen, int dripLen, int style) {
+            this.x = x;
+            this.z = z;
+            this.calciteLen = calciteLen;
+            this.dripLen = dripLen;
+            this.style = style;
+        }
+
+        public int x() {
+            return this.x;
+        }
+
+        public int z() {
+            return this.z;
+        }
+
+        public int calciteLen() {
+            return this.calciteLen;
+        }
+
+        public int dripLen() {
+            return this.dripLen;
+        }
+
+        public int style() {
+            return this.style;
+        }
+    }
+
+    public static final class GlowSpot {
+        final int x;
+        final int z;
+
+        GlowSpot(int x, int z) {
+            this.x = x;
+            this.z = z;
+        }
+
+        public int x() {
+            return this.x;
+        }
+
+        public int z() {
+            return this.z;
+        }
+    }
+
+    public static final class TreeSpot {
+        final int x;
+        final int z;
+        final int baseSolidY;
+        final int height;
+        final int bendAt;
+        final int bendDX;
+        final int bendDZ;
+        final double radius;
+        final double halfThick;
+        final long seed;
+
+        TreeSpot(int x, int z, int baseSolidY, int height, int bendAt, int bendDX, int bendDZ,
+                 double radius, double halfThick, long seed) {
+            this.x = x;
+            this.z = z;
+            this.baseSolidY = baseSolidY;
+            this.height = height;
+            this.bendAt = bendAt;
+            this.bendDX = bendDX;
+            this.bendDZ = bendDZ;
+            this.radius = radius;
+            this.halfThick = halfThick;
+            this.seed = seed;
+        }
+
+        public int x() {
+            return this.x;
+        }
+
+        public int z() {
+            return this.z;
+        }
+
+        public int baseSolidY() {
+            return this.baseSolidY;
+        }
+
+        public int height() {
+            return this.height;
+        }
+
+        public int bendAt() {
+            return this.bendAt;
+        }
+
+        public int bendDX() {
+            return this.bendDX;
+        }
+
+        public int bendDZ() {
+            return this.bendDZ;
+        }
+
+        public double radius() {
+            return this.radius;
+        }
+
+        public double halfThick() {
+            return this.halfThick;
+        }
+
+        public long seed() {
+            return this.seed;
+        }
+    }
+
+    public final class EntranceTunnel {
+        final double[] xs;
+        final double[] zs;
+        final double[] floorYs;
+        final double[] radii;
+        final double[] heights;
+        final int gridMinX;
+        final int gridMinZ;
+        final int gridW;
+        final int gridH;
+        final int[] floorAir;
+        final int[] ceilAir;
+        final boolean[] slab;
+        final int startX;
+        final int startZ;
+        final int endX;
+        final int endZ;
+
+        EntranceTunnel(double[] xs, double[] zs, double[] floorYs, double[] radii, double[] heights,
+                       double centerRadius, int[] gridMinXOut) {
+            this.xs = xs;
+            this.zs = zs;
+            this.floorYs = floorYs;
+            this.radii = radii;
+            this.heights = heights;
+            double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE;
+            double minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+            for (int i = 0; i < xs.length; i++) {
+                minX = Math.min(minX, xs[i]);
+                maxX = Math.max(maxX, xs[i]);
+                minZ = Math.min(minZ, zs[i]);
+                maxZ = Math.max(maxZ, zs[i]);
+            }
+            double maxR = 0;
+            for (double r : radii) {
+                maxR = Math.max(maxR, r);
+            }
+            this.gridMinX = (int) Math.floor(minX - maxR - 1.0);
+            this.gridMinZ = (int) Math.floor(minZ - maxR - 1.0);
+            this.gridW = (int) Math.ceil(maxX + maxR + 1.0) - this.gridMinX + 1;
+            this.gridH = (int) Math.ceil(maxZ + maxR + 1.0) - this.gridMinZ + 1;
+            gridMinXOut[0] = this.gridMinX;
+            gridMinXOut[1] = this.gridMinZ;
+            this.floorAir = new int[this.gridW * this.gridH];
+            this.ceilAir = new int[this.gridW * this.gridH];
+            this.slab = new boolean[this.gridW * this.gridH];
+            java.util.Arrays.fill(this.floorAir, -1);
+            HashSet<Long> candidates = new HashSet<>();
+            for (int i = 0; i < xs.length - 1; i++) {
+                double ax = xs[i], az = zs[i], bx = xs[i + 1], bz = zs[i + 1];
+                double r = Math.max(radii[i], radii[i + 1]) + 0.5;
+                int x0 = (int) Math.floor(Math.min(ax, bx) - r);
+                int x1 = (int) Math.ceil(Math.max(ax, bx) + r);
+                int z0 = (int) Math.floor(Math.min(az, bz) - r);
+                int z1 = (int) Math.ceil(Math.max(az, bz) + r);
+                double ex = bx - ax, ez = bz - az;
+                double len2 = ex * ex + ez * ez;
+                for (int x = x0; x <= x1; x++) {
+                    for (int z = z0; z <= z1; z++) {
+                        double px = x + 0.5, pz = z + 0.5;
+                        double t = len2 <= 1.0e-9 ? 0.0 : ((px - ax) * ex + (pz - az) * ez) / len2;
+                        t = clamp(t, 0.0, 1.0);
+                        double qx = px - (ax + ex * t);
+                        double qz = pz - (az + ez * t);
+                        if (qx * qx + qz * qz <= r * r) {
+                            candidates.add(pack(x, z));
+                        }
+                    }
+                }
+            }
+            for (long key : candidates) {
+                int x = (int) (key >> 32);
+                int z = (int) (key & 0xFFFFFFFFL);
+                double px = x + 0.5, pz = z + 0.5;
+                int bestSeg = -1;
+                double bestD2 = Double.MAX_VALUE;
+                double bestT = 0.0;
+                for (int i = 0; i < xs.length - 1; i++) {
+                    double ax = xs[i], az = zs[i];
+                    double ex = xs[i + 1] - ax, ez = zs[i + 1] - az;
+                    double len2 = ex * ex + ez * ez;
+                    double t = len2 <= 1.0e-9 ? 0.0 : ((px - ax) * ex + (pz - az) * ez) / len2;
+                    t = clamp(t, 0.0, 1.0);
+                    double qx = px - (ax + ex * t);
+                    double qz = pz - (az + ez * t);
+                    double d2 = qx * qx + qz * qz;
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        bestSeg = i;
+                        bestT = t;
+                    }
+                }
+                if (bestSeg < 0) {
+                    continue;
+                }
+                double r = radii[bestSeg] + (radii[bestSeg + 1] - radii[bestSeg]) * bestT;
+                if (bestD2 >= r * r) {
+                    continue;
+                }
+                double f = floorYs[bestSeg] + (floorYs[bestSeg + 1] - floorYs[bestSeg]) * bestT;
+                double baseH = heights[bestSeg] + (heights[bestSeg + 1] - heights[bestSeg]) * bestT;
+                double cross = Math.sqrt(Math.max(0.0, 1.0 - bestD2 / (r * r)));
+                double half = Math.round(f * 2.0) / 2.0;
+                int floor = (int) Math.floor(half);
+                boolean hasSlab = half - floor > 0.25;
+                int extra = hasSlab ? 1 : 0;
+                int ceil = floor + Math.max(3, (int) Math.round(baseH * (0.55 + 0.45 * cross)) + extra);
+                int ix = x - this.gridMinX, iz = z - this.gridMinZ;
+                int idx = ix * this.gridH + iz;
+                this.floorAir[idx] = floor;
+                this.ceilAir[idx] = ceil;
+                this.slab[idx] = hasSlab;
+            }
+            this.startX = (int) Math.floor(xs[0]);
+            this.startZ = (int) Math.floor(zs[0]);
+            this.endX = (int) Math.floor(xs[xs.length - 1]);
+            this.endZ = (int) Math.floor(zs[zs.length - 1]);
+        }
+
+        boolean covers(int x, int z) {
+            int ix = x - this.gridMinX, iz = z - this.gridMinZ;
+            if (ix < 0 || iz < 0 || ix >= this.gridW || iz >= this.gridH) {
+                return false;
+            }
+            return this.floorAir[ix * this.gridH + iz] >= 0;
+        }
+
+        int floorAirAt(int x, int z) {
+            return this.floorAir[(x - this.gridMinX) * this.gridH + (z - this.gridMinZ)];
+        }
+
+        int ceilAirAt(int x, int z) {
+            return this.ceilAir[(x - this.gridMinX) * this.gridH + (z - this.gridMinZ)];
+        }
+
+        boolean slabAt(int x, int z) {
+            return this.slab[(x - this.gridMinX) * this.gridH + (z - this.gridMinZ)];
+        }
+    }
+
+    public final class SpireSite {
+        final double centerX;
+        final double centerZ;
+        final double radiusX;
+        final double radiusZ;
+        final double angle;
+        final double height;
+        final double baseY;
+        final double bendX;
+        final double bendZ;
+        final double phase;
+
+        SpireSite(double centerX, double centerZ, double radius, double height, int baseY, double angle,
+                  double bendX, double bendZ, double phase) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radiusX = radius;
+            this.radiusZ = radius * (0.72 + 0.25 * this_hash(centerX, centerZ, 0x17L));
+            this.angle = angle;
+            this.height = height;
+            this.baseY = baseY;
+            this.bendX = bendX;
+            this.bendZ = bendZ;
+            this.phase = phase;
+        }
+
+        private double this_hash(double a, double b, long salt) {
+            long h = mix(VolcanoField.this.seed, salt, (long) Math.floor(a * 7.0), (long) Math.floor(b * 11.0));
+            return (h >>> 11) * 0x1.0p-53;
+        }
+
+        /** Absolute top block y for column, or 0 if outside the spire footprint / too low. */
+        int topAt(int x, int z) {
+            double dx = x + 0.5 - this.centerX;
+            double dz = z + 0.5 - this.centerZ;
+            double c = Math.cos(this.angle), s = Math.sin(this.angle);
+            double u = dx * c + dz * s;
+            double v = -dx * s + dz * c;
+            double r = Math.sqrt((u / this.radiusX) * (u / this.radiusX)
+                + (v / this.radiusZ) * (v / this.radiusZ));
+            if (r >= 1.0) {
+                return 0;
+            }
+            double theta = Math.atan2(v / this.radiusZ, u / this.radiusX);
+            double lobe = 1.0 + 0.14 * Math.sin(3.0 * theta + this.phase)
+                + 0.08 * Math.sin(5.0 * theta + this.phase * 1.7);
+            double rr = r / Math.max(0.72, Math.min(1.22, lobe));
+            if (rr >= 1.0) {
+                return 0;
+            }
+            double jag = 1.0 + 0.10 * VolcanoField.this.noise.noise2(x * 0.31 + this.phase * 3.0,
+                z * 0.31 - this.phase * 2.0);
+            double lean = (dx * this.bendX + dz * this.bendZ) * this.height;
+            double h = this.height * Math.pow(1.0 - rr, 0.78) * jag + lean;
+            if (h < 0.95) {
+                return 0;
+            }
+            return (int) Math.round(this.baseY + h);
+        }
+    }
+
+    public final class VolcanoSite {
+        final long cellX;
+        final long cellZ;
+        final double centerX;
+        final double centerZ;
+        final double radius;
+        final double aspect;
+        final double cos;
+        final double sin;
+        final double height;
+        final double craterR;
+        final double rimR;
+        final double craterDepth;
+        final double hollowR;
+        final int baseY;
+        final int lavaY;
+        static final int TIERS = 5;
+        final int[] tierY = new int[TIERS];
+        final double phase2;
+        final double phase3;
+        final double phase5;
+        final double phaseTierX;
+        final double phaseTierZ;
+        final double phasePoolX;
+        final double phasePoolZ;
+        final double phaseRoofX;
+        final double phaseRoofZ;
+        final double phaseRoughX;
+        final double phaseRoughZ;
+        final double phaseEdgeX;
+        final double phaseEdgeZ;
+        final EntranceTunnel[] entrances;
+        final List<SpireSite> flankSpires = new ArrayList<>();
+        final List<SpireSite> interiorSpires = new ArrayList<>();
+        final List<StalactiteSpot> stalactites = new ArrayList<>();
+        final List<GlowSpot> glowSpots = new ArrayList<>();
+        final List<TreeSpot> trees = new ArrayList<>();
+        final List<FlowPath> flows = new ArrayList<>();
+
+        VolcanoSite(long cellX, long cellZ, double centerX, double centerZ, double radius, double aspect,
+                    double cos, double sin, double height, double craterR, double rimR, double craterDepth,
+                    double hollowR, SiteRandom rng) {
+            this.cellX = cellX;
+            this.cellZ = cellZ;
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radius = radius;
+            this.aspect = aspect;
+            this.cos = cos;
+            this.sin = sin;
+            this.height = height;
+            this.craterR = craterR;
+            this.rimR = rimR;
+            this.craterDepth = craterDepth;
+            this.hollowR = hollowR;
+            this.baseY = (int) Math.floor(VolcanoField.this.lowBase((int) Math.floor(centerX),
+                (int) Math.floor(centerZ)));
+            this.lavaY = (int) Math.floor(this.baseY + height - craterDepth * 0.55);
+            int interiorBase = this.baseY + (int) Math.floor(height * 0.09);
+            for (int t = 0; t < TIERS; t++) {
+                // five flat floor layers in 1-block steps -> each layer is reachable by a normal 1-block step
+                this.tierY[t] = interiorBase + t;
+            }
+            this.phase2 = rng.nextDouble() * Math.PI * 2.0;
+            this.phase3 = rng.nextDouble() * Math.PI * 2.0;
+            this.phase5 = rng.nextDouble() * Math.PI * 2.0;
+            this.phaseTierX = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseTierZ = rng.nextDouble() * 180.0 - 90.0;
+            this.phasePoolX = rng.nextDouble() * 180.0 - 90.0;
+            this.phasePoolZ = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseRoofX = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseRoofZ = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseRoughX = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseRoughZ = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseEdgeX = rng.nextDouble() * 180.0 - 90.0;
+            this.phaseEdgeZ = rng.nextDouble() * 180.0 - 90.0;
+            int entranceCount = 1 + (rng.nextDouble() < 0.35 ? 1 : 0);
+            this.entrances = new EntranceTunnel[entranceCount];
+            double firstAngle = rng.nextDouble() * Math.PI * 2.0;
+            for (int e = 0; e < entranceCount; e++) {
+                double ang = firstAngle + (e == 0 ? 0.0 : Math.PI * (0.75 + rng.nextDouble() * 0.5));
+                this.entrances[e] = this.buildEntrance(ang, rng);
+            }
+            this.buildFlankSpires(rng);
+            this.buildInteriorSpires(rng);
+            this.buildTrees(rng);
+            this.buildStalactites(rng);
+            this.buildGlowSpots(rng);
+            this.buildVolcanoFlows(rng);
+        }
+
+        double localD(double x, double z) {
+            double dx = x + 0.5 - this.centerX;
+            double dz = z + 0.5 - this.centerZ;
+            double u = dx * this.cos + dz * this.sin;
+            double v = -dx * this.sin + dz * this.cos;
+            double rr = Math.sqrt((u / this.radius) * (u / this.radius)
+                + (v / (this.radius * this.aspect)) * (v / (this.radius * this.aspect)));
+            if (rr < 1.0e-6) {
+                return 0.0;
+            }
+            double theta = Math.atan2(v / this.aspect, u);
+            double edge = 1.0
+                + 0.085 * Math.sin(2.0 * theta + this.phase2)
+                + 0.055 * Math.sin(3.0 * theta + this.phase3)
+                + 0.030 * Math.sin(5.0 * theta + this.phase5)
+                + 0.035 * VolcanoField.this.noise.noise2(x * 0.020 + this.phaseEdgeX,
+                    z * 0.020 + this.phaseEdgeZ);
+            return rr / clamp(edge, 0.80, 1.20);
+        }
+
+        /** Height above lowland base of the exterior volcano surface (terraced, crater-bowl included). */
+        double profileHeight(int x, int z) {
+            double d = this.localD(x, z);
+            if (d >= 1.0) {
+                return 0.0;
+            }
+            double h;
+            if (d <= this.rimR) {
+                if (d >= this.craterR) {
+                    double rimT = (d - this.craterR) / Math.max(1.0e-6, this.rimR - this.craterR);
+                    h = this.height + 1.6 * Math.sin(Math.PI * rimT);
+                } else {
+                    double t = smoothstep(0.0, this.craterR, d);
+                    h = this.height - this.craterDepth * (1.0 - t);
+                }
+            } else {
+                double q = clamp((d - this.rimR) / (1.0 - this.rimR), 0.0, 1.0);
+                // irregular terrace outlines: slowly warped radial coordinate shifts benches/risers in and out
+                q = clamp(q + 0.070 * VolcanoField.this.noise.noise2(x * 0.016 + this.phaseTierX,
+                    z * 0.016 + this.phaseTierZ)
+                    + 0.030 * VolcanoField.this.noise.noise2(x * 0.045 - this.phase3,
+                    z * 0.045 + this.phase5), 0.0, 1.0);
+                final int levels = 6;
+                double s = q * levels;
+                int k = (int) Math.floor(s);
+                double f = s - k;
+                double drop;
+                if (q >= 0.999999) {
+                    drop = levels;
+                } else {
+                    if (k >= levels) {
+                        k = levels - 1;
+                    }
+                    drop = k + smoothstep(0.68, 1.0, f);
+                }
+                h = this.height * (1.0 - drop / levels);
+                h = Math.max(0.0, h);
+                // asymmetric shoulder bulges: one flank can be higher/more massive than the opposite one
+                double dx = x + 0.5 - this.centerX;
+                double dz = z + 0.5 - this.centerZ;
+                double u = dx * this.cos + dz * this.sin;
+                double v = -dx * this.sin + dz * this.cos;
+                double theta = Math.atan2(v / this.aspect, u);
+                double shoulder = smoothstep(0.0, 0.30, q) * (1.0 - 0.55 * q);
+                h *= 1.0 + shoulder * (0.085 * Math.sin(2.0 * theta + this.phase2)
+                    + 0.050 * Math.sin(3.0 * theta + this.phase3));
+                h = Math.max(0.0, h);
+            }
+            double rough = 1.1 * VolcanoField.this.noise.noise2(x * 0.052 + this.phaseRoughX,
+                z * 0.052 + this.phaseRoughZ)
+                + 0.55 * VolcanoField.this.noise.noise2(x * 0.135 - this.phaseRoughZ,
+                z * 0.135 + this.phaseRoughX);
+            double roughFade = d < this.rimR ? 0.45 : (0.35 + 0.65 * (1.0 - clamp(d, 0.0, 1.0)));
+            h += rough * roughFade * (d < 1.0 ? 1.0 : 0.0);
+            return Math.max(0.0, h);
+        }
+
+        int interiorTier(double x, int z) {
+            return this.interiorTier(x, (double) z);
+        }
+
+        int interiorTier(double x, double z) {
+            double d = this.localD((int) Math.floor(x), (int) Math.floor(z));
+            double nn = VolcanoField.this.noise.noise2(x * 0.042 + this.phaseTierX,
+                z * 0.042 + this.phaseTierZ);
+            double u = (1.0 - d / this.hollowR) * TIERS + 0.95 * nn;
+            int t = (int) Math.floor(u);
+            if (t < 0) {
+                t = 0;
+            }
+            if (t > TIERS - 1) {
+                t = TIERS - 1;
+            }
+            return t;
+        }
+
+        double poolNoise(int x, int z) {
+            return 0.72 * VolcanoField.this.noise.noise2(x * 0.052 + this.phasePoolX,
+                z * 0.052 + this.phasePoolZ)
+                + 0.28 * VolcanoField.this.noise.noise2(x * 0.125 - this.phasePoolZ,
+                z * 0.125 + this.phasePoolX);
+        }
+
+        double exteriorApprox(int x, int z) {
+            return VolcanoField.this.lowBase(x, z) + this.profileHeight(x, z);
+        }
+
+        /** Approximate ceiling first solid block y for hollow geometry at a column (for site planning). */
+        int approxCeilY(int x, int z, int roofShell) {
+            return (int) Math.floor(this.exteriorApprox(x, z)) - roofShell + 1;
+        }
+
+        double localX(double localAngle, double radial) {
+            return this.centerX + (Math.cos(localAngle) * radial) * this.cos
+                - (Math.sin(localAngle) * radial * this.aspect) * this.sin;
+        }
+
+        double localZ(double localAngle, double radial) {
+            return this.centerZ + (Math.cos(localAngle) * radial) * this.sin
+                + (Math.sin(localAngle) * radial * this.aspect) * this.cos;
+        }
+
+        EntranceTunnel buildEntrance(double angle, SiteRandom rng) {
+            double startR = this.radius * (1.04 + rng.nextDouble() * 0.04);
+            double a0 = angle;
+            double sx = this.localX(a0, startR);
+            double sz = this.localZ(a0, startR);
+            double startGround = VolcanoField.this.lowBase((int) Math.floor(sx), (int) Math.floor(sz));
+            double startHalf = Math.floor(startGround) + 1.0;
+            double a1 = a0 + (rng.nextDouble() - 0.5) * 0.30;
+            double endR = this.radius * this.hollowR * (0.70 + rng.nextDouble() * 0.10);
+            double ex = this.localX(a1, endR);
+            double ez = this.localZ(a1, endR);
+            int endTier = this.interiorTier(ex, ez);
+            double endHalf = this.tierY[endTier] + 1.0;
+            for (int tries = 0; tries < 10; tries++) {
+                double d = this.localD((int) Math.floor(ex), (int) Math.floor(ez));
+                int ceil = this.approxCeilY((int) Math.floor(ex), (int) Math.floor(ez), 9);
+                if (d < this.hollowR * 0.86 && ceil >= this.tierY[endTier] + 5) {
+                    break;
+                }
+                endR *= 0.86;
+                ex = this.localX(a1, endR);
+                ez = this.localZ(a1, endR);
+                endTier = this.interiorTier(ex, ez);
+                endHalf = this.tierY[endTier] + 1.0;
+            }
+            int samples = 25;
+            double[] xs = new double[samples];
+            double[] zs = new double[samples];
+            double[] fy = new double[samples];
+            double[] rr = new double[samples];
+            double[] hh = new double[samples];
+            double bendAmp = 0.10 + rng.nextDouble() * 0.10;
+            double bendPhase = rng.nextDouble() * Math.PI * 2.0;
+            double curvePhase = rng.nextDouble() * Math.PI * 2.0;
+            for (int i = 0; i < samples; i++) {
+                double t = i / (double) (samples - 1);
+                double ang = a0 + (a1 - a0) * t
+                    + bendAmp * Math.sin(Math.PI * t) * Math.sin(bendPhase + Math.PI * 0.5 * t)
+                    + 0.035 * (Math.sin(2.0 * Math.PI * t + curvePhase) - Math.sin(curvePhase))
+                    * Math.sin(Math.PI * t);
+                double rad = startR + (endR - startR) * t;
+                xs[i] = this.localX(ang, rad);
+                zs[i] = this.localZ(ang, rad);
+                if (t > 0.61) {
+                    fy[i] = endHalf;
+                } else {
+                    double ft = t / 0.61;
+                    fy[i] = startHalf + (endHalf - startHalf) * ft
+                        + 0.22 * Math.sin(Math.PI * ft * 2.0 + bendPhase) * Math.sin(Math.PI * ft);
+                }
+                rr[i] = 2.35 + 0.55 * Math.sin(Math.PI * t) + 0.10 * Math.sin(t * 13.0 + bendPhase);
+                hh[i] = 4.2 + 0.7 * Math.sin(Math.PI * t) + 0.2 * Math.sin(t * 9.0 + curvePhase);
+            }
+            int[] gmin = new int[2];
+            return new EntranceTunnel(xs, zs, fy, rr, hh, endR, gmin);
+        }
+
+        void buildFlankSpires(SiteRandom rng) {
+            int count = 16 + (int) (rng.nextDouble() * 7.0);
+            for (int i = 0; i < count; i++) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double df = this.rimR + 0.05 + rng.nextDouble() * (0.94 - this.rimR - 0.05);
+                double px = this.centerX + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin)
+                    * this.radius * df;
+                double pz = this.centerZ + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos)
+                    * this.radius * df * this.aspect;
+                if (this.entranceNear(px, pz, 4.5)) {
+                    continue;
+                }
+                if (VolcanoField.this.borderGrid > 0 && !VolcanoField.this.combinedVolcanoWeightAtLeast(px, pz, 0.35)) {
+                    continue;
+                }
+                double hRoll = rng.nextDouble();
+                double h = hRoll < 0.62 ? 8.0 + rng.nextDouble() * 9.0
+                    : (hRoll < 0.90 ? 14.0 + rng.nextDouble() * 9.0 : 22.0 + rng.nextDouble() * 12.0);
+                if (df < this.rimR + 0.16) {
+                    h = Math.max(h, 16.0 + rng.nextDouble() * 12.0);
+                }
+                double rad = 0.85 + h * 0.048 + rng.nextDouble() * 0.35;
+                int base = VolcanoField.this.borderGrid > 0
+                    ? (int) Math.floor(VolcanoField.this.baseHeight((int) Math.floor(px), (int) Math.floor(pz)))
+                    : (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
+                double ba = rng.nextDouble() * Math.PI * 2.0;
+                double bend = 0.025 + rng.nextDouble() * 0.075;
+                this.flankSpires.add(new SpireSite(px, pz, rad, h, base, ba,
+                    Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
+            }
+            // a few extra tall rim spires
+            int rimCount = 3 + (int) (rng.nextDouble() * 3.0);
+            for (int i = 0; i < rimCount; i++) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double df = this.rimR + 0.02 + rng.nextDouble() * 0.10;
+                double px = this.centerX + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin)
+                    * this.radius * df;
+                double pz = this.centerZ + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos)
+                    * this.radius * df * this.aspect;
+                if (this.entranceNear(px, pz, 5.0)) {
+                    continue;
+                }
+                if (VolcanoField.this.borderGrid > 0 && !VolcanoField.this.combinedVolcanoWeightAtLeast(px, pz, 0.35)) {
+                    continue;
+                }
+                double h = 18.0 + rng.nextDouble() * 17.0;
+                double rad = 0.95 + h * 0.045 + rng.nextDouble() * 0.30;
+                int base = VolcanoField.this.borderGrid > 0
+                    ? (int) Math.floor(VolcanoField.this.baseHeight((int) Math.floor(px), (int) Math.floor(pz)))
+                    : (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
+                double ba = rng.nextDouble() * Math.PI * 2.0;
+                double bend = 0.02 + rng.nextDouble() * 0.07;
+                this.flankSpires.add(new SpireSite(px, pz, rad, h, base, ba,
+                    Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
+            }
+        }
+
+        boolean entranceNear(double px, double pz, double dist) {
+            for (EntranceTunnel en : this.entrances) {
+                if (en == null) {
+                    continue;
+                }
+                for (int i = 0; i < en.xs.length; i++) {
+                    double dx = px - en.xs[i], dz = pz - en.zs[i];
+                    if (dx * dx + dz * dz <= dist * dist) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        void buildInteriorSpires(SiteRandom rng) {
+            int wanted = 8 + (int) (rng.nextDouble() * 6.0);
+            for (int tries = 0; tries < wanted * 4 && this.interiorSpires.size() < wanted; tries++) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double hf = 0.12 + rng.nextDouble() * 0.72;
+                double rad = this.radius * this.hollowR * hf;
+                double px = this.centerX + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin) * rad;
+                double pz = this.centerZ + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos) * rad * this.aspect;
+                int ix = (int) Math.floor(px), iz = (int) Math.floor(pz);
+                if (this.localD(ix, iz) >= this.hollowR * 0.94) {
+                    continue;
+                }
+                if (this.entranceNear(px, pz, 6.0)) {
+                    continue;
+                }
+                if (this.poolNoise(ix, iz) > 0.12) {
+                    continue;
+                }
+                int tier = this.interiorTier(px, pz);
+                int floor = this.tierY[tier];
+                int ceil = this.approxCeilY(ix, iz, 9);
+                if (ceil < floor + 7) {
+                    continue;
+                }
+                double h = 3.0 + rng.nextDouble() * 7.0;
+                h = Math.min(h, ceil - floor - 3.5);
+                if (h < 2.0) {
+                    continue;
+                }
+                double rr = 0.65 + h * 0.07 + rng.nextDouble() * 0.25;
+                double ba = rng.nextDouble() * Math.PI * 2.0;
+                double bend = 0.015 + rng.nextDouble() * 0.05;
+                double sx = px, sz = pz;
+                boolean inside = true;
+                for (int k = 0; k < this.interiorSpires.size(); k++) {
+                    SpireSite other = this.interiorSpires.get(k);
+                    double dx = sx - other.centerX, dz = sz - other.centerZ;
+                    if (dx * dx + dz * dz < (rr + other.radiusX + 1.5) * (rr + other.radiusX + 1.5)) {
+                        inside = false;
+                        break;
+                    }
+                }
+                if (!inside) {
+                    continue;
+                }
+                this.interiorSpires.add(new SpireSite(px, pz, rr, h, floor, ba,
+                    Math.cos(ba + rng.nextDouble()) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
+            }
+        }
+
+        void buildTrees(SiteRandom rng) {
+            int wanted = 2 + rng.nextInt(2);
+            int tries = 0;
+            while (this.trees.size() < wanted && tries++ < 90) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double hf = 0.16 + rng.nextDouble() * 0.64;
+                double rad = this.radius * this.hollowR * hf;
+                double px = this.localX(ang, rad);
+                double pz = this.localZ(ang, rad);
+                int ix = (int) Math.floor(px), iz = (int) Math.floor(pz);
+                if (this.localD(ix, iz) >= this.hollowR * 0.82) {
+                    continue;
+                }
+                if (this.entranceNear(px, pz, 6.0)) {
+                    continue;
+                }
+                if (this.poolNoise(ix, iz) > 0.04) {
+                    continue;
+                }
+                double soil = VolcanoField.this.noise.noise2(px * 0.055 + 31.2, pz * 0.055 - 17.8);
+                if (soil <= 0.24) {
+                    continue;
+                }
+                if (VolcanoField.this.soilTopMaterial(ix, iz) == GRAVEL) {
+                    continue; // only grow dark trees on real soil patches, not gravel floor
+                }
+                int tier = this.interiorTier(px, pz);
+                int floor = this.tierY[tier];
+                int ceil = this.approxCeilY(ix, iz, 9);
+                int height = 5 + rng.nextInt(3);
+                if (ceil < floor + height + 5) {
+                    continue;
+                }
+                double radius = 2.3 + rng.nextDouble() * 1.2;
+                boolean crowded = false;
+                for (TreeSpot other : this.trees) {
+                    double dx = px - other.x, dz = pz - other.z;
+                    if (dx * dx + dz * dz < 25.0) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                for (SpireSite sp : this.interiorSpires) {
+                    double dx = px - sp.centerX, dz = pz - sp.centerZ;
+                    double rr = sp.radiusX + radius + 1.5;
+                    if (dx * dx + dz * dz < rr * rr) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) {
+                    continue;
+                }
+                int bendAt = 2 + rng.nextInt(Math.max(1, height - 3));
+                int dir = rng.nextInt(4);
+                int bdx = dir == 0 ? 1 : (dir == 1 ? -1 : 0);
+                int bdz = dir == 2 ? 1 : (dir == 3 ? -1 : 0);
+                double halfThick = 1.5 + rng.nextDouble() * 0.5;
+                long tseed = mix(mix(this.cellX, this.cellZ, (long) ix, (long) iz), 0x7A3E91L, 0L, 0L);
+                this.trees.add(new TreeSpot(ix, iz, floor, height, bendAt, bdx, bdz, radius, halfThick, tseed));
+            }
+        }
+
+        void buildStalactites(SiteRandom rng) {
+            int wanted = 26 + (int) (rng.nextDouble() * 16.0);
+            for (int tries = 0; tries < wanted * 3 && this.stalactites.size() < wanted; tries++) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double hf = rng.nextDouble() * 0.88;
+                double rad = this.radius * this.hollowR * hf;
+                double px = this.centerX + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin) * rad;
+                double pz = this.centerZ + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos) * rad * this.aspect;
+                int ix = (int) Math.floor(px), iz = (int) Math.floor(pz);
+                if (this.localD(ix, iz) >= this.hollowR * 0.95) {
+                    continue;
+                }
+                if (this.entranceNear(px, pz, 5.0)) {
+                    continue;
+                }
+                int tier = this.interiorTier(px, pz);
+                int floor = this.tierY[tier];
+                int ceil = this.approxCeilY(ix, iz, 9);
+                if (ceil < floor + 7) {
+                    continue;
+                }
+                int calcite = rng.nextDouble() < 0.55 ? 1 + rng.nextInt(2) : 0;
+                int drip = 1 + rng.nextInt(3);
+                int style = rng.nextInt(3);
+                this.stalactites.add(new StalactiteSpot(ix, iz, calcite, drip, style));
+            }
+        }
+
+        void buildGlowSpots(SiteRandom rng) {
+            int wanted = 10 + (int) (rng.nextDouble() * 6.0);
+            for (int i = 0; i < wanted; i++) {
+                double ang = rng.nextDouble() * Math.PI * 2.0;
+                double hf = rng.nextDouble() * 0.82;
+                double rad = this.radius * this.hollowR * hf;
+                int gx = (int) Math.floor(this.centerX
+                    + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin) * rad);
+                int gz = (int) Math.floor(this.centerZ
+                    + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos) * rad * this.aspect);
+                if (this.localD(gx, gz) < this.hollowR * 0.9) {
+                    this.glowSpots.add(new GlowSpot(gx, gz));
+                }
+            }
+            for (EntranceTunnel en : this.entrances) {
+                if (en == null) {
+                    continue;
+                }
+                for (int i = 3; i < en.xs.length - 2; i += 5) {
+                    this.glowSpots.add(new GlowSpot((int) Math.floor(en.xs[i]), (int) Math.floor(en.zs[i])));
+                }
+            }
+        }
+
+        void buildVolcanoFlows(SiteRandom rng) {
+            int count = 3 + (int) (rng.nextDouble() * 3.0);
+            for (int f = 0; f < count; f++) {
+                double a0 = rng.nextDouble() * Math.PI * 2.0;
+                double d0 = 0.30 + rng.nextDouble() * 0.20;
+                double d1 = 0.95 + rng.nextDouble() * 0.18;
+                double bendDir = rng.nextBoolean() ? 1.0 : -1.0;
+                double bendAmp = 0.14 + rng.nextDouble() * 0.18;
+                double phase = rng.nextDouble() * Math.PI * 2.0;
+                double width = 1.8 + rng.nextDouble() * 1.2;
+                double height = 1.8 + rng.nextDouble() * 1.6;
+                int samples = 15;
+                double[] fx = new double[samples];
+                double[] fz = new double[samples];
+                double[] rr = new double[samples];
+                for (int i = 0; i < samples; i++) {
+                    double t = i / (double) (samples - 1);
+                    double dist = this.radius * (d0 + (d1 - d0) * t);
+                    double ang = a0 + bendDir * bendAmp * Math.sin(Math.PI * t) * 1.8
+                        + 0.07 * Math.sin(3.0 * Math.PI * t + phase);
+                    fx[i] = this.centerX + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin) * dist;
+                    fz[i] = this.centerZ + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos)
+                        * dist * this.aspect;
+                    rr[i] = width * (0.72 + 0.35 * Math.sin(Math.PI * t) + 0.18 * Math.sin(t * 10.0 + phase));
+                }
+                boolean flowInRawZone = VolcanoField.this.borderGrid <= 0;
+                if (!flowInRawZone) {
+                    flowInRawZone = true;
+                    for (int i = 0; i < samples; i += 2) {
+                        if (!VolcanoField.this.combinedVolcanoWeightAtLeast(fx[i], fz[i], 0.5)) {
+                            flowInRawZone = false;
+                            break;
+                        }
+                    }
+                }
+                if (!flowInRawZone) {
+                    continue;
+                }
+                FlowPath path = buildFlowPath(fx, fz, rr, height);
+                if (path != null) {
+                    this.flows.add(path);
+                }
+            }
+        }
+    }
+
+    private VolcanoSite volcanoSiteAt(long cx, long cz) {
+        long key = pack(cx, cz);
+        Optional<VolcanoSite> cached = this.volcanoCache.get(key);
+        if (cached == null) {
+            if (this.volcanoCache.size() > CACHE_LIMIT) {
+                this.volcanoCache.clear();
+            }
+            cached = Optional.ofNullable(this.computeVolcano(cx, cz));
+            this.volcanoCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private VolcanoSite computeVolcano(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, VOLCANO_SALT, cellX, cellZ), 0x4A7C15F3L, 0L, 0L));
+        if (rng.nextDouble() > 0.86) {
+            return null;
+        }
+        double centerX = cellX * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+        double centerZ = cellZ * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+        if (this.borderGrid > 0) {
+            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, 36.0)) {
+                return null;
+            }
+            if (BiomeBorderField.volcanoIndex() >= 0 && BiomeBorderField.biomeCount() > 1
+                && BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, BiomeBorderField.biomeCount())
+                != BiomeBorderField.volcanoIndex()) {
+                return null;
+            }
+        }
+        double radius = 84.0 + rng.nextDouble() * 26.0;
+        double aspect = 0.88 + rng.nextDouble() * 0.24;
+        double angle = rng.nextDouble() * Math.PI;
+        double height = 64.0 + rng.nextDouble() * 28.0;
+        double craterR = 0.19 + rng.nextDouble() * 0.05;
+        double rimW = 0.05 + rng.nextDouble() * 0.03;
+        double craterDepth = 12.0 + rng.nextDouble() * 4.0;
+        double hollowR = 0.62 + rng.nextDouble() * 0.08;
+        VolcanoSite site = new VolcanoSite(cellX, cellZ, centerX, centerZ, radius, aspect, Math.cos(angle),
+            Math.sin(angle), height, craterR, craterR + rimW, craterDepth, hollowR, rng);
+        if (!this.coreInsideCombinedRegion(site)) {
+            return null;
+        }
+        return site;
+    }
+
+    /**
+     * Smooth combined-world volcano blend weight (1.0 = raw volcano terrain; 0 = shared Arch base). In combined mode
+     * large volcano cores and features are only created where this weight is 1.0 so hollow floors, lava seal, water
+     * levels and entrance floor steps match the raw analytic model exactly; outside that deep region the outer cone
+     * slopes blend smoothly into the surrounding biome terrain via {@link CombinedTerrainHeight}.
+     */
+    private boolean combinedVolcanoWeightAt(double x, double z) {
+        return this.combinedVolcanoWeightAtLeast(x, z, 0.999);
+    }
+
+    private boolean combinedVolcanoWeightAtLeast(double x, double z, double threshold) {
+        if (this.borderGrid <= 0) {
+            return true;
+        }
+        int idx = BiomeBorderField.volcanoIndex();
+        int count = BiomeBorderField.biomeCount();
+        if (idx < 0 || idx >= count || count <= 1) {
+            return true;
+        }
+        double[] w = new double[4];
+        BiomeBorderField.lowSpecialWeights(x, z, RedwoodsField.BORDER_WARP_FLAT, RedwoodsField.BORDER_BLEND, w);
+        return w[3] >= threshold;
+    }
+
+    /** Exterior height used to anchor spires: raw terrain standalone, blended global height in combined worlds. */
+    private double spireBaseHeightAt(double x, double z) {
+        int fx = (int) Math.floor(x);
+        int fz = (int) Math.floor(z);
+        if (this.borderGrid > 0) {
+            return this.baseHeight(fx, fz);
+        }
+        return this.rawExteriorHeight(fx, fz);
+    }
+
+    /** True if the whole hollow footprint and all entrance tunnel paths sit in raw-weight (blend weight 1) ground. */
+    private boolean coreInsideCombinedRegion(VolcanoSite site) {
+        if (this.borderGrid <= 0) {
+            return true;
+        }
+        if (!this.combinedVolcanoWeightAt(site.centerX, site.centerZ)) {
+            return false;
+        }
+        double footprint = site.radius * site.hollowR;
+        for (int a = 0; a < 16; a++) {
+            double ang = a * (Math.PI * 2.0 / 16.0);
+            for (double rf : new double[]{0.25, 0.6, 0.88, 1.03}) {
+                double px = site.localX(ang, footprint * rf);
+                double pz = site.localZ(ang, footprint * rf);
+                if (!this.combinedVolcanoWeightAt(px, pz)) {
+                    return false;
+                }
+            }
+        }
+        for (EntranceTunnel en : site.entrances) {
+            if (en == null) {
+                continue;
+            }
+            for (int i = 0; i < en.xs.length; i += 3) {
+                if (!this.combinedVolcanoWeightAt(en.xs[i], en.zs[i])) {
+                    return false;
+                }
+            }
+            int last = en.xs.length - 1;
+            if (!this.combinedVolcanoWeightAt(en.xs[last], en.zs[last])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public double volcanoHeightAt(int x, int z) {
+        long cx0 = Math.floorDiv(x, VOLCANO_CELL);
+        long cz0 = Math.floorDiv(z, VOLCANO_CELL);
+        double best = 0.0;
+        for (long cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz0 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s != null) {
+                    double h = s.profileHeight(x, z);
+                    if (h > best) {
+                        best = h;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    // =============================================================================================
+    // Mini-ridges
+    // =============================================================================================
+
+    public final class RidgeSite {
+        final long cellX;
+        final long cellZ;
+        final double centerX;
+        final double centerZ;
+        final double dirX;
+        final double dirZ;
+        final double halfLen;
+        final double halfWid;
+        final double height;
+        final double baseY;
+        final double bend;
+        final double[] peakS;
+        final double[] peakW;
+        final double[] peakH;
+        final double jagPhase;
+
+        RidgeSite(long cellX, long cellZ, double centerX, double centerZ, double angle, double halfLen,
+                  double halfWid, double height, double baseY, double bend, double[] peakS, double[] peakW,
+                  double[] peakH, double jagPhase) {
+            this.cellX = cellX;
+            this.cellZ = cellZ;
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.dirX = Math.cos(angle);
+            this.dirZ = Math.sin(angle);
+            this.halfLen = halfLen;
+            this.halfWid = halfWid;
+            this.height = height;
+            this.baseY = baseY;
+            this.bend = bend;
+            this.peakS = peakS;
+            this.peakW = peakW;
+            this.peakH = peakH;
+            this.jagPhase = jagPhase;
+        }
+
+        double heightAt(int x, int z) {
+            double dx = x + 0.5 - this.centerX;
+            double dz = z + 0.5 - this.centerZ;
+            double u = (dx * this.dirX + dz * this.dirZ) / this.halfLen;
+            if (u <= -1.0 || u >= 1.0) {
+                return 0.0;
+            }
+            double vWorld = -dx * this.dirZ + dz * this.dirX;
+            double spine = this.bend * (1.0 - u * u);
+            double v = (vWorld - spine) / this.halfWid;
+            if (v <= -1.0 || v >= 1.0) {
+                return 0.0;
+            }
+            double crest = 0.0;
+            for (int i = 0; i < this.peakS.length; i++) {
+                double d = Math.abs(u - this.peakS[i]) / this.peakW[i];
+                if (d < 1.0) {
+                    double p = this.peakH[i] * Math.pow(1.0 - d, 1.55);
+                    if (p > crest) {
+                        crest = p;
+                    }
+                }
+            }
+            double env = 1.0 - Math.pow(Math.abs(u), 5.0);
+            double cross = Math.pow(Math.max(0.0, 1.0 - Math.abs(v)), 1.35);
+            double jag = 1.0 + 0.12 * VolcanoField.this.noise.noise2(x * 0.24 + this.jagPhase,
+                z * 0.24 - this.jagPhase);
+            return Math.max(0.0, this.height * crest * env * cross * jag);
+        }
+    }
+
+    private RidgeSite ridgeSiteAt(long cx, long cz) {
+        long key = pack(cx, cz);
+        Optional<RidgeSite> cached = this.ridgeCache.get(key);
+        if (cached == null) {
+            if (this.ridgeCache.size() > CACHE_LIMIT) {
+                this.ridgeCache.clear();
+            }
+            cached = Optional.ofNullable(this.computeRidge(cx, cz));
+            this.ridgeCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private RidgeSite computeRidge(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, RIDGE_SALT, cellX, cellZ), 0x6D2B79F5L, 0L, 0L));
+        if (rng.nextDouble() > 0.58) {
+            return null;
+        }
+        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        double halfLen = 16.0 + rng.nextDouble() * 17.0;
+        if (this.borderGrid > 0) {
+            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, halfLen + 8.0)) {
+                return null;
+            }
+            if (this.volcanoSiteAt(Math.floorDiv((long) centerX, VOLCANO_CELL),
+                Math.floorDiv((long) centerZ, VOLCANO_CELL)) != null
+                && this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.25) {
+                return null;
+            }
+        }
+        if (this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.35) {
+            return null;
+        }
+        double angle = rng.nextDouble() * Math.PI;
+        double halfWid = 3.3 + rng.nextDouble() * 2.6;
+        double height = 15.0 + rng.nextDouble() * 15.0;
+        int peaks = 3 + rng.nextInt(2);
+        double[] peakS = new double[peaks];
+        double[] peakW = new double[peaks];
+        double[] peakH = new double[peaks];
+        double[] centers = {-0.68, -0.25, 0.18, 0.62};
+        for (int i = 0; i < peaks; i++) {
+            peakS[i] = centers[Math.min(3, i)] + (rng.nextDouble() - 0.5) * 0.14;
+            peakW[i] = 0.14 + rng.nextDouble() * 0.13;
+            peakH[i] = (i == 1 ? 1.0 : 0.50 + rng.nextDouble() * 0.42);
+        }
+        peakH[1 + rng.nextInt(peaks - 1)] = 1.0;
+        double baseY = this.lowBase((int) Math.floor(centerX), (int) Math.floor(centerZ));
+        double bend = (rng.nextDouble() * 2.0 - 1.0) * 0.22 * halfWid;
+        return new RidgeSite(cellX, cellZ, centerX, centerZ, angle, halfLen, halfWid, height, baseY, bend,
+            peakS, peakW, peakH, rng.nextDouble() * 6.28);
+    }
+
+    public double ridgeHeightAt(int x, int z) {
+        long cx0 = Math.floorDiv(x, RIDGE_CELL);
+        long cz0 = Math.floorDiv(z, RIDGE_CELL);
+        double best = 0.0;
+        for (long cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz0 + 1; cz++) {
+                RidgeSite s = this.ridgeSiteAt(cx, cz);
+                if (s != null) {
+                    double h = s.heightAt(x, z);
+                    if (h > best) {
+                        best = h;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    // =============================================================================================
+    // Small ponds
+    // =============================================================================================
+
+    private static final double POND_INFLUENCE = 1.12;
+    private static final double POND_HEIGHT_INFLUENCE = 1.85;
+
+    public final class PondSite {
+        final double centerX;
+        final double centerZ;
+        final double radius;
+        final double aspect;
+        final double cos;
+        final double sin;
+        final int waterLevel;
+        final double floorY;
+        final double offX;
+        final double offZ;
+        final double off2X;
+        final double off2Z;
+        final double phase;
+        final double outerRadius;
+
+        PondSite(double centerX, double centerZ, double radius, double aspect, double cos, double sin,
+                 int waterLevel, double floorY, double offX, double offZ, double off2X, double off2Z,
+                 double phase) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radius = radius;
+            this.aspect = aspect;
+            this.cos = cos;
+            this.sin = sin;
+            this.waterLevel = waterLevel;
+            this.floorY = floorY;
+            this.offX = offX;
+            this.offZ = offZ;
+            this.off2X = off2X;
+            this.off2Z = off2Z;
+            this.phase = phase;
+            this.outerRadius = Math.max(radius, radius * aspect) * (POND_HEIGHT_INFLUENCE / 0.78) + 5.0;
+        }
+
+        public double shapeDistance(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double u = dx * this.cos + dz * this.sin;
+            double v = -dx * this.sin + dz * this.cos;
+            double a = u / this.radius;
+            double b = v / (this.radius * this.aspect);
+            double rad = Math.sqrt(a * a + b * b);
+            if (rad < 1.0e-6) {
+                return 0.0;
+            }
+            double theta = Math.atan2(v / (this.radius * this.aspect), u / this.radius);
+            double shape = 1.0
+                + 0.17 * VolcanoField.this.noise.noise2(px * 0.075 + this.offX, pz * 0.075 + this.offZ)
+                + 0.08 * VolcanoField.this.noise.noise2(px * 0.18 + this.off2X, pz * 0.18 + this.off2Z)
+                + 0.06 * Math.sin(3.0 * theta + this.phase);
+            return rad * Math.max(0.80, Math.min(1.28, shape));
+        }
+
+        public double adjustHeight(double base, double s) {
+            if (s >= POND_HEIGHT_INFLUENCE) {
+                return base;
+            }
+            double bank = Math.max(this.waterLevel, Math.min(base, this.waterLevel + 1.8));
+            if (s < 0.80) {
+                double t = smoothstep(0.15, 0.80, s);
+                return this.floorY + (this.waterLevel - 0.9 - this.floorY) * t;
+            }
+            if (s < 1.0) {
+                double t = smoothstep(0.80, 1.0, s);
+                return (this.waterLevel - 0.9) + (bank - (this.waterLevel - 0.9)) * t;
+            }
+            double shoreFloor = Math.max(base, this.waterLevel);
+            if (s < POND_INFLUENCE) {
+                double t = smoothstep(1.0, POND_INFLUENCE, s);
+                return bank + (shoreFloor - bank) * t;
+            }
+            double t = smoothstep(POND_INFLUENCE, POND_HEIGHT_INFLUENCE, s);
+            return shoreFloor + (base - shoreFloor) * t;
+        }
+
+        boolean mayAffect(int minX, int minZ, int maxX, int maxZ) {
+            double cx = clamp(this.centerX, minX, maxX + 1.0);
+            double cz = clamp(this.centerZ, minZ, maxZ + 1.0);
+            double dx = cx - this.centerX;
+            double dz = cz - this.centerZ;
+            return dx * dx + dz * dz <= this.outerRadius * this.outerRadius;
+        }
+    }
+
+    private PondSite pondAt(long cx, long cz) {
+        long key = pack(cx, cz);
+        Optional<PondSite> cached = this.pondCache.get(key);
+        if (cached == null) {
+            if (this.pondCache.size() > CACHE_LIMIT) {
+                this.pondCache.clear();
+            }
+            cached = Optional.ofNullable(this.computePond(cx, cz));
+            this.pondCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private PondSite computePond(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, POND_SALT, cellX, cellZ), 0x7F4A7C15L, 0L, 0L));
+        if (rng.nextDouble() > 0.44) {
+            return null;
+        }
+        double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
+        double centerZ = cellZ * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
+        double radius = 2.4 + rng.nextDouble() * 2.6;
+        double aspect = 0.65 + rng.nextDouble() * 0.35;
+        if (this.borderGrid > 0) {
+            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, radius * 2.5 + 8.0)) {
+                return null;
+            }
+            if (!this.combinedVolcanoWeightAt(centerX, centerZ)) {
+                return null;
+            }
+        }
+        // reject ponds on volcano or ridge slopes
+        if (this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.15
+            || this.ridgeHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.15) {
+            return null;
+        }
+        if (this.nearEntrance(centerX, centerZ, 9.0)) {
+            return null;
+        }
+        double angle = rng.nextDouble() * Math.PI;
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        double minRim = Double.MAX_VALUE;
+        double maxRim = -Double.MAX_VALUE;
+        double rimScale = radius * 1.45;
+        for (int i = 0; i < 20; i++) {
+            double theta = i * (Math.PI * 2.0 / 20.0);
+            double u = Math.cos(theta) * rimScale;
+            double v = Math.sin(theta) * rimScale * aspect;
+            double rx = centerX + u * cos - v * sin;
+            double rz = centerZ + u * sin + v * cos;
+            if (this.borderGrid > 0 && i % 5 == 0 && !this.combinedVolcanoWeightAt(rx, rz)) {
+                return null;
+            }
+            int px = (int) Math.floor(rx);
+            int pz = (int) Math.floor(rz);
+            double h = this.lowBase(px, pz) + Math.max(this.volcanoHeightAt(px, pz), this.ridgeHeightAt(px, pz));
+            minRim = Math.min(minRim, h);
+            maxRim = Math.max(maxRim, h);
+        }
+        if (maxRim - minRim > 2.4) {
+            return null;
+        }
+        int waterLevel = (int) Math.floor(minRim) - 1;
+        double centerHeight = this.lowBase((int) Math.floor(centerX), (int) Math.floor(centerZ))
+            + Math.max(this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)),
+            this.ridgeHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)));
+        double floorY = Math.min(waterLevel - 1.4, centerHeight - 0.55);
+        return new PondSite(centerX, centerZ, radius, aspect, cos, sin, waterLevel, floorY,
+            rng.nextDouble() * 200.0 - 100.0, rng.nextDouble() * 200.0 - 100.0,
+            rng.nextDouble() * 200.0 - 100.0, rng.nextDouble() * 200.0 - 100.0,
+            rng.nextDouble() * Math.PI * 2.0);
+    }
+
+    private PondSite activePond(int x, int z, double[] outS) {
+        long cx0 = Math.floorDiv(x, POND_CELL);
+        long cz0 = Math.floorDiv(z, POND_CELL);
+        PondSite best = null;
+        double bestS = Double.MAX_VALUE;
+        for (long cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz0 + 1; cz++) {
+                PondSite p = this.pondAt(cx, cz);
+                if (p != null) {
+                    double s = p.shapeDistance(x + 0.5, z + 0.5);
+                    if (s < POND_HEIGHT_INFLUENCE && s < bestS) {
+                        bestS = s;
+                        best = p;
+                    }
+                }
+            }
+        }
+        outS[0] = bestS;
+        return best;
+    }
+
+    private boolean nearEntrance(double x, double z, double dist) {
+        long cx0 = Math.floorDiv((long) Math.floor(x), VOLCANO_CELL);
+        long cz0 = Math.floorDiv((long) Math.floor(z), VOLCANO_CELL);
+        for (long cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz0 + 1; cz++) {
+                VolcanoSite vs = this.volcanoSiteAt(cx, cz);
+                if (vs == null) {
+                    continue;
+                }
+                for (EntranceTunnel en : vs.entrances) {
+                    if (en == null) {
+                        continue;
+                    }
+                    double ddx = Math.min(Math.abs(x - en.xs[0]), Math.abs(x - en.xs[en.xs.length - 1]));
+                    double ddz = Math.min(Math.abs(z - en.zs[0]), Math.abs(z - en.zs[en.zs.length - 1]));
+                    if (ddx * ddx + ddz * ddz <= dist * dist) {
+                        return true;
+                    }
+                    for (int i = 0; i < en.xs.length; i++) {
+                        double dx = x - en.xs[i], dz = z - en.zs[i];
+                        if (dx * dx + dz * dz <= dist * dist) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // =============================================================================================
+    // Cooled magma flow ridges
+    // =============================================================================================
+
+    public final class FlowSite {
+        final FlowPath path;
+
+        FlowSite(FlowPath path) {
+            this.path = path;
+        }
+    }
+
+    private FlowPath buildFlowPath(double[] fx, double[] fz, double[] rr, double height) {
+        double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE;
+        double minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+        double maxR = 0;
+        for (int i = 0; i < fx.length; i++) {
+            minX = Math.min(minX, fx[i]);
+            maxX = Math.max(maxX, fx[i]);
+            minZ = Math.min(minZ, fz[i]);
+            maxZ = Math.max(maxZ, fz[i]);
+            maxR = Math.max(maxR, rr[i]);
+        }
+        int gx0 = (int) Math.floor(minX - maxR - 1.0);
+        int gz0 = (int) Math.floor(minZ - maxR - 1.0);
+        int w = (int) Math.ceil(maxX + maxR + 1.0) - gx0 + 1;
+        int h = (int) Math.ceil(maxZ + maxR + 1.0) - gz0 + 1;
+        if (w <= 0 || h <= 0 || w > 160 || h > 160) {
+            return null;
+        }
+        float[] added = new float[w * h];
+        for (int i = 0; i < fx.length - 1; i++) {
+            double ax = fx[i], az = fz[i], bx = fx[i + 1], bz = fz[i + 1];
+            double maxRi = Math.max(rr[i], rr[i + 1]) + 0.5;
+            int x0 = Math.max(gx0, (int) Math.floor(Math.min(ax, bx) - maxRi));
+            int x1 = Math.min(gx0 + w - 1, (int) Math.ceil(Math.max(ax, bx) + maxRi));
+            int z0 = Math.max(gz0, (int) Math.floor(Math.min(az, bz) - maxRi));
+            int z1 = Math.min(gz0 + h - 1, (int) Math.ceil(Math.max(az, bz) + maxRi));
+            double ex = bx - ax, ez = bz - az;
+            double len2 = ex * ex + ez * ez;
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) {
+                    double px = x + 0.5, pz = z + 0.5;
+                    double t = len2 <= 1.0e-9 ? 0.0 : ((px - ax) * ex + (pz - az) * ez) / len2;
+                    t = clamp(t, 0.0, 1.0);
+                    double qx = px - (ax + ex * t);
+                    double qz = pz - (az + ez * t);
+                    double r = rr[i] + (rr[i + 1] - rr[i]) * t;
+                    double d2 = qx * qx + qz * qz;
+                    if (d2 >= r * r) {
+                        continue;
+                    }
+                    double cross = Math.sqrt(1.0 - d2 / (r * r));
+                    double hn = height * (0.42 + 0.58 * cross);
+                    int idx = (x - gx0) * h + (z - gz0);
+                    if (hn > added[idx]) {
+                        added[idx] = (float) hn;
+                    }
+                }
+            }
+        }
+        return new FlowPath(gx0, gz0, w, h, added);
+    }
+
+    private FlowSite flowSiteAt(long cx, long cz) {
+        long key = pack(cx, cz);
+        Optional<FlowSite> cached = this.flowCache.get(key);
+        if (cached == null) {
+            if (this.flowCache.size() > CACHE_LIMIT) {
+                this.flowCache.clear();
+            }
+            cached = Optional.ofNullable(this.computeFlow(cx, cz));
+            this.flowCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private FlowSite computeFlow(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, FLOW_SALT, cellX, cellZ), 0x2545F491L, 0L, 0L));
+        if (rng.nextDouble() > 0.36) {
+            return null;
+        }
+        double cx = cellX * FLOW_CELL + FLOW_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
+        double cz = cellZ * FLOW_CELL + FLOW_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
+        double length = 25.0 + rng.nextDouble() * 27.0;
+        if (this.borderGrid > 0 && BiomeBorderField.withinBorderClearance(cx, cz, this.borderGrid,
+            length * 0.5 + 6.0)) {
+            return null;
+        }
+        if (!this.combinedVolcanoWeightAtLeast(cx, cz, 0.5)) {
+            return null;
+        }
+        if (this.volcanoHeightAt((int) Math.floor(cx), (int) Math.floor(cz)) > 0.3
+            || this.ridgeHeightAt((int) Math.floor(cx), (int) Math.floor(cz)) > 0.3) {
+            return null;
+        }
+        double angle = rng.nextDouble() * Math.PI * 2.0;
+        double bendAmp = 0.25 + rng.nextDouble() * 0.35;
+        double phase = rng.nextDouble() * Math.PI * 2.0;
+        double width = 1.4 + rng.nextDouble() * 1.0;
+        double height = 0.9 + rng.nextDouble() * 1.1;
+        int samples = 13;
+        double[] fx = new double[samples];
+        double[] fz = new double[samples];
+        double[] rr = new double[samples];
+        double x = cx, z = cz;
+        for (int i = 0; i < samples; i++) {
+            double t = i / (double) (samples - 1);
+            double a = angle + bendAmp * Math.sin(Math.PI * t) * 1.5 + 0.15 * Math.sin(2.4 * Math.PI * t + phase);
+            double dist = (t - 0.5) * length;
+            fx[i] = cx + Math.cos(a) * dist + Math.cos(angle) * 0.0;
+            fz[i] = cz + Math.sin(a) * dist;
+            rr[i] = width * (0.65 + 0.35 * Math.sin(Math.PI * t) + 0.14 * Math.sin(t * 9.0 + phase));
+        }
+        if (this.borderGrid > 0) {
+            for (int i = 0; i < samples; i += 2) {
+                if (!this.combinedVolcanoWeightAtLeast(fx[i], fz[i], 0.5)) {
+                    return null;
+                }
+            }
+        }
+        FlowPath path = buildFlowPath(fx, fz, rr, height);
+        return path == null ? null : new FlowSite(path);
+    }
+
+    private double flowHeightAt(int x, int z) {
+        double best = 0.0;
+        long fx0 = Math.floorDiv(x, FLOW_CELL);
+        long fz0 = Math.floorDiv(z, FLOW_CELL);
+        for (long cx = fx0 - 1; cx <= fx0 + 1; cx++) {
+            for (long cz = fz0 - 1; cz <= fz0 + 1; cz++) {
+                FlowSite fs = this.flowSiteAt(cx, cz);
+                if (fs != null) {
+                    float h = fs.path.heightAt(x, z);
+                    if (h > best) {
+                        best = h;
+                    }
+                }
+            }
+        }
+        long vx0 = Math.floorDiv(x, VOLCANO_CELL);
+        long vz0 = Math.floorDiv(z, VOLCANO_CELL);
+        for (long cx = vx0 - 1; cx <= vx0 + 1; cx++) {
+            for (long cz = vz0 - 1; cz <= vz0 + 1; cz++) {
+                VolcanoSite vs = this.volcanoSiteAt(cx, cz);
+                if (vs != null) {
+                    for (FlowPath path : vs.flows) {
+                        if (path.touches(x, z, x, z)) {
+                            float h = path.heightAt(x, z);
+                            if (h > best) {
+                                best = h;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    // =============================================================================================
+    // Exterior spires
+    // =============================================================================================
+
+    private SpireSite spireSiteAt(long cx, long cz) {
+        long key = pack(cx, cz);
+        Optional<SpireSite> cached = this.spireCache.get(key);
+        if (cached == null) {
+            if (this.spireCache.size() > CACHE_LIMIT) {
+                this.spireCache.clear();
+            }
+            cached = Optional.ofNullable(this.computeSpire(cx, cz));
+            this.spireCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private SpireSite computeSpire(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, SPIRE_SALT, cellX, cellZ), 0x1B873593L, 0L, 0L));
+        if (rng.nextDouble() > 0.58) {
+            return null;
+        }
+        double centerX = cellX * SPIRE_CELL + SPIRE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
+        double centerZ = cellZ * SPIRE_CELL + SPIRE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
+        if (this.borderGrid > 0 && BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, 7.0)) {
+            return null;
+        }
+        if (!this.combinedVolcanoWeightAtLeast(centerX, centerZ, 0.35)) {
+            return null;
+        }
+        if (this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.5) {
+            return null; // volcano flank spires are supplied by the volcano site itself
+        }
+        if (this.ridgeHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.8) {
+            return null;
+        }
+        double hRoll = rng.nextDouble();
+        double h = hRoll < 0.68 ? 4.0 + rng.nextDouble() * 6.0
+            : (hRoll < 0.92 ? 9.5 + rng.nextDouble() * 7.0 : 16.0 + rng.nextDouble() * 10.0);
+        double rad = 0.72 + h * 0.047 + rng.nextDouble() * 0.32;
+        double angle = rng.nextDouble() * Math.PI;
+        double baseH = this.spireBaseHeightAt(centerX, centerZ);
+        // keep spires out of pond water centers
+        double[] outS = new double[1];
+        long pcx = Math.floorDiv((int) Math.floor(centerX), POND_CELL);
+        long pcz = Math.floorDiv((int) Math.floor(centerZ), POND_CELL);
+        for (long cx = pcx - 1; cx <= pcx + 1; cx++) {
+            for (long cz = pcz - 1; cz <= pcz + 1; cz++) {
+                PondSite p = this.pondAt(cx, cz);
+                if (p != null) {
+                    double s = p.shapeDistance(centerX, centerZ);
+                    if (s < POND_INFLUENCE * 0.92) {
+                        return null;
+                    }
+                }
+            }
+        }
+        double ba = rng.nextDouble() * Math.PI * 2.0;
+        double bend = 0.025 + rng.nextDouble() * 0.085;
+        return new SpireSite(centerX, centerZ, rad, h, (int) Math.floor(baseH), angle,
+            Math.cos(ba) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28);
+    }
+
+    /** Exterior spire top block y at column (0 if none). */
+    public int exteriorSpireTopAt(int x, int z) {
+        int best = 0;
+        long cx0 = Math.floorDiv(x, SPIRE_CELL);
+        long cz0 = Math.floorDiv(z, SPIRE_CELL);
+        for (long cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz0 + 1; cz++) {
+                SpireSite s = this.spireSiteAt(cx, cz);
+                if (s != null) {
+                    int top = s.topAt(x, z);
+                    if (top > best) {
+                        best = top;
+                    }
+                }
+            }
+        }
+        long vx0 = Math.floorDiv(x, VOLCANO_CELL);
+        long vz0 = Math.floorDiv(z, VOLCANO_CELL);
+        for (long cx = vx0 - 1; cx <= vx0 + 1; cx++) {
+            for (long cz = vz0 - 1; cz <= vz0 + 1; cz++) {
+                VolcanoSite vs = this.volcanoSiteAt(cx, cz);
+                if (vs != null) {
+                    for (SpireSite s : vs.flankSpires) {
+                        int top = s.topAt(x, z);
+                        if (top > best) {
+                            best = top;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    // =============================================================================================
+    // Column planning
+    // =============================================================================================
+
+    public record ColumnPlan(
+        double baseHeight,
+        int groundTop,
+        int exteriorTop,
+        int topSolid,
+        int spireTop,
+        int interiorSpireTop,
+        int fluidLevel,
+        int fluidType,
+        int[] airLow,
+        int[] airHigh,
+        boolean interior,
+        boolean volcanicRock,
+        boolean benchTop,
+        int flowCrustDepth,
+        boolean hollow
+    ) {
+        public boolean inAir(int y) {
+            for (int i = 0; i < this.airLow.length; i++) {
+                if (y >= this.airLow[i] && y <= this.airHigh[i]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private int roofShellNoise(VolcanoSite site, int x, int z) {
+        double n = VolcanoField.this.noise.noise2(x * 0.055 + site.phaseRoofX, z * 0.055 + site.phaseRoofZ);
+        return 8 + (int) Math.floor(1.8 * (0.5 + 0.5 * n));
+    }
+
+    private int interiorPoolDepth(VolcanoSite site, int x, int z, int tier, int floorBlockY) {
+        if (site.localD(x, z) < site.craterR + 0.03) {
+            return 0; // keep crater area dry below the lava lake (rock seal)
+        }
+        for (EntranceTunnel en : site.entrances) {
+            if (en == null) {
+                continue;
+            }
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (en.covers(x + dx, z + dz)) {
+                        return 0; // keep interior pools clear of entrance tunnels (no water leaking into passages)
+                    }
+                }
+            }
+        }
+        if (site.poolNoise(x, z) < 0.27) {
+            return 0;
+        }
+        // avoid interior spires and stalactites
+        for (SpireSite s : site.interiorSpires) {
+            double dx = x + 0.5 - s.centerX, dz = z + 0.5 - s.centerZ;
+            double rr = s.radiusX + 1.2;
+            if (dx * dx + dz * dz < rr * rr) {
+                return 0;
+            }
+        }
+        // all 4 neighbors must belong to this hollow region and have floor tier >= current tier
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : dirs) {
+            int nx = x + d[0], nz = z + d[1];
+            double nd = site.localD(nx, nz);
+            if (nd >= site.hollowR) {
+                continue; // rock/shell outside hollow contains water
+            }
+            int nt = site.interiorTier(nx, nz);
+            if (site.tierY[nt] < floorBlockY) {
+                return 0;
+            }
+            // if neighbor is a different tier and lower (shouldn't happen after check); also require it is actually hollow
+            int roughExterior = (int) Math.floor(site.exteriorApprox(nx, nz));
+            int ceilB = roughExterior - roofShellNoise(site, nx, nz) + 1;
+            if (ceilB < site.tierY[nt] + 4) {
+                // neighbor not hollow -> solid rock (safe)
+                continue;
+            }
+        }
+        double pn = site.poolNoise(x, z);
+        return pn > 0.46 ? 2 : 1;
+    }
+
+    private int interiorSpireTopAt(VolcanoSite site, int x, int z) {
+        int best = 0;
+        for (SpireSite s : site.interiorSpires) {
+            int top = s.topAt(x, z);
+            if (top > best) {
+                best = top;
+            }
+        }
+        return best;
+    }
+
+    public ColumnPlan planColumn(int x, int z) {
+        // dominant volcano
+        VolcanoSite dominant = null;
+        double domH = 0.0;
+        long vx0 = Math.floorDiv(x, VOLCANO_CELL);
+        long vz0 = Math.floorDiv(z, VOLCANO_CELL);
+        for (long cx = vx0 - 1; cx <= vx0 + 1; cx++) {
+            for (long cz = vz0 - 1; cz <= vz0 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s != null) {
+                    double h = s.profileHeight(x, z);
+                    if (h > domH) {
+                        domH = h;
+                        dominant = s;
+                    }
+                }
+            }
+        }
+        double ridgeH = this.ridgeHeightAt(x, z);
+        double exterior = this.borderGrid > 0 ? this.baseHeight(x, z)
+            : this.lowBase(x, z) + Math.max(domH, ridgeH);
+        double[] outS = new double[1];
+        PondSite pond = this.activePond(x, z, outS);
+        double pondS = outS[0];
+        double noFlow = pond != null ? pond.adjustHeight(exterior, pondS) : exterior;
+        double flowH = (pond == null || pondS >= POND_INFLUENCE) ? this.flowHeightAt(x, z) : 0.0;
+        double height = noFlow + flowH;
+        int noFlowFloor = (int) Math.floor(noFlow);
+        int terrainFloor = (int) Math.floor(height);
+        int flowCrust = Math.max(0, terrainFloor - noFlowFloor);
+        if (flowH > 0.15 && flowCrust == 0) {
+            flowCrust = 1;
+            terrainFloor = Math.max(terrainFloor, noFlowFloor + 1);
+        }
+
+        // entrance tunnels (any nearby volcano site)
+        EntranceTunnel tunnel = null;
+        VolcanoSite tunnelSite = null;
+        for (long cx = vx0 - 1; cx <= vx0 + 1 && tunnel == null; cx++) {
+            for (long cz = vz0 - 1; cz <= vz0 + 1 && tunnel == null; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                for (EntranceTunnel en : s.entrances) {
+                    if (en != null && en.covers(x, z)) {
+                        tunnel = en;
+                        tunnelSite = s;
+                        break;
+                    }
+                }
+            }
+        }
+
+        int groundTop;
+        int exteriorTop;
+        int topSolid;
+        int fluidLevel = Integer.MIN_VALUE;
+        int fluidType = FLUID_NONE;
+        int spireTop = 0;
+        int interiorSpireTop = 0;
+        boolean interior = false;
+        boolean volcanicRock = false;
+        boolean benchTop = false;
+        boolean hollow = false;
+        List<int[]> spans = new ArrayList<>();
+
+        // pond water (only lowland, no volcano hollow)
+        boolean pondWater = false;
+        if (pond != null && pondS < POND_INFLUENCE && terrainFloor < pond.waterLevel && domH <= 0.05) {
+            pondWater = true;
+        }
+
+        // crater lava lake (closed summit crater; may sit above a hollow interior with a rock seal between)
+        boolean craterLava = false;
+        if (dominant != null && domH > 0.0) {
+            double d = dominant.localD(x, z);
+            if (d < dominant.craterR && terrainFloor < dominant.lavaY) {
+                craterLava = true;
+            }
+        }
+
+        if (dominant != null && domH > 0.0) {
+            double d = dominant.localD(x, z);
+            if (d < dominant.hollowR) {
+                int tier = dominant.interiorTier(x, z);
+                int floorBlock = dominant.tierY[tier];
+                int roofBlocks = this.roofShellNoise(dominant, x, z);
+                int ceilY = terrainFloor - roofBlocks + 1;
+                if (ceilY >= floorBlock + 4) {
+                    hollow = true;
+                    interior = true;
+                    int poolDepth = craterLava ? 0
+                        : this.interiorPoolDepth(dominant, x, z, tier, floorBlock);
+                    groundTop = floorBlock - poolDepth;
+                    exteriorTop = terrainFloor;
+                    if (craterLava) {
+                        fluidType = FLUID_LAVA;
+                        fluidLevel = dominant.lavaY;
+                    } else if (poolDepth > 0) {
+                        fluidType = FLUID_WATER;
+                        fluidLevel = floorBlock;
+                    }
+                    spans.add(new int[]{floorBlock + 1, ceilY - 1});
+                    interiorSpireTop = this.interiorSpireTopAt(dominant, x, z);
+                    if (interiorSpireTop > groundTop && interiorSpireTop >= ceilY) {
+                        interiorSpireTop = Math.max(groundTop, ceilY - 2);
+                    }
+                    if (interiorSpireTop <= groundTop) {
+                        interiorSpireTop = 0;
+                    }
+                    volcanicRock = true;
+                } else {
+                    groundTop = terrainFloor;
+                    exteriorTop = terrainFloor;
+                }
+            } else {
+                groundTop = terrainFloor;
+                exteriorTop = terrainFloor;
+            }
+        } else {
+            groundTop = terrainFloor;
+            exteriorTop = terrainFloor;
+        }
+
+        if (!hollow) {
+            if (pondWater) {
+                fluidType = FLUID_WATER;
+                fluidLevel = pond.waterLevel;
+                groundTop = terrainFloor;
+                exteriorTop = terrainFloor;
+            } else {
+                if (craterLava) {
+                    fluidType = FLUID_LAVA;
+                    fluidLevel = dominant.lavaY;
+                    groundTop = terrainFloor;
+                    exteriorTop = terrainFloor;
+                }
+                // volcano exterior rock/soil flags
+                if (dominant != null && domH > 2.0) {
+                    volcanicRock = true;
+                    double d = dominant.localD(x, z);
+                    if (d > dominant.rimR) {
+                        double q = clamp((d - dominant.rimR) / (1.0 - dominant.rimR), 0.0, 1.0);
+                        double s = q * 6.0;
+                        int k = (int) Math.floor(s);
+                        double f = s - k;
+                        benchTop = q < 0.999 && f < 0.68;
+                    }
+                } else if (ridgeH > 0.8) {
+                    volcanicRock = true;
+                }
+            }
+        }
+
+        // entrance tunnel carving
+        if (tunnel != null) {
+            int tFloorAir = tunnel.floorAirAt(x, z);
+            int tCeilAir = tunnel.ceilAirAt(x, z);
+            if (!hollow) {
+                // tunnel through exterior ground
+                if (tFloorAir <= exteriorTop) {
+                    int high = Math.min(tCeilAir, exteriorTop);
+                    if (high >= tFloorAir) {
+                        spans.add(new int[]{tFloorAir, high});
+                        groundTop = tFloorAir - 1;
+                        volcanicRock = true;
+                        interior = false;
+                        hollow = false;
+                        if (fluidType == FLUID_WATER && fluidLevel >= tFloorAir) {
+                            // tunnel cuts into water; skip leaking slots by keeping water outside
+                        }
+                    }
+                }
+            } else {
+                int interiorFloorBlock = (hollow && fluidType == FLUID_WATER) ? fluidLevel : groundTop;
+                int low = Math.max(tFloorAir, interiorFloorBlock + 1);
+                int high = Math.min(tCeilAir, exteriorTop);
+                if (high >= low) {
+                    spans.add(new int[]{low, high});
+                }
+            }
+            // keep spires away from the entrance corridor
+            spireTop = 0;
+        } else {
+            spireTop = this.exteriorSpireTopAt(x, z);
+        }
+        if (hollow) {
+            topSolid = Math.max(exteriorTop, spireTop);
+        } else if (fluidType != FLUID_NONE) {
+            topSolid = Math.max(exteriorTop, spireTop);
+        } else {
+            topSolid = Math.max(Math.max(groundTop, exteriorTop), spireTop);
+        }
+        int[] merged = mergeSpans(spans);
+        int[] lows = new int[merged.length / 2];
+        int[] highs = new int[merged.length / 2];
+        for (int i = 0; i < lows.length; i++) {
+            lows[i] = merged[i * 2];
+            highs[i] = merged[i * 2 + 1];
+        }
+        return new ColumnPlan(exterior, groundTop, exteriorTop, topSolid, spireTop, interiorSpireTop,
+            fluidLevel, fluidType, lows, highs, interior, volcanicRock, benchTop, flowCrust, hollow);
+    }
+
+    private static int[] mergeSpans(List<int[]> spans) {
+        if (spans.isEmpty()) {
+            return new int[0];
+        }
+        spans.sort((a, b) -> Integer.compare(a[0], b[0]));
+        List<int[]> out = new ArrayList<>();
+        int lo = spans.get(0)[0];
+        int hi = spans.get(0)[1];
+        for (int i = 1; i < spans.size(); i++) {
+            int[] s = spans.get(i);
+            if (s[0] <= hi + 1) {
+                hi = Math.max(hi, s[1]);
+            } else {
+                out.add(new int[]{lo, hi});
+                lo = s[0];
+                hi = s[1];
+            }
+        }
+        out.add(new int[]{lo, hi});
+        int[] res = new int[out.size() * 2];
+        for (int i = 0; i < out.size(); i++) {
+            res[i * 2] = out.get(i)[0];
+            res[i * 2 + 1] = out.get(i)[1];
+        }
+        return res;
+    }
+
+    // =============================================================================================
+    // Terrain materials
+    // =============================================================================================
+
+    public int terrainMaterial(ColumnPlan plan, int x, int y, int z) {
+        if (y <= MIN_Y) {
+            return BEDROCK;
+        }
+        if (y <= MIN_Y + 3) {
+            return y == MIN_Y || hashRoll(this.seed ^ 0x19B0A7L, x, y, z) < 0.55 ? BEDROCK : STONE;
+        }
+        int fluidLevel = plan.fluidLevel();
+        int limit = Math.max(plan.topSolid(), fluidLevel == Integer.MIN_VALUE ? plan.topSolid() : fluidLevel);
+        if (y > limit) {
+            return AIR;
+        }
+        if (plan.interiorSpireTop() > plan.groundTop() && y > plan.groundTop()
+            && y <= plan.interiorSpireTop()) {
+            return this.spireMaterial(x, y, z, plan.groundTop(), plan.interiorSpireTop());
+        }
+        if (plan.inAir(y)) {
+            return AIR;
+        }
+        if (y <= plan.groundTop()) {
+            return this.groundMaterial(plan, x, y, z);
+        }
+        if (plan.hollow()) {
+            if (y <= plan.exteriorTop()) {
+                if (plan.fluidType() == FLUID_WATER && y <= fluidLevel) {
+                    return WATER;
+                }
+                return this.aboveGroundMaterial(plan, x, y, z);
+            }
+            if (plan.spireTop() > plan.exteriorTop() && y <= plan.spireTop()) {
+                return this.spireMaterial(x, y, z, plan.exteriorTop(), plan.spireTop());
+            }
+            if (plan.fluidType() == FLUID_LAVA && y <= fluidLevel) {
+                return LAVA;
+            }
+            return AIR;
+        }
+        if (plan.spireTop() > plan.exteriorTop() && y > plan.exteriorTop() && y <= plan.spireTop()) {
+            return this.spireMaterial(x, y, z, plan.exteriorTop(), plan.spireTop());
+        }
+        if (plan.fluidType() != FLUID_NONE && y <= fluidLevel) {
+            return plan.fluidType() == FLUID_LAVA ? LAVA : WATER;
+        }
+        if (y <= plan.exteriorTop()) {
+            return this.aboveGroundMaterial(plan, x, y, z);
+        }
+        return AIR;
+    }
+
+    private int groundMaterial(ColumnPlan plan, int x, int y, int z) {
+        int depth = plan.groundTop() - y;
+        if (plan.flowCrustDepth() > 0 && depth < plan.flowCrustDepth() && !plan.interior()
+            && plan.exteriorTop() == plan.groundTop()) {
+            return this.flowMaterial(x, y, z, depth);
+        }
+        if (plan.interior()) {
+            return this.interiorGroundMaterial(plan, x, y, z, depth);
+        }
+        if (plan.volcanicRock()) {
+            return this.rockGroundMaterial(plan, x, y, z, depth);
+        }
+        return this.lowlandGroundMaterial(plan, x, y, z, depth);
+    }
+
+    private int aboveGroundMaterial(ColumnPlan plan, int x, int y, int z) {
+        if (plan.flowCrustDepth() > 0
+            && y > plan.exteriorTop() - plan.flowCrustDepth() && plan.spireTop() <= plan.exteriorTop()) {
+            return this.flowMaterial(x, y, z, plan.exteriorTop() - y);
+        }
+        // Exterior roof/ground top block is crack-free rock; deeper cliff/roof strata carry magma veins.
+        return this.rockStrataMaterial(x, y, z, y < plan.exteriorTop());
+    }
+
+    private int flowMaterial(int x, int y, int z, int depth) {
+        if (depth <= 0) {
+            double crest = this.noise.noise2(x * 0.075 + 3.1, z * 0.075 - 8.4)
+                + 0.35 * this.noise.noise2(x * 0.20 - 5.2, z * 0.20 + 4.7);
+            if (crest > 0.22 && hashRoll(this.seed ^ 0x51F0A7L, x, 0, z) < 0.72) {
+                return MAGMA;
+            }
+            int pick = (int) (hashRoll(this.seed ^ 0x71A0B3L, x, depth, z) * 5);
+            return pick <= 2 ? BLACKSTONE : (pick == 3 ? BASALT : SMOOTH_BASALT);
+        }
+        int pick = (int) (hashRoll(this.seed ^ 0x51F0A7L, x, depth, z) * 5);
+        return pick <= 1 ? BLACKSTONE : (pick == 2 ? BASALT : (pick == 3 ? POLISHED_BLACKSTONE : SMOOTH_BASALT));
+    }
+
+    private int rockGroundMaterial(ColumnPlan plan, int x, int y, int z, int depth) {
+        if (depth <= 0) {
+            if (plan.benchTop()) {
+                double soil = this.noise.noise2(x * 0.060 + 21.7, z * 0.060 - 13.4);
+                if (soil > 0.26) {
+                    return this.soilTopMaterial(x, z);
+                }
+            }
+            int rock = this.rockStrataMaterial(x, y, z, false);
+            if (rock == MAGMA) {
+                return MAGMA;
+            }
+            return rock;
+        }
+        if (depth <= 3 && plan.benchTop()) {
+            double soil = this.noise.noise2(x * 0.060 + 21.7, z * 0.060 - 13.4);
+            if (soil > 0.26) {
+                int p = (depth + (int) (hashRoll(this.seed ^ 0x2222L, x, depth, z) * 3)) % 3;
+                return p == 0 ? COARSE_DIRT : (p == 1 ? SOUL_SOIL : GRAVEL);
+            }
+        }
+        return this.rockStrataMaterial(x, y, z, true);
+    }
+
+    private int soilTopMaterial(int x, int z) {
+        double n = this.noise.noise2(x * 0.085 + 11.1, z * 0.085 - 6.3);
+        if (n > 0.34) {
+            return GRASS;
+        }
+        if (n > 0.14) {
+            return COARSE_DIRT;
+        }
+        if (n > -0.06) {
+            return PODZOL;
+        }
+        if (n > -0.28) {
+            return SOUL_SOIL;
+        }
+        return GRAVEL;
+    }
+
+    private int lowlandGroundMaterial(ColumnPlan plan, int x, int y, int z, int depth) {
+        if (depth <= 0) {
+            double broad = this.noise.noise2(x * 0.032 + 4.1, z * 0.032 - 9.7);
+            double patch = this.noise.noise2(x * 0.058 - 13.2, z * 0.058 + 6.6);
+            if (broad > 0.20) {
+                return patch > 0.24 ? COARSE_DIRT : (patch < -0.30 ? PODZOL : GRASS);
+            }
+            if (broad > -0.05) {
+                return patch > 0.26 ? PODZOL : (patch < -0.28 ? SOUL_SOIL : GRASS);
+            }
+            if (broad > -0.30) {
+                return patch > 0.16 ? SOUL_SOIL : (patch < -0.18 ? COARSE_DIRT : GRASS);
+            }
+            if (broad > -0.48) {
+                return patch > 0.08 ? COARSE_DIRT : SOUL_SOIL;
+            }
+            return patch < -0.14 ? GRAVEL : BASALT;
+        }
+        if (depth <= 2) {
+            double n = this.noise.noise2(x * 0.06 + 7.3, z * 0.06 - 2.9);
+            if (n > 0.25) {
+                return GRAVEL;
+            }
+            if (n > -0.10) {
+                return COARSE_DIRT;
+            }
+            if (n > -0.38) {
+                return SOUL_SOIL;
+            }
+            return BASALT;
+        }
+        if (depth <= 4) {
+            int pick = (int) (hashRoll(this.seed ^ 0x3131L, x, depth, z) * 4);
+            return pick == 0 ? DIRT : (pick == 1 ? GRAVEL : (pick == 2 ? BASALT : TUFF));
+        }
+        return this.rockStrataMaterial(x, y, z, true);
+    }
+
+    private int interiorGroundMaterial(ColumnPlan plan, int x, int y, int z, int depth) {
+        if (depth <= 0) {
+            if (plan.fluidType() != FLUID_NONE) {
+                return depth == 0 && plan.groundTop() + 1 <= plan.fluidLevel()
+                    ? (this.noise.noise2(x * 0.09 + 4.4, z * 0.09 - 8.1) > 0.0 ? GRAVEL : SOUL_SOIL)
+                    : MUD;
+            }
+            double soil = this.noise.noise2(x * 0.055 + 31.2, z * 0.055 - 17.8);
+            if (soil > 0.22) {
+                return this.soilTopMaterial(x, z);
+            }
+            double rock = this.noise.noise2(x * 0.10 - 5.2, z * 0.10 + 9.4);
+            if (rock > 0.30) {
+                return BLACKSTONE;
+            }
+            if (rock > 0.0) {
+                return BASALT;
+            }
+            if (rock > -0.30) {
+                return GRAVEL;
+            }
+            return SOUL_SOIL;
+        }
+        if (depth <= 2) {
+            double n = this.noise.noise2(x * 0.065 + 9.7, z * 0.065 - 4.1);
+            if (n > 0.12) {
+                return BASALT;
+            }
+            if (n > -0.22) {
+                return COARSE_DIRT;
+            }
+            return BLACKSTONE;
+        }
+        if (depth <= 5) {
+            return this.rockStrataMaterial(x, y, z, true);
+        }
+        return this.rockStrataMaterial(x, y, z, true);
+    }
+
+    private static final int[] STRATA = {BLACKSTONE, BASALT, SMOOTH_BASALT, POLISHED_BLACKSTONE, DEEPSLATE,
+        TUFF, BLACKSTONE, BASALT, DEEPSLATE, POLISHED_BLACKSTONE_BRICKS};
+
+    private int rockStrataMaterial(int x, int y, int z, boolean withCracks) {
+        double band = y * 0.9 + 2.8 * this.noise.noise2(x * 0.016 + 5.7, z * 0.016 - 2.1)
+            + 0.9 * this.noise.noise2(x * 0.050 - 8.3, z * 0.050 + 3.9);
+        int idx = Math.floorMod((int) Math.floor(band), 12);
+        int base = STRATA[Math.floorMod(idx, STRATA.length)];
+        if (!withCracks) {
+            return base;
+        }
+        if (this.noise.noise2(x * 0.023 + 17.3, z * 0.023 - 9.1) > 0.03) {
+            double crackN = this.noise.noise2(x * 0.060 + 4.1 + y * 0.018, z * 0.060 - 7.7 - y * 0.012);
+            double crack2 = this.noise.noise2(x * 0.140 - 11.3 - y * 0.025, z * 0.140 + 2.6 + y * 0.020);
+            double width = 0.010 + 0.007 * (0.5 + 0.5 * this.noise.noise2(x * 0.02 + 9.0, z * 0.02 - 3.0));
+            if (Math.abs(crackN) < width || (Math.abs(crack2) < width * 0.55
+                && this.noise.noise2(x * 0.045 + 1.7, z * 0.045 + 7.1) > 0.18)) {
+                return MAGMA;
+            }
+        }
+        return base;
+    }
+
+    private int spireMaterial(int x, int y, int z, int baseY, int topY) {
+        int rel = y - baseY;
+        int height = Math.max(1, topY - baseY);
+        if (rel >= height) {
+            return (hashRoll(this.seed ^ 0x5712EL, x, 0, z) < 0.5) ? POLISHED_BLACKSTONE : DEEPSLATE;
+        }
+        double frac = rel / (double) height;
+        int pick = (int) (hashRoll(this.seed ^ 0x9911C0L, x, y, z) * 10);
+        if (frac > 0.78) {
+            return pick <= 4 ? DEEPSLATE : (pick <= 8 ? POLISHED_BLACKSTONE : BASALT);
+        }
+        if (pick <= 4) {
+            return BLACKSTONE;
+        }
+        if (pick <= 7) {
+            return BASALT;
+        }
+        if (pick <= 9) {
+            return DEEPSLATE;
+        }
+        return TUFF;
+    }
+
+    // =============================================================================================
+    // Generator helper queries (entrance slabs, stalactites, glow spots)
+    // =============================================================================================
+
+    public List<EntranceSlab> entranceSlabsNear(int minX, int minZ, int maxX, int maxZ) {
+        List<EntranceSlab> out = new ArrayList<>();
+        long cx0 = Math.floorDiv(minX, VOLCANO_CELL);
+        long cx1 = Math.floorDiv(maxX, VOLCANO_CELL);
+        long cz0 = Math.floorDiv(minZ, VOLCANO_CELL);
+        long cz1 = Math.floorDiv(maxZ, VOLCANO_CELL);
+        for (long cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz1 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                for (EntranceTunnel en : s.entrances) {
+                    if (en == null) {
+                        continue;
+                    }
+                    int x0 = Math.max(minX, en.gridMinX);
+                    int x1 = Math.min(maxX, en.gridMinX + en.gridW - 1);
+                    int z0 = Math.max(minZ, en.gridMinZ);
+                    int z1 = Math.min(maxZ, en.gridMinZ + en.gridH - 1);
+                    for (int x = x0; x <= x1; x++) {
+                        for (int z = z0; z <= z1; z++) {
+                            int idx = (x - en.gridMinX) * en.gridH + (z - en.gridMinZ);
+                            if (en.slab[idx] && en.floorAir[idx] >= 0) {
+                                int style = (int) (hashRoll(this.seed ^ 0x51AB5L, x, 0, z) * 3);
+                                out.add(new EntranceSlab(x, en.floorAir[idx], z, style));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public List<StalactiteSpot> stalactitesNear(int minX, int minZ, int maxX, int maxZ) {
+        List<StalactiteSpot> out = new ArrayList<>();
+        long cx0 = Math.floorDiv(minX, VOLCANO_CELL);
+        long cx1 = Math.floorDiv(maxX, VOLCANO_CELL);
+        long cz0 = Math.floorDiv(minZ, VOLCANO_CELL);
+        long cz1 = Math.floorDiv(maxZ, VOLCANO_CELL);
+        for (long cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz1 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                for (StalactiteSpot sp : s.stalactites) {
+                    if (sp.x >= minX && sp.x <= maxX && sp.z >= minZ && sp.z <= maxZ) {
+                        out.add(sp);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public List<TreeSpot> treeSpotsNear(int minX, int minZ, int maxX, int maxZ) {
+        List<TreeSpot> out = new ArrayList<>();
+        int margin = 10;
+        long cx0 = Math.floorDiv(minX - margin, VOLCANO_CELL);
+        long cx1 = Math.floorDiv(maxX + margin, VOLCANO_CELL);
+        long cz0 = Math.floorDiv(minZ - margin, VOLCANO_CELL);
+        long cz1 = Math.floorDiv(maxZ + margin, VOLCANO_CELL);
+        for (long cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz1 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                for (TreeSpot t : s.trees) {
+                    if (t.x + 10 >= minX && t.x - 10 <= maxX && t.z + 10 >= minZ && t.z - 10 <= maxZ) {
+                        out.add(t);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public List<GlowSpot> glowSpotsNear(int minX, int minZ, int maxX, int maxZ) {
+        List<GlowSpot> out = new ArrayList<>();
+        long cx0 = Math.floorDiv(minX, VOLCANO_CELL);
+        long cx1 = Math.floorDiv(maxX, VOLCANO_CELL);
+        long cz0 = Math.floorDiv(minZ, VOLCANO_CELL);
+        long cz1 = Math.floorDiv(maxZ, VOLCANO_CELL);
+        for (long cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz1 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                for (GlowSpot g : s.glowSpots) {
+                    if (g.x >= minX && g.x <= maxX && g.z >= minZ && g.z <= maxZ) {
+                        out.add(g);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    // =============================================================================================
+    // Commands / landmarks
+    // =============================================================================================
+
+    public record Landmark(double x, double z, int rimTop, int radius, double entranceX, double entranceZ) {
+    }
+
+    public Landmark nearestVolcano(double x, double z, int cellRadius) {
+        long cx0 = Math.floorDiv((long) Math.floor(x), VOLCANO_CELL);
+        long cz0 = Math.floorDiv((long) Math.floor(z), VOLCANO_CELL);
+        int r = Math.max(0, cellRadius);
+        Landmark best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx0 + dx, cz0 + dz);
+                if (s == null) {
+                    continue;
+                }
+                double d = Math.hypot(s.centerX - x, s.centerZ - z);
+                if (d < bestD) {
+                    bestD = d;
+                    int rimTop = (int) Math.floor(s.baseY + s.height);
+                    double ex = s.entrances[0] != null ? s.entrances[0].startX + 0.5 : s.centerX;
+                    double ez = s.entrances[0] != null ? s.entrances[0].startZ + 0.5 : s.centerZ;
+                    best = new Landmark(s.centerX, s.centerZ, rimTop, (int) Math.round(s.radius), ex, ez);
+                }
+            }
+        }
+        return best;
+    }
+
+    // =============================================================================================
+    // Helpers
+    // =============================================================================================
+
+    private static long pack(long a, long b) {
+        return (a << 32) ^ (b & 0xFFFFFFFFL);
+    }
+
+    static long mix(long seed, long salt, long a, long b) {
+        long h = seed ^ (salt * 0x9E3779B97F4A7C15L);
+        h ^= a * 0xC2B2AE3D27D4EB4FL;
+        h = Long.rotateLeft(h, 27) * 0x3C79AC492BA7B653L;
+        h ^= b * 0x165667B19E3779F9L;
+        h ^= h >>> 33;
+        h *= 0xFF51AFD7ED558CCDL;
+        h ^= h >>> 33;
+        h *= 0xC4CEB9FE1A85EC53L;
+        h ^= h >>> 33;
+        return h;
+    }
+
+    private static double hashRoll(long seed, int x, int y, int z) {
+        long h = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        return (h >>> 11) * 0x1.0p-53;
+    }
+
+    private static double smoothstep(double edge0, double edge1, double x) {
+        double t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return value < min ? min : (value > max ? max : value);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return value < min ? min : (value > max ? max : value);
+    }
+
+    private static final class SiteRandom {
+        private long state;
+
+        SiteRandom(long seed) {
+            this.state = seed;
+        }
+
+        int nextInt(int bound) {
+            return (int) Long.remainderUnsigned(this.nextLong(), bound);
+        }
+
+        boolean nextBoolean() {
+            return (this.nextLong() & 1L) != 0L;
+        }
+
+        double nextDouble() {
+            return (this.nextLong() >>> 11) * 0x1.0p-53;
+        }
+
+        private long nextLong() {
+            long z = (this.state += 0x9E3779B97F4A7C15L);
+            z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+            z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+            return z ^ (z >>> 31);
+        }
+    }
+}

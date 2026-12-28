@@ -39,7 +39,9 @@ import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.SwampField;
 import org.daylight.sonariaworld.common.worldgen.TundraField;
+import org.daylight.sonariaworld.common.worldgen.VolcanoField;
 import org.daylight.sonariaworld.neoforge.worldgen.AllModBiomesBiomeSource;
+import org.daylight.sonariaworld.neoforge.worldgen.CombinedSonariaChunkGenerator;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
 import java.util.List;
@@ -178,7 +180,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("swamp")
                         .executes(ctx -> gotoSwamp(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoSwamp(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoSwamp(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("volcano")
+                        .executes(ctx -> gotoVolcano(ctx.getSource(), 8))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoVolcano(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -187,7 +193,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -660,6 +666,32 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "No crystal within %d cells; teleported above nearest dry Swamp island at (%d, ground y=%d, %d).",
             radius, spot[0], spot[1], spot[2]
+        )), false);
+        return 1;
+    }
+
+    private static int gotoVolcano(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        VolcanoField field = new VolcanoField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        VolcanoField.Landmark lm = field.nearestVolcano(player.getBlockX(), player.getBlockZ(), radius);
+        if (lm == null) {
+            source.sendFailure(Component.literal("No extinct volcano found within " + radius + " volcano cells"));
+            return 0;
+        }
+        double ex = lm.entranceX();
+        double ez = lm.entranceZ();
+        int gy = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(ex), (int) Math.floor(ez));
+        float yaw = (float) Math.toDegrees(Math.atan2(lm.z() - ez, lm.x() - ex)) - 90.0F;
+        player.teleportTo(level, ex + 0.5, gy + 1.0, ez + 0.5, java.util.Set.of(), yaw, 6.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Extinct Volcano center (%.0f, rim y~%d, %.0f), radius=%d. Entrance at (%.0f, %.0f); teleported to the entrance mouth.",
+            lm.x(), lm.rimTop(), lm.z(), lm.radius(), ex, ez
         )), false);
         return 1;
     }

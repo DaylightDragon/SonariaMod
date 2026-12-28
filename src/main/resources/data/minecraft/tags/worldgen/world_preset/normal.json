@@ -2,6 +2,7 @@
   "replace": true,
   "values": [
     "sonariaworld:all_biomes",
+    "sonariaworld:extinct_volcano",
     "sonariaworld:swamp",
     "sonariaworld:tundra",
     "sonariaworld:redwoods",
