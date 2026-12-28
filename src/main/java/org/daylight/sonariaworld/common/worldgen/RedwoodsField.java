@@ -21,9 +21,9 @@ public final class RedwoodsField {
     public static final int SEA_LEVEL = 63;
     private static final int STRATA_MIN_Y = 28;
 
-    public static final int POND_CELL = 104;
-    public static final double POND_CHANCE = 0.32;
-    private static final int POND_QUERY_MARGIN = 64;
+    public static final int POND_CELL = 144;
+    public static final double POND_CHANCE = 0.26;
+    private static final int POND_QUERY_MARGIN = 120;
     public static final double POND_INFLUENCE = 1.6;
     public static final double POND_HEIGHT_INFLUENCE = 2.0;
 
@@ -205,20 +205,20 @@ public final class RedwoodsField {
         if (rng.nextDouble() > POND_CHANCE) {
             return null;
         }
-        double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 22.0;
-        double centerZ = cellZ * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 22.0;
+        double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
+        double centerZ = cellZ * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
         double sizeRoll = rng.nextDouble();
         double radius;
-        if (sizeRoll < 0.58) {
-            radius = 5.0 + rng.nextDouble() * 3.0;
-        } else if (sizeRoll < 0.90) {
-            radius = 8.0 + rng.nextDouble() * 4.0;
+        if (sizeRoll < 0.45) {
+            radius = 9.0 + rng.nextDouble() * 5.0;
+        } else if (sizeRoll < 0.80) {
+            radius = 14.0 + rng.nextDouble() * 6.0;
         } else {
-            radius = 12.0 + rng.nextDouble() * 4.0;
+            radius = 20.0 + rng.nextDouble() * 7.0;
         }
-        double aspect = 0.66 + rng.nextDouble() * 0.42;
+        double aspect = 0.55 + rng.nextDouble() * 0.42;
         if (this.borderGrid > 0) {
-            double reach = Math.max(radius, radius * aspect) * 2.2 + 18.0;
+            double reach = Math.max(radius, radius * aspect) * 2.8 + 22.0;
             if (regionBorderDistance(centerX, centerZ, this.borderGrid) < reach) {
                 return null;
             }
@@ -238,7 +238,7 @@ public final class RedwoodsField {
         }
         int waterLevel = (int) Math.floor(minRim) - 1;
         double centerHeight = baseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
-        double floorY = Math.min(waterLevel - 2.0, centerHeight - 0.6);
+        double floorY = Math.min(waterLevel - 2.2 - Math.min(2.0, radius * 0.08), centerHeight - 0.6);
         return new ForestPond(centerX, centerZ, radius, aspect, cos, sin, waterLevel, floorY,
             rng.nextDouble() * 200.0 - 100.0, rng.nextDouble() * 200.0 - 100.0);
     }
@@ -300,7 +300,7 @@ public final class RedwoodsField {
             this.floorY = floorY;
             this.offX = offX;
             this.offZ = offZ;
-            this.outerRadius = Math.max(radius, radius * aspect) * POND_HEIGHT_INFLUENCE + 10.0;
+            this.outerRadius = Math.max(radius, radius * aspect) * (POND_HEIGHT_INFLUENCE / 0.78) + 8.0;
         }
 
         public double distance(int blockX, int blockZ) {
@@ -315,10 +315,12 @@ public final class RedwoodsField {
             double a = u / this.radius;
             double b = v / (this.radius * this.aspect);
             double rad = Math.sqrt(a * a + b * b);
+            double theta = Math.atan2(v / (this.radius * this.aspect), u / this.radius);
             double shape = 1.0
-                + 0.15 * RedwoodsField.this.noise.noise2(px * 0.085 + this.offX, pz * 0.085 + this.offZ)
-                + 0.07 * RedwoodsField.this.noise.noise2(px * 0.20 + this.offX * 1.7, pz * 0.20 + this.offZ * 1.7);
-            return rad * shape;
+                + 0.18 * RedwoodsField.this.noise.noise2(px * 0.060 + this.offX, pz * 0.060 + this.offZ)
+                + 0.09 * RedwoodsField.this.noise.noise2(px * 0.14 + this.offX * 1.7, pz * 0.14 + this.offZ * 1.7)
+                + 0.07 * Math.sin(3.0 * theta + this.offX * 0.031);
+            return rad * Math.max(0.78, Math.min(1.30, shape));
         }
 
         public double adjustHeight(double base, double s) {

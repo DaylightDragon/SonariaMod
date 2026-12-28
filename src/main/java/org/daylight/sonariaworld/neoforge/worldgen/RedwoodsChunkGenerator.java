@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
@@ -59,6 +60,7 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
 
     private final int borderGrid;
     private final boolean applyRivers;
+    private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
 
     private static BlockState[] createStates() {
         BlockState[] states = new BlockState[RedwoodsField.MATERIAL_COUNT];
@@ -149,14 +151,22 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
     }
 
     ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, this.borderGrid, this.applyRivers);
+        RiverField rivers = this.applyRivers ? this.riverFields.computeIfAbsent(seed, this::createRiverField) : null;
+        return buildChunk(chunk, seed, this.borderGrid, rivers);
+    }
+
+    private RiverField createRiverField(long seed) {
+        RedwoodsField sampler = new RedwoodsField(seed, 0);
+        return new RiverField(seed, sampler::baseHeight, (x, z) -> 1.0);
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, 0, true);
+        RedwoodsField sampler = new RedwoodsField(seed, 0);
+        RiverField rivers = new RiverField(seed, sampler::baseHeight, (x, z) -> 1.0);
+        return buildChunk(chunk, seed, 0, rivers);
     }
 
-    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, boolean applyRivers) {
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, RiverField rivers) {
         RedwoodsField field = new RedwoodsField(seed, borderGrid);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
@@ -201,8 +211,8 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
             }
         }
 
-        if (applyRivers) {
-            RiverCarver.carveChunk(chunk, seed, RiverCarver.BankStyle.FOREST);
+        if (rivers != null) {
+            RiverCarver.carveChunk(chunk, rivers, RiverCarver.BankStyle.FOREST);
         }
         placePondPlants(chunk, plans, seed, minX, minZ);
         return chunk;

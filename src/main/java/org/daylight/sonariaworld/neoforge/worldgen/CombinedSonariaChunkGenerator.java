@@ -27,10 +27,14 @@ import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
+import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
+import org.daylight.sonariaworld.common.worldgen.RiverField;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
@@ -50,6 +54,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ArchDesertChunkGenerator archDelegate;
     private final LayeredPlateauChunkGenerator layeredDelegate;
     private final RedwoodsChunkGenerator redwoodsDelegate;
+    private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
@@ -102,7 +107,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 ChunkAccess built = redwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
                     : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                         : this.archDelegate.buildOwnChunk(chunk, seed));
-                RiverCarver.carveChunk(built, seed,
+                RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
+                RiverCarver.carveChunk(built, rivers,
                     redwoods ? RiverCarver.BankStyle.FOREST : RiverCarver.BankStyle.DESERT);
                 return built;
             },
@@ -120,6 +126,25 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+    }
+
+    private RiverField createRiverField(long seed) {
+        ArchDesertField arch = new ArchDesertField(seed);
+        RedwoodsField forest = new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
+        RiverField.TerrainHeight terrain = (x, z) -> {
+            String path = this.biomePathAtBlock(x, z);
+            return path.equals("redwoods") ? forest.baseHeight(x, z) : arch.baseHeight(x, z);
+        };
+        RiverField.Density density = (x, z) -> this.biomePathAtBlock(x, z).equals("redwoods") ? 1.0 : 0.20;
+        return new RiverField(seed, terrain, density);
+    }
+
+    private String biomePathAtBlock(int blockX, int blockZ) {
+        if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
+            return all.biomeAtBlock(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse("");
+        }
+        return "arch_desert";
     }
 
     private String biomePathAt(int blockX, int blockZ, RandomState randomState) {

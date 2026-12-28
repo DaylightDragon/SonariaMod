@@ -42,8 +42,8 @@ public final class RiverCarver {
     private RiverCarver() {
     }
 
-    public static void carveChunk(ChunkAccess chunk, long seed, BankStyle style) {
-        RiverField rivers = new RiverField(seed);
+    public static void carveChunk(ChunkAccess chunk, RiverField rivers, BankStyle style) {
+        long seed = rivers.seed();
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();
@@ -268,13 +268,15 @@ public final class RiverCarver {
                 double roll = (h >>> 11) * 0x1.0p-53;
                 int topWater = sample.waterY();
                 if (get(chunk, sections, lx, topWater, lz).is(Blocks.WATER)) {
-                    if (roll < 0.035) {
-                        BlockState below = get(chunk, sections, lx, topWater - 1, lz);
-                        if (below.is(Blocks.SAND) || below.is(Blocks.GRAVEL) || below.is(Blocks.CLAY)
-                            || below.is(Blocks.MUD)) {
-                            set(chunk, sections, lx, topWater - 1, lz, Blocks.SEAGRASS.defaultBlockState());
+                    int bottom = Math.max(RedwoodsField.MIN_Y + 1, sample.bedY() + 1);
+                    if (roll < 0.045 && topWater - bottom >= 1
+                        && get(chunk, sections, lx, bottom, lz).is(Blocks.WATER)) {
+                        BlockState below = get(chunk, sections, lx, bottom - 1, lz);
+                        if (!below.isAir() && !below.is(Blocks.WATER)) {
+                            set(chunk, sections, lx, bottom, lz, Blocks.SEAGRASS.defaultBlockState());
                         }
-                    } else if (roll < 0.075 && get(chunk, sections, lx, topWater + 1, lz).isAir()) {
+                    } else if (roll < 0.085 && get(chunk, sections, lx, topWater + 1, lz).isAir()) {
+                        // Keep lily pads away from the deepest middle of large lakes? sparse everywhere is fine.
                         set(chunk, sections, lx, topWater + 1, lz, Blocks.LILY_PAD.defaultBlockState());
                     }
                 }

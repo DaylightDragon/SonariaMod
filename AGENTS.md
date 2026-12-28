@@ -127,23 +127,30 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Temp offline preview tools: `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java` (uncommitted).
 - Redwoods forest biome `sonariaworld:redwoods` (preset `sonariaworld:redwoods`, generator codec `redwoods`,
   `RedwoodsField`/`RedwoodsChunkGenerator`): rolling brown-green hills (grass/podzol/moss/coarse/rooted dirt surfaces,
-  stone/tuff/deepslate/mossy-cobble strata), organic ponds (`POND_CELL=104`, chance 0.32) with seagrass/lily pads
-  placed by generator, and rocky massifs (`MOUNTAIN_CELL=220`, chance 0.46) built from 1-3 tilted rounded vertical
+  stone/tuff/deepslate/mossy-cobble strata), larger organic ponds/lakes (`POND_CELL=144`, chance 0.26; radius mostly
+  9..20, some 20..27; 3-lobe noise shoreline) with seagrass/lily pads placed by generator, and rocky massifs
+  (`MOUNTAIN_CELL=220`, chance 0.46) built from 1-3 tilted rounded vertical
   cylinders + 2-3 tilted horizontal rounded box slab layers, smooth-unioned (k~5-7) with soft 3D-noise edges. Caves
   are free-form 3D noise, not fixed tunnels: `MOUNTAIN_CAVE_SCALE=26.0` horizontal wavelength, vertical 0.82x,
   `MOUNTAIN_CAVE_DENSITY=0.46` upper-tail carve (`0.5+0.85*(0.72*n1+0.28*n2)`, second octave 2.1x), giving arbitrary
   numbers/placements of openings. Above `poolY=baseY+5.5` carved noise is AIR; below it only noise pockets inside 2D
   pool-mask patches and at least `CAVE_WALL_MARGIN=4` inside the hull become WATER (contained cave pools). Features:
-  vanilla-block `RedwoodTreeFeature` (mangrove logs + persistent spruce cone tiers; single or giant 2x2; leaf Y uses
+  vanilla-block `RedwoodTreeFeature` (mangrove logs + ragged multi-tier crowns; giant 2x2 uses true `origin+1.0`
+  centre and radius 8.2..10, irregular 2/5-lobe tiers, upward cones, drooping skirts + branch logs; leaf Y uses
   `origin.getY()+y`) and `RedwoodBushFeature` (persistent plain/flowering azalea domes); biome JSON additionally uses
   vanilla tall grass/fern/flowers/berries/sugar cane/firefly bush and fixed brown-green grass/foliage effects.
   Seasonal tint is a future layer.
-- Shared rivers `RiverField`/`RiverCarver`: unbounded warped-noise level-set rivers (`WATER_Y=66`), width noise from
-  thin creek (~3 wide) to wide river (~19 wide), noise islands on wide stretches, smooth bank cut/fill in existing
-  chunk blocks, forest/desert bank styles, sparse Newton-projected rounded rock bridges (`BRIDGE_CELL=192`, chance
-  0.34, narrow stretches only). `RedwoodsChunkGenerator` uses `RiverCarver` in standalone mode; `CombinedSonariaChunkGenerator`
-  applies it globally to every biome chunk (Redwoods delegate built with `applyRivers=false`), so rivers connect across
-  biome borders. Standalone desert presets stay river-free.
+- Shared hydrology `RiverField`/`RiverCarver` is now feature-based, not one endless contour: lakes on
+  `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big
+  radius 15..24; one flat water level per lake from median rim terrain -1; lake islands); finite meandering cubic
+  rivers on `RIVER_CELL=176` chance 0.50*density (length 62..116, mostly thin half-width 1.65..3.1, rounded end pools;
+  water surface follows smoothed local terrain minus smoothly varying 0.85..2.2 offset; smooth height changes); lake
+  outlets chance 0.42*density start at flat lake level and blend smoothly to terrain-based river level over ~58% of
+  outlet length (lake-river connections; transitions in narrow channel). `RiverField(seed, TerrainHeight, Density)`
+  gets density 1.0 in Redwoods and 0.20 in desert regions of combined world, terrain = Redwoods base in forest /
+  Arch base in desert; RiverField instances cached per seed in generators. RiverCarver cuts/fills smooth banks
+  (`bankExtra=4.5+hw*1.4`), forest/desert surfaces; sparse rock bridges per standalone river (chance 0.16, narrow
+  vertices only). Standalone desert presets stay river-free.
 - Combined world routing now includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512, applyRivers=false)`;
   `AllModBiomesBiomeSource` auto-includes it (sorted biomes: arch, layered, redwoods). `normal.json` preset order:
   `all_biomes`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. Combined border corridor filters

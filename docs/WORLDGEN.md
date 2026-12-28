@@ -685,9 +685,10 @@ uses Minecraft's biome tint path and can follow its palette.
 
 ### 16.2 Redwoods generation (`RedwoodsField` / `RedwoodsChunkGenerator`)
 - Rolling base hills: `75 + 14*macro + 4.6*medium + 2.2*(ridge-0.55) + 1.1*detail` (~55..95).
-- Forest ponds: `POND_CELL=104`, `POND_CHANCE=0.32`, organic noise-warped shoreline like oases, radius 5..16, water
-  table from min rim at 32 points *1.48, bank clamped to `water+1..water+2.5`, no-leak outer blend up to 2.0; pond
-  material is mud/sand/clay/gravel; generator adds `SEAGRASS` and `LILY_PAD` in pond water after river carving.
+- Forest ponds/lakes: `POND_CELL=144`, `POND_CHANCE=0.26`, larger lake-like sizes (45% radius 9..14, 35% 14..20,
+  20% 20..27; aspect 0.55..0.97), arbitrary noise+3-lobe shoreline (`1 + 0.18*n1 + 0.09*n2 + 0.07*sin(3θ+phase)`,
+  clamped 0.78..1.30), deeper basin `water-2.2-min(2,radius*0.08)`, bank clamped to `water+1..water+2.5`, no-leak outer
+  blend up to 2.0; material mud/sand/clay/gravel; generator adds `SEAGRASS` and `LILY_PAD` after river carving.
 - Mountains: `MOUNTAIN_CELL=220`, `MOUNTAIN_CHANCE=0.46`. Each mountain is assembled from tilted primitives:
   - 1-3 tall vertical **cylinders** (radius 18..40, height ~28..65, each with an independent lean/tilt up to ±8 blocks);
   - 2-3 horizontal **rounded boxes** (slab layers, half-extents ~0.5-1.2x main radius, thickness ~2-4, rotated by
@@ -703,11 +704,13 @@ uses Minecraft's biome tint path and can follow its palette.
     Preview stats on seed 12345: ~36% air, ~2% water of hull voxels. Top surface rock gets moss/grass/podzol patches;
     cliff/side strata are horizontally banded stone/tuff/deepslate/mossy cobblestone/andesite.
 - Structures empty, no vanilla carvers. Spawn origin searches for dry calm forest within 6 chunk rings.
-- Features: `sonariaworld:redwood_tree` places single-trunk conifers (15-25 high) and giant 2x2-trunk redwoods
-  (24-35 high) from mangrove logs + layered persistent spruce-leaf cones (leaf positions use absolute
-  `origin.getY() + y`); `sonariaworld:redwood_bush` places small
-  persistent plain/flowering azalea leaf domes. Biome vegetation list also includes vanilla tall grass
-  (`patch_tall_grass_2`), taiga grass, large fern, flowers, flowers/mushrooms/pumpkin/sugar cane/berry/firefly bush.
+- Features: `sonariaworld:redwood_tree` places single-trunk conifers (16-26 high) and giant 2x2-trunk redwoods
+  (27-38 high) from mangrove logs + ragged multi-tiered persistent spruce foliage (leaf positions use absolute
+  `origin.getY() + y`). Giant crowns use the true 2x2 centre (`origin+1.0`) and wider radius (`8.2..10`), both get
+  irregular 2/5-lobe tier outlines, layered upward cones, hanging drooping skirts and short horizontal branch logs
+  so the underside is not a flat ceiling. `sonariaworld:redwood_bush` places small persistent plain/flowering azalea
+  leaf domes. Biome vegetation also includes vanilla tall grass (`patch_tall_grass_2`), taiga grass, large fern,
+  flowers, mushrooms, pumpkin, sugar cane, berry and firefly bush.
 - Combined biomes: `AllModBiomesBiomeSource` automatically includes `sonariaworld:redwoods`; `CombinedSonariaChunkGenerator`
   routes the `redwoods` path to `RedwoodsChunkGenerator` (configured with `borderGrid=512`, rivers disabled locally
   because combined applies `RiverCarver` globally). To keep new Redwoods/desert borders seamless, combined mode also:
@@ -715,25 +718,31 @@ uses Minecraft's biome tint path and can follow its palette.
   `nearBorder`), clears Layered lowland relief similarly, rejects Redwoods ponds/mountains near borders, and blends
   Redwoods `baseHeight` into `ArchDesertField.baseHeight` over a 48-block smoothstep band at region borders.
 
-### 16.3 Shared rivers (`RiverField` / `RiverCarver`)
-- Unbounded level-set network: warped 2D noise (`value=0.78*noise(warp*0.00125)+0.22*noise(warp*0.0031)`, warp ±72)
-  around `RIVER_LEVEL=0`; gradient magnitude converts value to approximate block distance to centreline, so chunks and
-  biome borders agree analytically. River water surface is fixed at `WATER_Y=66`.
-- Width noise makes mostly thin creeks (half-width ~1.65 -> ~3 blocks wide) that swell locally to wide rivers
-  (half-width up to ~9.5 -> ~19 blocks wide). Channel depth `2 + floor(halfWidth*0.34)`.
-- Islands: wide channels (`halfWidth>=4`) with island noise above 0.58 and `dist < 0.72*halfWidth` become raised
-  grass/sand islands (`WATER_Y+1..+4`), giving small islands inside broader rivers.
-- Banks: `bankWidth = halfWidth + 3 + 4*widthVar`; `RiverCarver` smoothly blends banks between the water edge and the
-  existing terrain (cutting/filling to a smooth slope, preserving style-appropriate surface), clearing channels through
-  any overhangs/formations and filling water/air; forest style uses grass/podzol/moss/coarse dirt, desert style uses
-  sand/sandstone; beds mix sand/gravel/clay/mud. Forest channels get sparse seagrass/lily pads.
-- Natural rock bridges: deterministic grid candidates (`BRIDGE_CELL=192`, chance 0.34) are Newton-projected onto the
-  river centreline; accepted only if the projected point lies in the cell interior, residual small, width <= 5.4
-  half-width (narrow stretches), giving sparse natural rounded stone arches across the river. Bridges use stone/
-  mossy-cobblestone/andesite in forest and sandstone/smooth-sandstone/stone in desert. No bridge blocks overwrite
-  existing solid terrain.
-- Applied to every chunk of `all_biomes` (across all biome borders and inside deserts/forest) and to standalone
-  `redwoods`; standalone desert presets intentionally remain river-free.
+### 16.3 Shared feature-based hydrology (`RiverField` / `RiverCarver`)
+- Not a single endless level-set line anymore. `RiverField(seed, TerrainHeight, Density)` builds independent finite
+  features deterministically on two coarse caches:
+  - **Lakes** on `LAKE_CELL=160`, chance `0.36*density`: round/medium (32%, radius 8..13), elongated (38%, long
+    radius 18..32, aspect 0.32..0.52) or big (30%, radius 15..24, aspect 0.72..1.02). Organic noise+3-lobe outline,
+    one flat water level per lake (median of 24 rim terrain samples - 1); small noise islands in larger lakes.
+  - **Finite rivers** on `RIVER_CELL=176`, chance `0.50*density`: 62..116 block cubic-Bezier meandering segments
+    with rounded end pools, thin mostly (half-width 1.65..3.1, occasionally 3.2..4.9), water surface per vertex =
+    smoothed terrain height at that vertex - smoothly varying offset `0.85..2.2` blocks (near ground, sometimes lower;
+    smooth height transitions along river). No fixed `WATER_Y`.
+  - **Lake outlets** (`OUTLET_CHANCE=0.42*density`): narrow rivers flowing out of a lake; surface starts exactly at
+    the flat lake level and blends smoothly over the first ~58% of the outlet toward local terrain-based river level.
+    This gives independent river-lake connections; lakes/rivers otherwise remain separate features.
+  - `Density` is 1.0 in Redwoods/standalone Redwoods, but only 0.20 in Arch/Layered desert regions of `all_biomes`,
+    so hydrology is common in forest and rare in deserts. `TerrainHeight` in combined mode uses Redwoods base height
+    inside Redwoods regions and Arch desert base height elsewhere, so water levels follow real terrain and avoid fixed-Y
+    abysses; river banks use `bankExtra = 4.5 + halfWidth*1.4` and `RiverCarver` cuts/fills smooth slopes preserving
+    style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone). Beds mix sand/gravel/clay/mud, forest
+    lakes/rivers get sparse seagrass/lily pads.
+  - **Bridges**: each standalone river has chance 0.16 to place one natural rounded rock bridge at a narrow vertex
+    (half-width <=4.7); sparse, not too many. Material stone/mossy-cobblestone/andesite in forest or
+    sandstone/smooth-sandstone/stone in desert; no existing solid blocks overwritten.
+  - `RiverField` instances are cached per seed in both Redwoods and combined generators (feature caches are
+    thread-safe), so features are computed once across chunks. Applied to every chunk of `all_biomes` and standalone
+    `redwoods`; standalone desert presets remain river-free.
 
 ## 17. Change history highlights (worldgen)
 
