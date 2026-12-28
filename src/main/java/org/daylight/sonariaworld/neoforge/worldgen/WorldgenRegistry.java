@@ -2,6 +2,7 @@ package org.daylight.sonariaworld.neoforge.worldgen;
 
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.neoforged.bus.api.IEventBus;
@@ -14,12 +15,16 @@ import org.daylight.sonariaworld.SonariaWorldCommon;
 public final class WorldgenRegistry {
     public static final DeferredRegister<MapCodec<? extends ChunkGenerator>> CHUNK_GENERATORS =
         DeferredRegister.create(Registries.CHUNK_GENERATOR, SonariaWorldCommon.MOD_ID);
+    public static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOME_SOURCES =
+        DeferredRegister.create(Registries.BIOME_SOURCE, SonariaWorldCommon.MOD_ID);
     public static final DeferredRegister<MapCodec<? extends Feature>> FEATURE_TYPES =
         DeferredRegister.create(Registries.FEATURE_TYPE, SonariaWorldCommon.MOD_ID);
 
     static {
         CHUNK_GENERATORS.register("arch_desert", () -> ArchDesertChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("layered_plateau_desert", () -> LayeredPlateauChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("all_biomes", () -> CombinedSonariaChunkGenerator.CODEC);
+        BIOME_SOURCES.register("all_mod_biomes", () -> AllModBiomesBiomeSource.CODEC);
         FEATURE_TYPES.register("palm_tree", () -> PalmTreeFeature.CODEC);
     }
 
@@ -28,6 +33,7 @@ public final class WorldgenRegistry {
 
     public static void register(IEventBus modEventBus) {
         CHUNK_GENERATORS.register(modEventBus);
+        BIOME_SOURCES.register(modEventBus);
         FEATURE_TYPES.register(modEventBus);
     }
 }

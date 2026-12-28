@@ -1,0 +1,96 @@
+package org.daylight.sonariaworld.neoforge.worldgen;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
+import org.daylight.sonariaworld.SonariaWorldCommon;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+
+/**
+ * Dynamic biome source that automatically includes every biome in the {@code sonariaworld} namespace.
+ *
+ * <p>Newly added mod biomes are picked up from the datapack biome registry without editing any preset JSON.
+ * The Overworld is split into 512x512 block regions (multiples of chunks, so no chunk straddles a biome border);
+ * region (cx, cz) uses {@code floorMod(cx + cz, biomeCount)} of the sorted mod-biome list, so every mod biome appears
+ * in a regular pattern and adjacent regions use different biomes whenever at least two exist.</p>
+ */
+public final class AllModBiomesBiomeSource extends BiomeSource {
+    /** Block size of one biome region; multiple of 16 so chunks never cross biome borders. */
+    public static final int REGION_BLOCKS = 512;
+
+    public static final MapCodec<AllModBiomesBiomeSource> CODEC = RecordCodecBuilder.mapCodec(
+        instance -> instance.group(
+            RegistryOps.retrieveGetter(Registries.BIOME)
+        ).apply(instance, AllModBiomesBiomeSource::new)
+    );
+
+    private final HolderGetter<Biome> getter;
+    private final List<Holder<Biome>> modBiomes;
+
+    public AllModBiomesBiomeSource(HolderGetter<Biome> getter) {
+        this.getter = getter;
+        List<Holder<Biome>> found = new ArrayList<>();
+        if (getter instanceof HolderLookup<Biome> lookup) {
+            List<Holder.Reference<Biome>> refs = lookup.listElements()
+                .filter(ref -> ref.key().identifier().getNamespace().equals(SonariaWorldCommon.MOD_ID))
+                .sorted(Comparator.comparing(ref -> ref.key().identifier().toString()))
+                .toList();
+            found.addAll(refs);
+        }
+        this.modBiomes = List.copyOf(found);
+    }
+
+    public HolderGetter<Biome> getter() {
+        return this.getter;
+    }
+
+    @Override
+    protected MapCodec<AllModBiomesBiomeSource> codec() {
+        return CODEC;
+    }
+
+    @Override
+    protected Stream<Holder<Biome>> collectPossibleBiomes() {
+        return this.modBiomes.stream();
+    }
+
+    /** Biome for a world block position; regions are 512x512 blocks and chunk-aligned. */
+    public Holder<Biome> biomeAtBlock(int blockX, int blockZ) {
+        return this.biomeAtQuart(QuartPos.fromBlock(blockX), QuartPos.fromBlock(blockZ));
+    }
+
+    /** Biome for a noise/quart position, using the chunk-aligned region grid. */
+    public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
+        return this.biomeAtQuart(quartX, quartZ);
+    }
+
+    private Holder<Biome> biomeAtQuart(int quartX, int quartZ) {
+        if (this.modBiomes.isEmpty()) {
+            throw new IllegalStateException("No sonariaworld biomes are loaded for " + SonariaWorldCommon.MOD_ID);
+        }
+        int blockX = quartX << 2;
+        int blockZ = quartZ << 2;
+        int cellX = Math.floorDiv(blockX, REGION_BLOCKS);
+        int cellZ = Math.floorDiv(blockZ, REGION_BLOCKS);
+        int index = Math.floorMod(cellX + cellZ, this.modBiomes.size());
+        return this.modBiomes.get(index);
+    }
+
+    @Override
+    public NoiseBiomeResolver createResolver(Climate.Sampler sampler) {
+        return (quartX, quartY, quartZ) -> this.biomeAtQuart(quartX, quartZ);
+    }
+}

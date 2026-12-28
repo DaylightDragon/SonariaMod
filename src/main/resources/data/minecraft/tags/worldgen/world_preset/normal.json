@@ -1,6 +1,7 @@
 {
   "values": [
-    "sonariaworld:arch_desert",
-    "sonariaworld:layered_plateau_desert"
+    "sonariaworld:all_biomes",
+    "sonariaworld:layered_plateau_desert",
+    "sonariaworld:arch_desert"
   ]
 }

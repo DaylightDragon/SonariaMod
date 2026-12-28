@@ -125,7 +125,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
             Util.backgroundExecutor().forName("sonariaLayeredPlateau"));
     }
 
-    private static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
         LayeredPlateauField field = new LayeredPlateauField(seed);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();

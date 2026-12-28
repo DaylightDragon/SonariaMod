@@ -148,7 +148,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         return CompletableFuture.supplyAsync(() -> buildChunk(chunk, seed), Util.backgroundExecutor().forName("sonariaArchDesert"));
     }
 
-    private static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
         ArchDesertField field = new ArchDesertField(seed);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
