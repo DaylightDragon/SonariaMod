@@ -214,10 +214,24 @@ public final class RiverCarver {
     }
 
     private static BlockState bankFillBlock(BankStyle style, int x, int y, int z) {
+        long h = mix(0xBA4C6F11L, x, y, z);
+        double roll = (h >>> 11) * 0x1.0p-53;
         if (style == BankStyle.FOREST) {
-            return ((x + y + z) & 3) == 0 ? GRAVEL : DIRT;
+            if (roll < 0.09) {
+                return GRAVEL;
+            }
+            if (roll < 0.12) {
+                return MOSSY_BRIDGE;
+            }
+            return DIRT;
         }
-        return ((x + y + z) & 3) == 0 ? SANDSTONE : SAND;
+        if (roll < 0.18) {
+            return SANDSTONE;
+        }
+        if (roll < 0.22) {
+            return GRAVEL;
+        }
+        return SAND;
     }
 
     private static BlockState shoreBlock(long seed, int x, int z, BankStyle style) {

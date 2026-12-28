@@ -31,10 +31,12 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,6 +60,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final LayeredPlateauChunkGenerator layeredDelegate;
     private final RedwoodsChunkGenerator redwoodsDelegate;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
+
+    private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods) {
+    }
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
@@ -120,7 +126,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 RiverCarver.carveChunk(built, rivers,
                     redwoods ? RiverCarver.BankStyle.FOREST : RiverCarver.BankStyle.DESERT);
-                this.applyBorderSurfaceOverride(built, biomePath);
+                this.applyBorderSurfaceOverride(built, biomePath, seed);
                 return built;
             },
             Util.backgroundExecutor().forName("sonariaCombined")
@@ -140,17 +146,17 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     }
 
     /**
-     * Biome borders cut through chunks at quart resolution; when a chunk was terrain-generated with the neighbouring
-     * biome's palette (desert sand vs Redwoods soil), convert the surface cap column-by-column to the actual local
-     * biome palette. Every material patch is therefore a real biome patch with its own vegetation and features;
-     * there is no material-only dithering that would create bare featureless islands.
+     * Biome borders cut through chunks; surface materials are rebuilt per block from the continuous block-resolution
+     * climate contour (smooth 1-block edge, no 4x4 quart stair-stepping) using the exact terrain palette formulas of
+     * the column's actual local biome. This removes the old hash-dithered sand/soil checkerboard while keeping every
+     * patch a real biome patch (the 4x4 feature/biome cells approximate the same contour around their centres).
      */
-    private void applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath) {
-        boolean chunkForest = chunkBiomePath.equals("redwoods");
+    private void applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath, long seed) {
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();
         LevelChunkSection[] sections = chunk.getSections();
+        SurfaceFields fields = null;
         for (LevelChunkSection section : sections) {
             section.acquire();
         }
@@ -159,8 +165,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 int x = minX + lx;
                 for (int lz = 0; lz < 16; lz++) {
                     int z = minZ + lz;
-                    boolean colForest = this.biomePathAtBlock(x, z).equals("redwoods");
-                    if (colForest == chunkForest) {
+                    String colPath = this.biomePathAtBlockSmooth(x, z);
+                    if (colPath.equals(chunkBiomePath) || !isKnownBiomePath(colPath)) {
                         continue;
                     }
                     int top = -1;
@@ -174,49 +180,13 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     if (top < 0 || getSectionState(chunk, sections, lx, top + 1, lz).is(Blocks.WATER)) {
                         continue;
                     }
-                    BlockState topState = getSectionState(chunk, sections, lx, top, lz);
-                    int h = Math.floorMod((x * 73856093) ^ (z * 19349663), 100);
-                    if (colForest) {
-                        if (!(topState.is(Blocks.SAND) || topState.is(Blocks.RED_SAND)
-                            || topState.is(Blocks.SANDSTONE) || topState.is(Blocks.RED_SANDSTONE))) {
-                            continue;
-                        }
-                        BlockState forestTop = h < 46 ? Blocks.GRASS_BLOCK.defaultBlockState()
-                            : (h < 68 ? Blocks.PODZOL.defaultBlockState()
-                                : (h < 83 ? Blocks.MOSS_BLOCK.defaultBlockState()
-                                    : (h < 93 ? Blocks.COARSE_DIRT.defaultBlockState()
-                                        : Blocks.ROOTED_DIRT.defaultBlockState())));
-                        setSectionState(chunk, sections, lx, top, lz, forestTop);
-                        for (int d = 1; d <= 3; d++) {
-                            BlockState below = getSectionState(chunk, sections, lx, top - d, lz);
-                            if (below.is(Blocks.SAND) || below.is(Blocks.RED_SAND) || below.is(Blocks.SANDSTONE)
-                                || below.is(Blocks.RED_SANDSTONE) || below.is(Blocks.SMOOTH_SANDSTONE)
-                                || below.is(Blocks.CUT_SANDSTONE) || below.is(Blocks.SMOOTH_RED_SANDSTONE)
-                                || below.is(Blocks.CUT_RED_SANDSTONE)) {
-                                setSectionState(chunk, sections, lx, top - d, lz,
-                                    (d == 2 && h > 60 ? Blocks.PODZOL.defaultBlockState()
-                                        : Blocks.DIRT.defaultBlockState()));
-                            }
-                        }
-                    } else {
-                        if (!(topState.is(Blocks.GRASS_BLOCK) || topState.is(Blocks.PODZOL)
-                            || topState.is(Blocks.MOSS_BLOCK) || topState.is(Blocks.COARSE_DIRT)
-                            || topState.is(Blocks.ROOTED_DIRT) || topState.is(Blocks.DIRT))) {
-                            continue;
-                        }
-                        BlockState sandTop = h < 56 ? Blocks.SAND.defaultBlockState()
-                            : (h < 86 ? Blocks.RED_SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState());
-                        setSectionState(chunk, sections, lx, top, lz, sandTop);
-                        for (int d = 1; d <= 3; d++) {
-                            BlockState below = getSectionState(chunk, sections, lx, top - d, lz);
-                            if (below.is(Blocks.GRASS_BLOCK) || below.is(Blocks.PODZOL) || below.is(Blocks.MOSS_BLOCK)
-                                || below.is(Blocks.COARSE_DIRT) || below.is(Blocks.ROOTED_DIRT)
-                                || below.is(Blocks.DIRT)) {
-                                setSectionState(chunk, sections, lx, top - d, lz,
-                                    (d == 1 ? Blocks.SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState()));
-                            }
-                        }
+                    if (!isSurfaceBlock(getSectionState(chunk, sections, lx, top, lz))) {
+                        continue;
                     }
+                    if (fields == null) {
+                        fields = this.surfaceFields.computeIfAbsent(seed, this::createSurfaceFields);
+                    }
+                    this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, colPath, fields);
                 }
             }
         } finally {
@@ -226,6 +196,92 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         }
     }
 
+    private void applyColumnSurface(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz,
+                                    int x, int z, int top, String colPath, SurfaceFields fields) {
+        switch (colPath) {
+            case "redwoods" -> {
+                RedwoodsField.ColumnPlan plan = fields.redwoods().planColumn(x, z, List.of(), List.of());
+                int shift = plan.topSolid() - top;
+                this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
+                    RedwoodsChunkGenerator.blockState(fields.redwoods().terrainMaterial(plan, x, y + shift, z)));
+            }
+            case "layered_plateau_desert" -> {
+                LayeredPlateauField.ColumnPlan plan = fields.layered().planColumn(x, z);
+                int shift = plan.topSolid() - top;
+                this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
+                    ArchDesertChunkGenerator.blockState(fields.layered().terrainMaterial(plan, x, y + shift, z)));
+            }
+            case "arch_desert" -> {
+                ArchDesertField.ColumnPlan plan = fields.arch().planColumn(x, z, List.of());
+                int shift = plan.topSolid() - top;
+                this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
+                    ArchDesertChunkGenerator.blockState(fields.arch().terrainMaterial(plan, x, y + shift, z)));
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void applySurfaceLayer(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz, int top,
+                                   java.util.function.IntFunction<BlockState> stateAtY) {
+        for (int d = 0; d <= 5; d++) {
+            int y = top - d;
+            if (y <= RedwoodsField.MIN_Y) {
+                break;
+            }
+            BlockState existing = getSectionState(chunk, sections, lx, y, lz);
+            if (d > 0 && !isSubsurfaceBlock(existing)) {
+                break;
+            }
+            BlockState target = stateAtY.apply(y);
+            if (target == null || target.isAir() || target.is(Blocks.WATER) || target.is(Blocks.LAVA)) {
+                if (d == 0) {
+                    return;
+                }
+                break;
+            }
+            if (!existing.equals(target)) {
+                setSectionState(chunk, sections, lx, y, lz, target);
+            }
+        }
+    }
+
+    private SurfaceFields createSurfaceFields(long seed) {
+        return new SurfaceFields(
+            new ArchDesertField(seed),
+            new LayeredPlateauField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
+            new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS));
+    }
+
+    private static boolean isKnownBiomePath(String path) {
+        return path.equals("redwoods") || path.equals("layered_plateau_desert") || path.equals("arch_desert");
+    }
+
+    private static boolean isSurfaceBlock(BlockState state) {
+        return isSoilBlock(state) || isSandFamily(state);
+    }
+
+    private static boolean isSubsurfaceBlock(BlockState state) {
+        return isSoilBlock(state) || isSandFamily(state) || isRockFill(state);
+    }
+
+    private static boolean isSoilBlock(BlockState state) {
+        return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.MOSS_BLOCK)
+            || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.DIRT);
+    }
+
+    private static boolean isSandFamily(BlockState state) {
+        return state.is(Blocks.SAND) || state.is(Blocks.RED_SAND)
+            || state.is(Blocks.SANDSTONE) || state.is(Blocks.RED_SANDSTONE)
+            || state.is(Blocks.SMOOTH_SANDSTONE) || state.is(Blocks.CUT_SANDSTONE)
+            || state.is(Blocks.SMOOTH_RED_SANDSTONE) || state.is(Blocks.CUT_RED_SANDSTONE);
+    }
+
+    private static boolean isRockFill(BlockState state) {
+        return state.is(Blocks.STONE) || state.is(Blocks.TUFF) || state.is(Blocks.DEEPSLATE)
+            || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY) || state.is(Blocks.MUD)
+            || state.is(Blocks.ANDESITE) || state.is(Blocks.MOSSY_COBBLESTONE);
+    }
     private static BlockState getSectionState(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz) {
         if (chunk.isOutsideBuildHeight(y)) {
             return Blocks.AIR.defaultBlockState();
@@ -251,6 +307,13 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return new RiverField(seed, terrain, density);
     }
 
+    private String biomePathAtBlockSmooth(int blockX, int blockZ) {
+        if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
+            return all.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse("");
+        }
+        return "arch_desert";
+    }
     private String biomePathAtBlock(int blockX, int blockZ) {
         if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
             return all.biomeAtBlock(blockX, blockZ).unwrapKey()

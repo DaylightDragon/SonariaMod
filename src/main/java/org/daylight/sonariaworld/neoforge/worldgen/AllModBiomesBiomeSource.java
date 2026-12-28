@@ -75,6 +75,22 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
         return this.biomeAtQuart(QuartPos.fromBlock(blockX), QuartPos.fromBlock(blockZ));
     }
 
+    /**
+     * Block-resolution biome holder from the same continuous climate contour; used for visual surface materials so
+     * the ground-colour border is smooth at block resolution instead of stair-stepping along 4x4 quart cells.
+     */
+    public Holder<Biome> biomeAtBlockSmooth(int blockX, int blockZ) {
+        List<Holder<Biome>> biomes = this.modBiomes();
+        if (biomes.isEmpty()) {
+            throw new IllegalStateException("No sonariaworld biomes are loaded for " + SonariaWorldCommon.MOD_ID);
+        }
+        if (BiomeBorderField.biomeCount() != biomes.size()) {
+            BiomeBorderField.setBiomeCount(biomes.size());
+        }
+        int index = BiomeBorderField.biomeIndexAt(blockX + 0.5, blockZ + 0.5, REGION_BLOCKS, biomes.size());
+        return biomes.get(index);
+    }
+
     /** Biome for a noise/quart position; continuous warped cell layout, no chunk-edge quantisation. */
     public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
         return this.biomeAtQuart(quartX, quartZ);
@@ -88,7 +104,9 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
         if (BiomeBorderField.biomeCount() != biomes.size()) {
             BiomeBorderField.setBiomeCount(biomes.size());
         }
-        int index = BiomeBorderField.biomeIndexAt(quartX * 4.0, quartZ * 4.0, REGION_BLOCKS, biomes.size());
+        // Sample the quart-cell centre so the 4x4 biome cells approximate the continuous climate contour.
+        int index = BiomeBorderField.biomeIndexAt(quartX * 4.0 + 2.0, quartZ * 4.0 + 2.0,
+            REGION_BLOCKS, biomes.size());
         return biomes.get(index);
     }
 

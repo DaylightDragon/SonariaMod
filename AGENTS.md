@@ -156,17 +156,20 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses three smooth climate noises
   (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, weights 0.6336/0.2464/0.12; the 64-block octave creates ragged
   interlocking border fingers/lobes); each loaded mod biome gets a centre on a radius-0.58 circle and the nearest
-  centre wins per column (continuous quart resolution in `AllModBiomesBiomeSource`). Border distance =
+  centre wins; quart cells sample their centre while surface materials use the same climate contour continuously at
+  block resolution (`biomeAtBlockSmooth`) so ground-colour borders are smooth 1-block organic edges, not 4x4 stairs.
+  Border distance =
   (d2-d1)/(2|centres|) climate margin divided by analytic climate gradient. Combined border corridors: Arch
   formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32; Redwoods baseHeight equals Arch
   base for first 24 blocks actual border then blends 48. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
-  converts soil/sand surface caps in mixed chunks column-by-column to the actual local biome palette (grass/podzol/
-  moss vs sand/red-sand/sandstone); runs after `RiverCarver` so banks match the local biome. There is **no**
-  material-only border dithering: every patch is a real biome patch with its own vegetation/features (no bare
-  featureless islands); border shape comes from the ragged climate contour, not chunk edges. Continuous quart biome
-  lookup drives grass tint/features. Commands `/sonaria worldgen redwood|redwoodpond [cellRadius]` teleport to
-  mountain/pond. Water banks use `shoreY = waterY` (river/lake carver) and pond/oasis bank minima `waterLevel` so
-  shores are often flush with water surface.
+  fills mixed-chunk columns from the exact terrain-material formulas of the smooth local biome's cached field
+  (`RedwoodsField`/`ArchDesertField`/`LayeredPlateauField`, top 6 layers, no hash sand palette); runs after
+  `RiverCarver` so banks match the local biome. There is **no** material-only border dithering: every patch is a
+  real biome patch with its own vegetation/features (no bare featureless islands); border shape comes from the
+  ragged climate contour, not chunk edges. Continuous quart biome lookup drives grass tint/features. Commands
+  `/sonaria worldgen redwood|redwoodpond [cellRadius]` teleport to mountain/pond. Water banks use `shoreY = waterY`
+  (river/lake carver) and pond/oasis bank minima `waterLevel` so shores are often flush with water surface;
+  `RiverCarver.bankFillBlock` uses scattered hash inclusions, not a periodic modulo checkerboard.
   Combined routing still includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512, applyRivers=false)`;
   `normal.json` preset order: `all_biomes`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile

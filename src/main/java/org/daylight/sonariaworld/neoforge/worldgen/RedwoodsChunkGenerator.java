@@ -160,6 +160,11 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
         return new RiverField(seed, sampler::baseHeight, (x, z) -> 1.0);
     }
 
+    /** Maps a Redwoods material id to its block state (null for ids that have no dedicated state). */
+    static BlockState blockState(int material) {
+        return material >= 0 && material < STATES.length ? STATES[material] : null;
+    }
+
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
         RedwoodsField sampler = new RedwoodsField(seed, 0);
         RiverField rivers = new RiverField(seed, sampler::baseHeight, (x, z) -> 1.0);

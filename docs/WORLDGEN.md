@@ -649,17 +649,20 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   weights 0.6336/0.2464/0.12; the 64-block octave forms ragged interlocking border fingers/lobes, while the sample
   area had no tiny sub-8-block biome pockets) map every column to 2D climate space; deterministic biome centres are placed around a circle (radius 0.58) for
   each currently loaded mod biome and the nearest centre wins. This gives irregular organic regions/islands with no
-  grid and no chunk alignment (continuous quart resolution in `AllModBiomesBiomeSource`). Nearest-vs-second-nearest
+  grid and no chunk alignment. `AllModBiomesBiomeSource.biomeAtQuart` samples each 4x4 quart-cell centre; the same
+  climate contour is also evaluated continuously per block (`biomeAtBlockSmooth`) for surface materials, so the
+  ground-colour border is a smooth 1-block organic edge instead of 4x4 stair steps (smooth vs quart cell agreement
+  mismatch is only ~0.3% of blocks, thin fringe slivers). Nearest-vs-second-nearest
   climate distance divided by the analytic climate gradient gives approximate real-space border distance; feature
   corridors and height blending use that distance: Arch drops formations within `BORDER_FORMATION_CLEARANCE = 12`
   and oases within `reach+24` of a real border, Layered omits plateaus/tunnels within `BORDER_CLEARANCE = 32`,
   Redwoods rejects ponds/mountains within ~32+reach of a border and sets `baseHeight` to Arch's desert base for
   the first `BORDER_WARP_FLAT = 24` blocks of border, blending to raw Redwoods height over the next 48
-  (`BORDER_BLEND`). `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` converts ground soil/sand caps
-  column-by-column to the actual local biome palette (grass/podzol/moss vs sand/red-sand/sandstone) in mixed chunks,
-  and runs after river carving so river/lake banks also match the local biome. There is deliberately **no**
-  material-only dithering across borders: every vegetation patch is a real biome patch (from the ragged climate
-  contour) with its own grass/plants/bushes/trees/palms, avoiding bare featureless green islands in desert.
+  (`BORDER_BLEND`). `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` fills mixed-chunk columns (where the
+  smooth local block biome differs from the chunk-centre delegate biome) from the exact terrain-material formulas of
+  that local biome's cached field (`RedwoodsField`/`ArchDesertField`/`LayeredPlateauField`), top 6 layers, matching
+  palettes seamlessly instead of hash-random sand/soil; runs after river carving so river/lake banks also match the
+  local biome. No material-only dithering: biome patches are real biome cells with their own vegetation/features.
   `getBaseColumn` mirrors clearance filters. Rivers cross borders continuously. Standalone presets keep `borderGrid=0`.
 
 - `WorldgenRegistry` now registers `BIOMES_SOURCES` (`Registries.BIOME_SOURCE`) alongside chunk generators; both
@@ -750,7 +753,8 @@ uses Minecraft's biome tint path and can follow its palette.
     inside Redwoods regions and Arch desert base height elsewhere, so water levels follow real terrain and avoid fixed-Y
     abysses; river banks use `bankExtra = 4.5 + halfWidth*1.4` and `RiverCarver` cuts/fills smooth slopes preserving
     style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone) with shoreY = waterY so banks are often flush
-    with the water instead of one block higher. Beds mix sand/gravel/clay/mud, forest
+    with the water instead of one block higher. Bank fill uses scattered hash-based gravel/mossy/stone inclusions
+    (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay/mud, forest
     lakes/rivers get sparse seagrass/lily pads.
   - **Bridges**: each standalone river has chance 0.16 to place one natural rounded rock bridge at a narrow vertex
     (half-width <=4.7); sparse, not too many. Material stone/mossy-cobblestone/andesite in forest or
