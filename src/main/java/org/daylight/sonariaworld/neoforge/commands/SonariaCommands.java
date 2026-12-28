@@ -35,6 +35,7 @@ import org.daylight.sonariaworld.common.player.SessionService;
 import org.daylight.sonariaworld.common.player.SpawnService;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
 import java.util.List;
@@ -145,7 +146,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("oasis")
                         .executes(ctx -> gotoOasis(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoOasis(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoOasis(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("plateau")
+                        .executes(ctx -> gotoPlateau(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoPlateau(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -154,7 +159,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -425,6 +430,32 @@ public final class SonariaCommands {
             "Nearest formation [%s] at (%.0f, y~%.0f, %.0f), main cups=%d, size=%.0fx%.0f, height=%.0f. Teleported to a viewpoint (%.0f, %.0f).",
             site.style, site.centerX, field.baseHeight((int) site.centerX, (int) site.centerZ), site.centerZ,
             site.cupCount(), site.radiusU * 2.0, site.radiusV * 2.0, site.height, viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoPlateau(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        LayeredPlateauField field = new LayeredPlateauField(level.getSeed());
+        LayeredPlateauField.PlateauSite site = field.nearestPlateau(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        if (site == null) {
+            source.sendFailure(Component.literal("No layered plateau found within " + cellRadius + " grid cells"));
+            return 0;
+        }
+        double angle = 0.65;
+        double distance = site.radius * 1.85 + 24.0;
+        double viewX = site.centerX + Math.cos(angle) * distance;
+        double viewZ = site.centerZ + Math.sin(angle) * distance;
+        int blockX = (int) Math.floor(viewX);
+        int blockZ = (int) Math.floor(viewZ);
+        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
+        double viewY = Math.max(topY + 1, LayeredPlateauField.SEA_LEVEL) + 0.5;
+        float yawToPlateau = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yawToPlateau, 10.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest layered plateau at (%.0f, y=%d..%d, %.0f), radius=%.0f, lobes=%d, levels=%d. Teleported to (%.0f, %.0f).",
+            site.centerX, site.baseY, site.topY, site.centerZ, site.radius, site.lobeCount(), site.levels, viewX, viewZ
         )), false);
         return 1;
     }

@@ -30,17 +30,23 @@ how the pieces fit together, which numbers are tuned, and what to watch out for 
 | --- | --- |
 | `src/main/java/org/daylight/sonariaworld/common/worldgen/ArchDesertField.java` | Pure-Java analytic model: height, mountain potential, oases, materials, formation sites, cups, aprons, network rock scaffold, tuning, keep-mask. No Minecraft imports. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/ArchDesertChunkGenerator.java` | NeoForge `ChunkGenerator`: material ID → `BlockState`, chunk fill order, `getBaseColumn`, spawn origin, empty structure state. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/PalmTreeFeature.java` | Custom `sonariaworld:palm_tree` feature made from vanilla blocks near oasis water. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/PalmTreeFeature.java` | Custom `sonariaworld:palm_tree` feature made from vanilla blocks near oasis/pond water. |
+| `src/main/java/org/daylight/sonariaworld/common/worldgen/LayeredPlateauField.java` | Pure-Java analytic model for the **Layered Plateau Desert** variation: dunes, nested noisy terrace potential, unequal risers, rare intermediate shelves, density-controlled dry erosion, flush bench ponds. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/LayeredPlateauChunkGenerator.java` | Chunk generator for the plateau variation (`sonariaworld:layered_plateau_desert`); shared palette/states, empty structures, no carvers. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codec (`sonariaworld:arch_desert`) and feature type (`sonariaworld:palm_tree`). |
 | `src/main/java/org/daylight/sonariaworld/SonariaWorldNeoForge.java` | Mod entry point; calls `WorldgenRegistry.register(modEventBus)`. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis [cellRadius]` teleports for in-game inspection. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis|plateau [cellRadius]` teleports for in-game inspection. |
 | `src/main/resources/data/sonariaworld/worldgen/biome/arch_desert.json` | Biome attributes, empty carvers, ore + desert vegetation features including `sonariaworld:palm_tree`. |
+| `src/main/resources/data/sonariaworld/worldgen/biome/layered_plateau_desert.json` | Biome JSON for the plateau variation (same desert ores/vegetation + palm feature, empty carvers). |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/arch_desert.json` | Isolated test preset `sonariaworld:arch_desert` (Overworld fixed biome + custom generator; Nether/End vanilla). |
+| `src/main/resources/data/sonariaworld/worldgen/world_preset/layered_plateau_desert.json` | Isolated test preset `sonariaworld:layered_plateau_desert` (Overworld fixed biome + plateau generator; Nether/End vanilla). |
 | `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Adds the preset to the Create World list. |
 | `src/main/resources/data/sonariaworld/worldgen/feature/palm_tree.json`, `.../placed_feature/palm_tree.json` | Palm feature + placement: 4 attempts, in-square, `OCEAN_FLOOR_WG` heightmap, biome filter. |
 
-Registries: chunk generator codec id `sonariaworld:arch_desert`; feature type id
-`sonariaworld:palm_tree`; biome `sonariaworld:arch_desert`; world preset `sonariaworld:arch_desert`.
+Registries: chunk generator codec ids `sonariaworld:arch_desert` and `sonariaworld:layered_plateau_desert`;
+feature type id `sonariaworld:palm_tree`; biomes `sonariaworld:arch_desert` and
+`sonariaworld:layered_plateau_desert`; world presets `sonariaworld:arch_desert` and
+`sonariaworld:layered_plateau_desert` (both in the normal world-preset tag, lang keys in `en_us.json`).
 
 ## 3. Coordinate system and material IDs
 
@@ -335,9 +341,9 @@ javac -d "$tmp\classes" `
   pitch 55° are the standard sanity pair (`targetFrac` 0.24 low / 0.40 high, `pxPerBlock` 4.6).
 - `PotStat.java` — mountain potential coverage stats over ±600 blocks; `NoiseStat.java` / `Dbg.java` /
   `IsoPreview.java` optional diagnostics.
-- In-game: `/sonaria worldgen arch|oasis [cellRadius]` teleports to a viewpoint near nearest main formation
-  (accepts only main `ARCH` formations) or oasis; `/locate biome sonariaworld:arch_desert` works because preset
-  uses fixed biome source.
+- In-game: `/sonaria worldgen arch|oasis|plateau [cellRadius]` teleports to a viewpoint near nearest main formation
+  (accepts only main `ARCH` formations), oasis, or layered plateau; `/locate biome sonariaworld:arch_desert` and
+  `/locate biome sonariaworld:layered_plateau_desert` work because preset uses fixed biome source.
 
 Visual acceptance checklist before commit:
 - low-pitch turntable looks like connected arch/vault/mountain masses with large openings, no confetti noise;
@@ -372,7 +378,111 @@ Current known caveats:
   gates and scales everything; if formations still feel too isolated, stretch/sculpt `mountainWave` or widen
   foothill/proto-mountain thresholds rather than only enlarging cups.
 
-## 14. Change history highlights (worldgen)
+## 14. Layered Plateau Desert variation
+
+A second isolated biome/preset variation with its own analytic field and chunk generator:
+
+- **Preset:** `sonariaworld:layered_plateau_desert` (Overworld generator `sonariaworld:layered_plateau_desert` with fixed
+  biome `sonariaworld:layered_plateau_desert`; listed in the normal preset tag; same biome features as Arch Desert,
+  empty carvers, no vanilla structures).
+- **Files:** `common/worldgen/LayeredPlateauField.java`, `neoforge/worldgen/LayeredPlateauChunkGenerator.java`;
+  reuses the shared material-id/block-state mapping (`ArchDesertChunkGenerator.blockState`), the sandstone palette
+  (`ArchDesertField.strataMaterial`/`sandstoneMaterial`) and `PalmTreeFeature`. The Arch Desert generator/field are
+  unchanged.
+
+### 14.1 Dunes, plateau sites and lobes
+
+- Base dunes: domain-warped macro/hill/ridge/hummock noise around mean 68 (no mountain potential/foothills):
+  `68 + 10.5*macro + 3.2*hills + 2.0*(ridge-0.55) + 1.3*(humRidge^2-0.38) + 0.35*hum2`.
+- Coarse grid `PLATEAU_CELL = 170`, `PLATEAU_CHANCE = 0.68`, centre jitter ±28. Sizes: 22% small radius 30–46,
+  50% medium 46–76, 28% large 76–108 blocks; ellipse aspect 0.66–1.28. Each site has a main lobe plus 0–2 satellite
+  lobes (65% chance of at least one) offset 0.48–0.82 × radius with radius 0.36–0.68 × main and lower level count.
+- `baseY` = floor of average dune height at site centre + 8 ring points (0.7R), so terraces merge with local dunes.
+- Main levels: 3–5 total (`round(2.3 + radius/62 + rand*0.9)`, clamped 3..5) — deliberately few, bold tiers.
+  `baseStep = 9..13`; each riser is independently jittered to **6–16 blocks**
+  (`clamp(baseStep + rand*11 - 5, 6, 16)`), so floor heights inside one plateau are unequal and vary from site to site.
+
+### 14.2 Nested noisy terrace potential (different shape per level)
+
+Instead of scaling one ellipse, each lobe computes a continuous potential `P` in level units:
+
+1. Rotate to lobe frame; `rad = sqrt((u/radius)^2 + (v/(radius*aspect))^2)`.
+2. Outer field: radius-scaled noise warps the contours:
+   `W = rad + 0.24*noise2(nx*1.7 + off1) + 0.09*noise2(nx*3.4 + off2)` with `nx = (rawX-cx)/radius`;
+   `outerLevel = levels * smoothstep(1.08, 0.55, W)` (early out below 0.10). The broad smoothstep end (0.55, not 0.12)
+   keeps the top rim continuous and wide instead of isolated top spires.
+3. Inner bowl field around a shifted, independently rotated/elliptical centre
+   (offset 0.04–0.15R, radius 0.38–0.56R, aspect 0.78–1.22×, yaw ±0.6 rad):
+   `WI = radI + 0.18*noise2(inx*1.9+off) + 0.05*noise2(inx*3.8+off)`;
+   `innerValue = innerLevel + (levels-innerLevel)*smoothstep(0,1,WI)`, with `innerLevel` = 12–38% of levels (≥1).
+4. `P = min(outerLevel, innerValue)`; main floor `k = floor(P + 0.5)` clamped to levels; `terraceY = levelY[k]`.
+   `P` is a min of smooth fields, so superlevel sets are nested: higher footprints are guaranteed contained in lower
+   ones, yet each contour is a different noisy level set, so lower tiers have genuinely different shapes under the
+   upper plateau. Multiple lobes merge by `max(terraceY)`. No high-frequency wobble is added to P (no 1-block spires);
+   quick radius is `1.52 * radius * max(1, aspect)` and query margin is 260 blocks.
+
+### 14.3 Partial intermediate shelves (rare, density-gated noise)
+
+Each lobe selects up to 2 risers (3 when levels >= 5), with 62% probability and riser >= 8, to get a partial
+intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] + clamp(round(riser*f), 2, riser-2)`,
+`f = 0.32–0.68`). On the lower floor (floor `k`), directly below upper riser `k+1`:
+
+- Separate `gate = clamp(0.5 + 0.5*noise2(rawX*0.045+off, rawZ*0.045+off), 0, 1)` (fixed ~22-block scale).
+- `shelfWidth = 0.36 * smoothstep(SHELF_THRESHOLD, SHELF_PEAK, gate)`; if `P >= (k+1) - 0.5 - shelfWidth`, the column
+  returns `midY[k+1]` instead of `levelY[k]`. The shelf hugs the upper cliff, its outward width grows with gate noise,
+  and it disappears below threshold — an intermediate layer at a random in-between height appearing only in patches.
+- **Density control:** `SHELF_DENSITY = 0.16` (approx. share of cliff/riser area getting a shelf),
+  `SHELF_CORE_DENSITY = 0.04` (widest shelves); thresholds come from a normal-quantile approximation calibrated to the
+  [0,1] remapped Perlin distribution (mean 0.50, sigma 0.11). Lower density = rarer shelves at the same patch scale.
+- Shelves take part in normal terrace logic (materials, erosion, even ponds when wide enough).
+
+### 14.4 Small-scale dry erosion on flat benches (density-controlled, [0,1] noise)
+
+- `erosionNoise01(x,z)` is clamped to **exactly [0,1]**:
+  `0.78*remap(noise2(x*0.075+.., z*0.075+..)) + 0.22*remap(noise2(x*0.170+.., z*0.170+..))` (small-scale octaves,
+  remap = `clamp(0.5 + 0.5*noise, 0, 1)`). Measured range over sample grid: ~0.11..0.90.
+- Density knobs: `EROSION_DENSITY = 0.08` target share of flat terrace area affected; `EROSION_THRESHOLD` is derived
+  from the noise quantile (~0.6546 for current settings). `EROSION_CORE_DENSITY = 0.02` gives the core noise level;
+  `EROSION_MAX_DEPTH = 2`.
+- Depth profile: inside a patch (`n > threshold`), `t = clamp((n-threshold)/(peak-threshold), 0, 1)`,
+  `depth = min(2, ceil(smoothstep(0,1,t) * 2))`. Patch edges are 1 block deep, cores up to 2 blocks deep — shallower at
+  edges, deeper toward the middle where erosion has cut in. Applied only to non-pond/non-shore terrace columns:
+  `topSolid = max(groundY, terraceY - depth)`, so erosion never digs below the local dune floor.
+- Same density idea as cave windows: a noise with a fixed spatial scale appears only in a controlled rare tail of its
+  distribution; changing density changes coverage, not feature size.
+
+### 14.5 Periodic small ponds on flat benches
+
+- Pond grid `POND_CELL = 28`, `POND_CHANCE = 0.70`, jitter ±6, desired radius 2.6–5.4, aspect 0.78–1.25, random
+  rotation; noisy outline `q = rad * (1 + 0.15*noise2(px*0.095+..) + 0.07*noise2(px*0.22+..))`.
+- Validity: candidate centre must be an active terrace. Flat-bench availability is measured along 12 rays (0.75 block
+  steps up to `desiredRadius*1.36`); every sample must stay on the same terrace top and terrace flag. The pond shrinks
+  to fit: `radius = min(desired, safeDistance/1.36)`; reject below 1.85. No overlap because cell spacing > max pond
+  diameter.
+- Flush water: water level = bench top Y (`waterLevel = benchY`); basin floor = `benchY - 2 - extra`,
+  `extra = floor(smoothstep(0, 0.90, 1 - q) * 2)`, giving 2–4 blocks of water (deepest at centre). Columns with
+  `q < 1.45` and matching bench height get a 2-block SAND shore; the deepest pond bottom gets CLAY. Ponds are cached
+  per cell; basins are fully enclosed, no leaks.
+- Shore SAND lets vanilla desert vegetation and `sonariaworld:palm_tree` place naturally around ponds.
+
+### 14.6 Materials, generator and commands
+
+- Dunes: pale/red sand cap 2–4 blocks + strata below; steep flank exposure as in Arch Desert.
+- Terraces: sand patches from low-frequency noise (1–2 blocks, SAND/RED_SAND) or a flat caprock top from
+  `terraceCapMaterial` (broad noise: RED_SANDSTONE / SMOOTH_SANDSTONE / SANDSTONE), with full `strataMaterial` layers
+  below so cliffs show layered bands. Pond basin overrides with SAND/CLAY.
+- `LayeredPlateauChunkGenerator`: same empty structures/carvers policy, async chunk build, terrain fill from MIN_Y
+  through top/water, water post-processing, `getBaseColumn` mirror, vanilla mob spawning. `getOrigin` tries calm dune
+  chunks just outside the nearest plateau complex (`radius*1.55+20`) so spawn looks toward terraces, then falls back
+  to scanning rings for non-terrace dry sand.
+- Command: `/sonaria worldgen plateau [cellRadius]` teleports beside the nearest plateau and reports centre,
+  base/top Y, radius, lobes, levels.
+- Temp preview tools (uncommitted): `PlateauPreview <seed> <outDir> <size>` -> `plateau_map_<seed>.png` + stats
+  (plateau counts/sizes, terrace coverage, pond columns/valid sites, Y range); `PlateauTurntable <seed> <outDir>
+  <views> <pitch> <targetFrac> <pxPerBlock> <tag> [cellX cellZ]` -> `ptt_<seed>_<tag>.png` raycast turntable around
+  nearest/specified plateau cell. Recompile against `LayeredPlateauField.java` like the Arch preview tools.
+
+## 15. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
 - `ebe975c`, `56a9709`, `9a4f356`, `7b1aa56`, `806dcb8`, `f8158a7`: iterative cup tiers, carving, connectivity,
@@ -382,3 +492,7 @@ Current known caveats:
 - `8bbc655` enlarged scaffold wavelength/frequencies, removed medium additive and fine noise layers.
 - `3b45b52` stretched mountain potential wave, added amplitude envelope, stronger foothills, proto-mountain
   sandstone hills on transition slopes.
+- Added `Layered Plateau Desert` biome variation: independent preset/generator/field with unequal stepped terrace
+  heights (3–5 levels, 6–16 block risers), nested noisy plateau shapes (different shape per level, lower contains
+  upper), density-gated rare intermediate shelves, density-gated 1–2 block bench erosion using [0,1] noise, and
+  periodic flat-bench pond network; documented in section 14 above.

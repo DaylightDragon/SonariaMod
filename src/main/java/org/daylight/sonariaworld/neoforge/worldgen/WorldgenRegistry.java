@@ -19,6 +19,7 @@ public final class WorldgenRegistry {
 
     static {
         CHUNK_GENERATORS.register("arch_desert", () -> ArchDesertChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("layered_plateau_desert", () -> LayeredPlateauChunkGenerator.CODEC);
         FEATURE_TYPES.register("palm_tree", () -> PalmTreeFeature.CODEC);
     }
 

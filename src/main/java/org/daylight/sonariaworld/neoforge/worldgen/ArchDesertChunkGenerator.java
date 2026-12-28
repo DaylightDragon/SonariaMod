@@ -71,6 +71,11 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         return states;
     }
 
+    /** Shared material-id to block-state mapping for the Sonaria desert biome variants. */
+    static BlockState blockState(int material) {
+        return STATES[material];
+    }
+
     public ArchDesertChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
     }

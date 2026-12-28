@@ -1,0 +1,927 @@
+package org.daylight.sonariaworld.common.worldgen;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Pure analytic world description for the "Layered Plateau Desert" biome variation.
+ *
+ * <p>Independent from {@link ArchDesertField} terrain (only the shared vanilla sandstone palette and noise helper
+ * are reused). It describes a dune desert interrupted by occasional layered sandstone plateaus of arbitrary size:
+ * stepped terraces rise on the outside to a broad rim, then step back down inside toward a central basin. Small
+ * closed ponds sit on flat terrace benches.</p>
+ *
+ * <p>Terrain uses a continuous noisy terrace potential per plateau lobe: outer and inner basin level sets are
+ * nested, so lower footprints automatically contain higher ones while each contour has its own organic shape.
+ * Quantised floors have deliberately unequal riser heights (6-16 blocks); selected risers spawn partial
+ * intermediate shelves in sparse noise-gated patches at random heights, and flat benches get small dry erosion
+ * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. Every column is deterministic
+ * for the world seed.</p>
+ */
+public final class LayeredPlateauField {
+    public static final int MIN_Y = -64;
+    public static final int GEN_DEPTH = 384;
+    public static final int MAX_Y = MIN_Y + GEN_DEPTH - 1;
+    public static final int SEA_LEVEL = 63;
+
+    /** Coarse grid of plateau complexes; each cell holds one main plateau plus 0-2 attached satellite lobes. */
+    public static final int PLATEAU_CELL = 170;
+    public static final double PLATEAU_CHANCE = 0.68;
+    /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
+    private static final int PLATEAU_QUERY_MARGIN = 260;
+
+    /** Periodic small ponds on flat terrace benches. */
+    public static final int POND_CELL = 28;
+    public static final double POND_CHANCE = 0.70;
+    private static final int POND_QUERY_MARGIN = 16;
+
+    private static final int CACHE_LIMIT = 2048;
+    private static final int STRATA_MIN_Y = 28;
+    private static final double ROCK_SLOPE_THRESHOLD = 0.66;
+
+    // Density-controlled rare noise features (same idea as the sparse cave windows): each noise field stays at a
+    // fixed spatial scale and is clamped to [0, 1]; a density parameter selects the top fraction of the noise
+    // distribution (threshold derived from a normal quantile calibrated to the remapped Perlin distribution, mean
+    // 0.50, sigma 0.11). Lower density -> rarer patches, same patch scale.
+    private static final double NOISE_MEAN = 0.50;
+    private static final double NOISE_SIGMA = 0.11;
+
+    /** Approximate fraction of flat terrace area affected by small-scale dry height erosion. */
+    public static final double EROSION_DENSITY = 0.08;
+    /** Approximate fraction of terrace area that reaches the deepest (2-block) erosion core. */
+    public static final double EROSION_CORE_DENSITY = 0.02;
+    /** Noise threshold above which erosion starts (1 block deep at patch edges). */
+    public static final double EROSION_THRESHOLD = noiseThreshold(EROSION_DENSITY);
+    /** Noise level mapped to the deepest erosion core (depths between threshold and peak ramp 1 -> 2 blocks). */
+    private static final double EROSION_PEAK = noiseThreshold(EROSION_CORE_DENSITY);
+    public static final int EROSION_MAX_DEPTH = 2;
+
+    /** Approximate fraction of risers/cliffs on which a partial intermediate shelf appears. */
+    public static final double SHELF_DENSITY = 0.16;
+    /** Approximate fraction of cliff area that reaches the widest intermediate shelf. */
+    public static final double SHELF_CORE_DENSITY = 0.04;
+    private static final double SHELF_THRESHOLD = noiseThreshold(SHELF_DENSITY);
+    private static final double SHELF_PEAK = noiseThreshold(SHELF_CORE_DENSITY);
+    private static final double WARP_AMPLITUDE = 13.0;
+
+    private static final long NOISE_SALT = 0x7A11E5EEDL;
+    private static final long PLATEAU_SALT = 0x91A7EA07L;
+    private static final long POND_SALT = 0x90A0D50DL;
+    private static final long BEDROCK_SALT = 0xB3D20C0AL;
+
+    // Shared material ids with ArchDesertField (same chunk-state mapping in the generator).
+    public static final int AIR = ArchDesertField.AIR;
+    public static final int BEDROCK = ArchDesertField.BEDROCK;
+    public static final int STONE = ArchDesertField.STONE;
+    public static final int RED_SAND = ArchDesertField.RED_SAND;
+    public static final int SAND = ArchDesertField.SAND;
+    public static final int SANDSTONE = ArchDesertField.SANDSTONE;
+    public static final int RED_SANDSTONE = ArchDesertField.RED_SANDSTONE;
+    public static final int SMOOTH_SANDSTONE = ArchDesertField.SMOOTH_SANDSTONE;
+    public static final int CUT_SANDSTONE = ArchDesertField.CUT_SANDSTONE;
+    public static final int SMOOTH_RED_SANDSTONE = ArchDesertField.SMOOTH_RED_SANDSTONE;
+    public static final int CUT_RED_SANDSTONE = ArchDesertField.CUT_RED_SANDSTONE;
+    public static final int WATER = ArchDesertField.WATER;
+    public static final int CLAY = ArchDesertField.CLAY;
+    public static final int MATERIAL_COUNT = ArchDesertField.MATERIAL_COUNT;
+
+    private final long seed;
+    private final ArchDesertField.SeedNoise noise;
+    private final ArchDesertField palette;
+    private final ConcurrentHashMap<Long, Optional<PlateauSite>> siteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<Pond>> pondCache = new ConcurrentHashMap<>();
+
+    public LayeredPlateauField(long seed) {
+        this.seed = seed;
+        this.noise = new ArchDesertField.SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
+        this.palette = new ArchDesertField(seed);
+    }
+
+    public long seed() {
+        return this.seed;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Dunes / base terrain
+    // ---------------------------------------------------------------------------------------------
+
+    /** Smooth rolling desert dunes. Plateau terraces are absolute stepped levels added on top. */
+    public double baseHeight(double x, double z) {
+        double wx = x + 26.0 * fbm2(x * 0.0030 + 11.3, z * 0.0030 - 7.1, 2);
+        double wz = z + 26.0 * fbm2(x * 0.0030 - 23.7, z * 0.0030 + 5.9, 2);
+        double macro = fbm2(wx * 0.0036 + 2.1, wz * 0.0036 - 1.4, 3);
+        double hills = fbm2(wx * 0.0092 + 41.7, wz * 0.0092 - 17.3, 2);
+        double dune = this.noise.noise2(wx * 0.019 + 9.1, wz * 0.019 + 3.3);
+        double ridge = 1.0 - Math.abs(dune);
+        double hum = this.noise.noise2(wx * 0.036 + 21.3, wz * 0.036 - 9.7);
+        double hum2 = this.noise.noise2(wx * 0.058 - 3.1, wz * 0.058 + 14.2);
+        return 68.0 + 10.5 * macro + 3.2 * hills + 2.0 * (ridge - 0.55)
+            + 1.3 * ((1.0 - Math.abs(hum)) * (1.0 - Math.abs(hum)) - 0.38) + 0.35 * hum2;
+    }
+
+    private double fbm2(double x, double y, int octaves) {
+        double sum = 0.0;
+        double amplitude = 1.0;
+        double frequency = 1.0;
+        double norm = 0.0;
+        for (int i = 0; i < octaves; i++) {
+            sum += amplitude * this.noise.noise2(x * frequency, y * frequency);
+            norm += amplitude;
+            amplitude *= 0.5;
+            frequency *= 2.0;
+        }
+        return sum / norm;
+    }
+
+    /** Smooth domain warp shared by all plateau lobes so terraced shorelines are organic, not perfect ellipses. */
+    private double warpX(double x, double z) {
+        return x + 9.0 * this.noise.noise2(x * 0.013 + 3.7, z * 0.013 - 9.1)
+            + 3.5 * this.noise.noise2(x * 0.042 - 5.2, z * 0.042 + 7.8);
+    }
+
+    private double warpZ(double x, double z) {
+        return z + 9.0 * this.noise.noise2(x * 0.013 + 31.4, z * 0.013 + 15.6)
+            + 3.5 * this.noise.noise2(x * 0.042 + 19.9, z * 0.042 - 12.3);
+    }
+
+    private int paleSandMaterial(int x, int z, double baseHeight) {
+        double pale = 0.62 * this.noise.noise2(x * 0.0072 + 51.3, z * 0.0072 - 19.1)
+            + 0.38 * clamp((baseHeight - 68.0) / 10.0, -1.0, 1.0)
+            + 0.22 * this.noise.noise2(x * 0.021 - 13.0, z * 0.021 + 7.0);
+        return pale > 0.10 ? SAND : RED_SAND;
+    }
+
+    public int strataMaterial(int x, int y, int z) {
+        return this.palette.strataMaterial(x, y, z);
+    }
+
+    public int sandstoneMaterial(int x, int y, int z) {
+        return this.palette.sandstoneMaterial(x, y, z);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Plateau sites and lobes
+    // ---------------------------------------------------------------------------------------------
+
+    private static long cellKey(long cellX, long cellZ) {
+        return (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+    }
+
+    public PlateauSite siteAt(long cellX, long cellZ) {
+        long key = cellKey(cellX, cellZ);
+        Optional<PlateauSite> cached = this.siteCache.get(key);
+        if (cached == null) {
+            if (this.siteCache.size() > CACHE_LIMIT) {
+                this.siteCache.clear();
+            }
+            PlateauSite computed = computeSite(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.siteCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private PlateauSite computeSite(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, PLATEAU_SALT, cellX, cellZ), 0x9E3779B97F4A7C15L, 0L, 0L));
+        if (rng.nextDouble() > PLATEAU_CHANCE) {
+            return null;
+        }
+        double centerX = cellX * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        double centerZ = cellZ * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+
+        // Arbitrary sizes: ~22% small mesas, 50% medium plateaus, 28% large massifs.
+        double sizeRoll = rng.nextDouble();
+        double radius = sizeRoll < 0.22 ? 30.0 + rng.nextDouble() * 16.0
+            : (sizeRoll < 0.72 ? 46.0 + rng.nextDouble() * 30.0 : 76.0 + rng.nextDouble() * 32.0);
+        double aspect = 0.66 + rng.nextDouble() * 0.62;
+        double yaw = rng.nextDouble() * Math.PI;
+        int step = 9 + (int) Math.floor(rng.nextDouble() * 5.0); // 9..13 base riser; each riser gets extra jitter
+        double nominalLevels = 2.3 + radius / 62.0 + rng.nextDouble() * 0.9;
+        int levels = Math.max(3, Math.min(5, (int) Math.round(nominalLevels)));
+
+        // Average local dune height around the plateau so the terrace bases sit naturally in the landscape.
+        double baseSum = 0.0;
+        for (int i = 0; i < 8; i++) {
+            double a = i * (Math.PI * 2.0 / 8.0);
+            baseSum += baseHeight(centerX + Math.cos(a) * radius * 0.7, centerZ + Math.sin(a) * radius * 0.7);
+        }
+        baseSum += baseHeight(centerX, centerZ);
+        int baseY = (int) Math.floor(baseSum / 9.0);
+
+        int innerLevel = Math.max(1, (int) Math.round(levels * (0.12 + rng.nextDouble() * 0.26)));
+        Lobe[] lobes = new Lobe[3];
+        lobes[0] = new Lobe(centerX, centerZ, radius, aspect, yaw, levels, step, baseY, innerLevel, rng);
+
+        // 0-2 attached satellite lobes: different sizes/heights merged by max(terraceY), giving arbitrary outlines.
+        double satRoll = rng.nextDouble();
+        int satCount = satRoll < 0.35 ? 0 : (satRoll < 0.80 ? 1 : 2);
+        for (int i = 0; i < satCount; i++) {
+            double angle = rng.nextDouble() * Math.PI * 2.0;
+            double dist = radius * (0.48 + rng.nextDouble() * 0.34);
+            double sx = centerX + Math.cos(angle) * dist;
+            double sz = centerZ + Math.sin(angle) * dist;
+            double sRadius = Math.max(16.0, radius * (0.36 + rng.nextDouble() * 0.32));
+            double sAspect = 0.72 + rng.nextDouble() * 0.52;
+            double sYaw = rng.nextDouble() * Math.PI;
+            int sLevels = Math.max(3, levels - (1 + (int) Math.floor(rng.nextDouble() * 3.0)));
+            // 60% satellites have their own shallow inner depression, 40% are flat-topped shoulders.
+            int sInnerLevel = rng.nextDouble() < 0.60
+                ? Math.max(1, (int) Math.round(sLevels * (0.25 + rng.nextDouble() * 0.35)))
+                : sLevels;
+            lobes[i + 1] = new Lobe(sx, sz, sRadius, sAspect, sYaw, sLevels, step, baseY, sInnerLevel, rng);
+        }
+        Lobe[] used = new Lobe[1 + satCount];
+        System.arraycopy(lobes, 0, used, 0, used.length);
+        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used);
+    }
+
+    /** Finds the closest plateau complex centre, searching at most maxCellRadius grid cells. */
+    public PlateauSite nearestPlateau(int x, int z, int maxCellRadius) {
+        int baseCellX = Math.floorDiv(x, PLATEAU_CELL);
+        int baseCellZ = Math.floorDiv(z, PLATEAU_CELL);
+        PlateauSite best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int radius = 0; radius <= maxCellRadius; radius++) {
+            for (int cx = baseCellX - radius; cx <= baseCellX + radius; cx++) {
+                for (int cz = baseCellZ - radius; cz <= baseCellZ + radius; cz++) {
+                    if (radius > 0 && Math.abs(cx - baseCellX) != radius && Math.abs(cz - baseCellZ) != radius) {
+                        continue;
+                    }
+                    PlateauSite site = siteAt(cx, cz);
+                    if (site == null) {
+                        continue;
+                    }
+                    double dx = site.centerX - x;
+                    double dz = site.centerZ - z;
+                    double distance = dx * dx + dz * dz;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = site;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return best;
+    }
+
+    /** All plateau sites whose centre lies in the given cell rectangle (used by previews / diagnostics). */
+    public List<PlateauSite> sitesInCells(int minCellX, int minCellZ, int maxCellX, int maxCellZ) {
+        List<PlateauSite> out = new ArrayList<>();
+        for (int cx = minCellX; cx <= maxCellX; cx++) {
+            for (int cz = minCellZ; cz <= maxCellZ; cz++) {
+                PlateauSite site = siteAt(cx, cz);
+                if (site != null) {
+                    out.add(site);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Small-scale erosion mask in exactly [0, 1] (two octaves of gradient noise, each remapped and clamped).
+     * Values above {@link #EROSION_THRESHOLD} are eroded patches; the depth grows smoothly toward the patch core.
+     */
+    public double erosionNoise01(int x, int z) {
+        double n1 = clamp(0.5 + 0.5 * this.noise.noise2(x * 0.075 + 71.3, z * 0.075 - 22.7), 0.0, 1.0);
+        double n2 = clamp(0.5 + 0.5 * this.noise.noise2(x * 0.170 - 37.1, z * 0.170 + 48.2), 0.0, 1.0);
+        return clamp(0.78 * n1 + 0.22 * n2, 0.0, 1.0);
+    }
+
+    /**
+     * Erosion depth in blocks for a flat terrace column: 0 outside patches, 1 near eroded patch edges and up to
+     * {@link #EROSION_MAX_DEPTH} toward the centre where the erosion noise is strongest.
+     */
+    public int erosionDepth(int x, int z) {
+        double n = erosionNoise01(x, z);
+        if (n <= EROSION_THRESHOLD) {
+            return 0;
+        }
+        double t = clamp((n - EROSION_THRESHOLD) / (EROSION_PEAK - EROSION_THRESHOLD), 0.0, 1.0);
+        double ramp = smoothstep(0.0, 1.0, t);
+        return Math.min(EROSION_MAX_DEPTH, (int) Math.ceil(ramp * EROSION_MAX_DEPTH));
+    }
+
+    /** Noise value threshold for the upper tail fraction of the [0,1] remapped Perlin noise distribution. */
+    private static double noiseThreshold(double coverage) {
+        double targetTail = clamp(coverage, 1.0e-4, 0.5);
+        double targetCdf = 1.0 - targetTail;
+        // Solve CDF(z) = 1 - coverage for the standard normal, then map z into the remapped noise units.
+        double lo = -4.0;
+        double hi = 4.0;
+        for (int i = 0; i < 48; i++) {
+            double mid = (lo + hi) * 0.5;
+            if (normalCdf(mid) < targetCdf) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        double z = (lo + hi) * 0.5;
+        return clamp(NOISE_MEAN + NOISE_SIGMA * z, 0.0, 1.0);
+    }
+
+    private static double normalCdf(double z) {
+        return 0.5 * (1.0 + erf(z / Math.sqrt(2.0)));
+    }
+
+    private static double erf(double x) {
+        double sign = x < 0.0 ? -1.0 : 1.0;
+        double ax = Math.abs(x);
+        double t = 1.0 / (1.0 + 0.3275911 * ax);
+        double y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t
+            - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+        return sign * y;
+    }
+
+    private int terraceCapMaterial(int x, int z) {
+        double broad = this.noise.noise2(x * 0.012 + 23.1, z * 0.012 - 14.8);
+        double detail = this.noise.noise2(x * 0.038 - 7.4, z * 0.038 + 9.6);
+        if (broad > 0.16) {
+            return RED_SANDSTONE;
+        }
+        if (detail > 0.24) {
+            return SMOOTH_SANDSTONE;
+        }
+        return SANDSTONE;
+    }
+    /** Surface before ponds are applied: dune floor plus the highest quantised terrace level at this column. */
+    public Surface surfaceWithoutPonds(int blockX, int blockZ) {
+        double px = blockX + 0.5;
+        double pz = blockZ + 0.5;
+        double ground = baseHeight(px, pz);
+        int groundY = (int) Math.floor(ground);
+        double wx = warpX(px, pz);
+        double wz = warpZ(px, pz);
+        int bestTerrace = Integer.MIN_VALUE;
+        int minCellX = Math.floorDiv(blockX - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int maxCellX = Math.floorDiv(blockX + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int minCellZ = Math.floorDiv(blockZ - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int maxCellZ = Math.floorDiv(blockZ + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        for (int cx = minCellX; cx <= maxCellX; cx++) {
+            for (int cz = minCellZ; cz <= maxCellZ; cz++) {
+                PlateauSite site = siteAt(cx, cz);
+                if (site == null) {
+                    continue;
+                }
+                double dx = px - site.centerX;
+                double dz = pz - site.centerZ;
+                if (dx * dx + dz * dz > site.reach * site.reach) {
+                    continue;
+                }
+                int terraceY = site.terraceYAt(wx, wz, px, pz, this.noise);
+                if (terraceY > bestTerrace) {
+                    bestTerrace = terraceY;
+                }
+            }
+        }
+        boolean terrace = bestTerrace != Integer.MIN_VALUE && bestTerrace > groundY;
+        int topSolid = Math.max(groundY, bestTerrace == Integer.MIN_VALUE ? groundY : bestTerrace);
+        return new Surface(topSolid, groundY, terrace, bestTerrace);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Ponds on flat terrace benches
+    // ---------------------------------------------------------------------------------------------
+
+    public Pond pondAt(long cellX, long cellZ) {
+        long key = cellKey(cellX, cellZ);
+        Optional<Pond> cached = this.pondCache.get(key);
+        if (cached == null) {
+            if (this.pondCache.size() > CACHE_LIMIT) {
+                this.pondCache.clear();
+            }
+            Pond computed = computePond(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.pondCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private Pond computePond(long cellX, long cellZ) {
+        SiteRandom rng = new SiteRandom(mix(mix(this.seed, POND_SALT, cellX, cellZ), 0x7F4A7C15L, 0L, 0L));
+        if (rng.nextDouble() > POND_CHANCE) {
+            return null;
+        }
+        double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 6.0;
+        double centerZ = cellZ * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 6.0;
+        double desiredRadius = 2.6 + rng.nextDouble() * 2.8; // 2.6..5.4 blocks before shrinking to the flat bench
+        double aspect = 0.78 + rng.nextDouble() * 0.47;
+        double yaw = rng.nextDouble() * Math.PI;
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+        double off1x = rng.nextDouble() * 200.0 - 100.0;
+        double off1z = rng.nextDouble() * 200.0 - 100.0;
+        double off2x = rng.nextDouble() * 200.0 - 100.0;
+        double off2z = rng.nextDouble() * 200.0 - 100.0;
+
+        Surface center = surfaceWithoutPonds((int) Math.floor(centerX), (int) Math.floor(centerZ));
+        if (!center.terrace()) {
+            return null;
+        }
+        int benchY = center.topSolid();
+        if (!sameFlatTerrace(centerX, centerZ, benchY)) {
+            return null;
+        }
+        // Find how much flat bench is available around the candidate centre; shrink the pond to fit narrow terraces.
+        double maxReach = desiredRadius * 1.36;
+        double safeDistance = maxReach;
+        for (int i = 0; i < 12; i++) {
+            double angle = i * (Math.PI * 2.0 / 12.0);
+            double d = 0.75;
+            for (; d <= maxReach; d += 0.75) {
+                if (!sameFlatTerrace(around(centerX, centerZ, cos, sin, angle, d, aspect), benchY)) {
+                    safeDistance = Math.min(safeDistance, d - 0.75);
+                    break;
+                }
+            }
+        }
+        double radius = Math.min(desiredRadius, safeDistance / 1.36);
+        if (radius < 1.85) {
+            return null;
+        }
+        return new Pond(centerX, centerZ, radius, aspect, cos, sin, benchY, off1x, off1z, off2x, off2z);
+    }
+
+    private static double[] around(double cx, double cz, double cos, double sin, double angle, double r, double aspect) {
+        double u = Math.cos(angle) * r;
+        double v = Math.sin(angle) * r * aspect;
+        return new double[]{cx + u * cos - v * sin, cz + u * sin + v * cos};
+    }
+
+    private boolean sameFlatTerrace(double px, double pz, int benchY) {
+        double[] point = {px, pz};
+        return sameFlatTerrace(point, benchY);
+    }
+
+    private boolean sameFlatTerrace(double[] point, int benchY) {
+        int bx = (int) Math.floor(point[0]);
+        int bz = (int) Math.floor(point[1]);
+        Surface s = surfaceWithoutPonds(bx, bz);
+        return s.terrace() && s.topSolid() == benchY;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Column planning / materials
+    // ---------------------------------------------------------------------------------------------
+
+    public ColumnPlan planColumn(int x, int z) {
+        Surface surface = surfaceWithoutPonds(x, z);
+        double px = x + 0.5;
+        double pz = z + 0.5;
+
+        Pond activePond = null;
+        double activeQ = Double.MAX_VALUE;
+        boolean shore = false;
+        int minCellX = Math.floorDiv(x - POND_QUERY_MARGIN, POND_CELL);
+        int maxCellX = Math.floorDiv(x + POND_QUERY_MARGIN, POND_CELL);
+        int minCellZ = Math.floorDiv(z - POND_QUERY_MARGIN, POND_CELL);
+        int maxCellZ = Math.floorDiv(z + POND_QUERY_MARGIN, POND_CELL);
+        for (int cx = minCellX; cx <= maxCellX; cx++) {
+            for (int cz = minCellZ; cz <= maxCellZ; cz++) {
+                Pond pond = pondAt(cx, cz);
+                if (pond == null) {
+                    continue;
+                }
+                double q = pond.shapeQ(px, pz);
+                if (q < activeQ) {
+                    activeQ = q;
+                    if (q < 1.0) {
+                        activePond = pond;
+                    }
+                }
+                if (q < 1.45 && pond.benchY == surface.topSolid()) {
+                    shore = true;
+                }
+            }
+        }
+
+        boolean terrace = surface.terrace();
+        int topSolid;
+        int waterLevel = Integer.MIN_VALUE;
+        int sandMaterial = paleSandMaterial(x, z, surface.groundY());
+        int sandCapDepth;
+        boolean pondColumn = activePond != null;
+
+        if (activePond != null) {
+            // Flush pond: water surface reaches the bench top block level; basin floor is 2-4 blocks lower.
+            double inner = smoothstep(0.0, 0.90, 1.0 - activeQ);
+            int extra = (int) Math.floor(inner * 2.0);
+            topSolid = activePond.benchY - 2 - extra;
+            waterLevel = activePond.benchY;
+            sandMaterial = SAND;
+            sandCapDepth = 1;
+            terrace = true;
+            shore = false;
+        } else {
+            topSolid = surface.topSolid();
+            if (shore) {
+                sandMaterial = SAND;
+                sandCapDepth = 2;
+            } else if (terrace) {
+                double patch = 0.62 * this.noise.noise2(x * 0.025 + 17.3, z * 0.025 - 6.1)
+                    + 0.38 * this.noise.noise2(x * 0.060 - 8.4, z * 0.060 + 13.7);
+                sandCapDepth = patch > 0.30 ? (patch > 0.52 ? 2 : 1) : 0;
+                int erosion = erosionDepth(x, z);
+                if (erosion > 0) {
+                    topSolid = Math.max(surface.groundY(), topSolid - erosion);
+                }
+            } else {
+                double capNoise = 0.5 + 0.5 * this.noise.noise2(x * 0.045 + 11.0, z * 0.045 - 4.0);
+                sandCapDepth = 2 + (int) Math.floor(capNoise * 2.4);
+            }
+        }
+
+        boolean exposedRock = false;
+        if (!terrace && !pondColumn && !shore) {
+            double gx = (baseHeight(px + 1.0, pz) - baseHeight(px - 1.0, pz)) * 0.5;
+            double gz = (baseHeight(px, pz + 1.0) - baseHeight(px, pz - 1.0)) * 0.5;
+            double slope = Math.sqrt(gx * gx + gz * gz);
+            double rockBias = 0.10 * this.noise.noise2(x * 0.017 + 3.7, z * 0.017 - 8.2);
+            exposedRock = slope + rockBias > ROCK_SLOPE_THRESHOLD;
+        }
+
+        return new ColumnPlan(surface.groundY(), topSolid, waterLevel, terrace, activePond != null, shore,
+            sandMaterial, sandCapDepth, exposedRock);
+    }
+
+    /** Material of one terrain column. Returns AIR above the surface and WATER in pond basins. */
+    public int terrainMaterial(ColumnPlan plan, int x, int y, int z) {
+        if (y > plan.topSolid()) {
+            if (plan.waterLevel() != Integer.MIN_VALUE && y <= plan.waterLevel()) {
+                return WATER;
+            }
+            return AIR;
+        }
+        if (y <= MIN_Y + 3 && isBedrock(x, y, z)) {
+            return BEDROCK;
+        }
+        if (y < STRATA_MIN_Y) {
+            return STONE;
+        }
+        int depth = plan.topSolid() - y;
+        if (plan.pond()) {
+            boolean deepBottom = depth == 0 && plan.waterLevel() - plan.topSolid() >= 4;
+            return deepBottom ? CLAY : SAND;
+        }
+        if (plan.pondShore()) {
+            return depth < 2 ? SAND : strataMaterial(x, y, z);
+        }
+        if (plan.terrace()) {
+            if (depth < plan.sandCapDepth()) {
+                return plan.sandMaterial();
+            }
+            if (depth == 0) {
+                return terraceCapMaterial(x, z);
+            }
+            return strataMaterial(x, y, z);
+        }
+        if (plan.exposedRock()) {
+            return strataMaterial(x, y, z);
+        }
+        if (depth < plan.sandCapDepth()) {
+            return plan.sandMaterial();
+        }
+        return strataMaterial(x, y, z);
+    }
+
+    private boolean isBedrock(int x, int y, int z) {
+        if (y == MIN_Y) {
+            return true;
+        }
+        if (y > MIN_Y + 3) {
+            return false;
+        }
+        long h = mix(this.seed ^ BEDROCK_SALT, 0L, x, z);
+        double roll = (h >>> 11) * 0x1.0p-53;
+        if (y == MIN_Y + 1) {
+            return roll < 0.65;
+        }
+        if (y == MIN_Y + 2) {
+            return roll < 0.35;
+        }
+        return roll < 0.12;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Value types
+    // ---------------------------------------------------------------------------------------------
+
+    /** Surface sample before ponds: dune ground plus the highest terrace top (or MIN if none). */
+    public record Surface(int topSolid, int groundY, boolean terrace, int terraceY) {
+    }
+
+    public record ColumnPlan(
+        int groundY,
+        int topSolid,
+        int waterLevel,
+        boolean terrace,
+        boolean pond,
+        boolean pondShore,
+        int sandMaterial,
+        int sandCapDepth,
+        boolean exposedRock
+    ) {
+    }
+
+    public final class PlateauSite {
+        public final long cellX;
+        public final long cellZ;
+        public final double centerX;
+        public final double centerZ;
+        /** Main lobe nominal radius; satellite lobes may extend the footprint beyond this. */
+        public final double radius;
+        final double aspect;
+        final double yaw;
+        public final int levels;
+        public final int step;
+        public final int baseY;
+        public final int topY;
+        final Lobe[] lobes;
+        final double reach;
+
+        PlateauSite(long cellX, long cellZ, double centerX, double centerZ, double radius, double aspect, double yaw,
+                    int levels, int step, int baseY, Lobe[] lobes) {
+            this.cellX = cellX;
+            this.cellZ = cellZ;
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radius = radius;
+            this.aspect = aspect;
+            this.yaw = yaw;
+            this.levels = levels;
+            this.step = step;
+            this.baseY = baseY;
+            int highest = baseY;
+            for (Lobe lobe : lobes) {
+                highest = Math.max(highest, lobe.levelY[lobe.levels]);
+            }
+            this.topY = highest;
+            this.lobes = lobes;
+            double r = 0.0;
+            for (Lobe lobe : lobes) {
+                double dx = lobe.centerX - centerX;
+                double dz = lobe.centerZ - centerZ;
+                double lobeReach = lobe.radius * Math.max(1.0, lobe.aspect) * 1.42 + WARP_AMPLITUDE + 4.0;
+                r = Math.max(r, Math.sqrt(dx * dx + dz * dz) + lobeReach);
+            }
+            this.reach = r;
+        }
+
+        public int lobeCount() {
+            return this.lobes.length;
+        }
+
+        /** Highest quantised terrace Y contributed by any lobe at this warped point, or MIN_VALUE. */
+        int terraceYAt(double wx, double wz, double rawX, double rawZ, ArchDesertField.SeedNoise noise) {
+            int best = Integer.MIN_VALUE;
+            for (Lobe lobe : this.lobes) {
+                int y = lobe.terraceYAt(wx, wz, rawX, rawZ, noise);
+                if (y > best) {
+                    best = y;
+                }
+            }
+            return best;
+        }
+    }
+
+    static final class Lobe {
+        final double centerX;
+        final double centerZ;
+        final double radius;
+        final double aspect;
+        final double cos;
+        final double sin;
+        final int levels;
+        final int[] levelY;
+        /** Partial intermediate shelf height for riser k (between levelY[k-1] and levelY[k]), or -1 if none. */
+        final int[] midY;
+        final double ledgeOffX;
+        final double ledgeOffZ;
+        final int innerLevel;
+        final double innerCenterX;
+        final double innerCenterZ;
+        final double innerRadius;
+        final double innerAspect;
+        final double innerCos;
+        final double innerSin;
+        final double shape1X;
+        final double shape1Z;
+        final double shape2X;
+        final double shape2Z;
+        final double innerShape1X;
+        final double innerShape1Z;
+        final double innerShape2X;
+        final double innerShape2Z;
+        final double quickRadius;
+        final int baseY;
+
+        Lobe(double centerX, double centerZ, double radius, double aspect, double yaw, int levels, int baseStep,
+             int baseY, int innerLevel, SiteRandom rng) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radius = radius;
+            this.aspect = aspect;
+            this.cos = Math.cos(yaw);
+            this.sin = Math.sin(yaw);
+            this.levels = levels;
+            this.innerLevel = innerLevel;
+            this.baseY = baseY;
+            // Floor heights are deliberately unequal: every riser is an independent 6..16 block cliff.
+            this.levelY = new int[levels + 1];
+            this.midY = new int[levels + 1];
+            this.levelY[0] = baseY;
+            this.midY[0] = -1;
+            int shelves = 0;
+            int maxShelves = levels >= 5 ? 3 : 2;
+            for (int k = 1; k <= levels; k++) {
+                int riser = Math.max(6, Math.min(16, baseStep + (int) Math.floor(rng.nextDouble() * 11.0) - 5));
+                this.levelY[k] = this.levelY[k - 1] + riser;
+                this.midY[k] = -1;
+                // Only certain layers get a partial intermediate shelf (at most 2-3 per lobe), at a random height
+                // inside that riser. The shelf appears only in noisy patches gated in terraceYAt().
+                if (shelves < maxShelves && rng.nextDouble() < 0.62 && riser >= 8) {
+                    double fraction = 0.32 + rng.nextDouble() * 0.36;
+                    int mid = this.levelY[k - 1]
+                        + Math.max(2, Math.min(riser - 2, (int) Math.round(riser * fraction)));
+                    this.midY[k] = mid;
+                    shelves++;
+                }
+            }
+            this.ledgeOffX = rng.nextDouble() * 200.0 - 100.0;
+            this.ledgeOffZ = rng.nextDouble() * 200.0 - 100.0;
+            // Shaped inner bowl, shifted, slightly independent ellipse so its contours differ from the outer ones.
+            double innerAngle = rng.nextDouble() * Math.PI * 2.0;
+            double innerOffset = radius * (0.04 + rng.nextDouble() * 0.11);
+            this.innerCenterX = centerX + Math.cos(innerAngle) * innerOffset;
+            this.innerCenterZ = centerZ + Math.sin(innerAngle) * innerOffset;
+            this.innerRadius = radius * (0.38 + rng.nextDouble() * 0.18);
+            this.innerAspect = aspect * (0.78 + rng.nextDouble() * 0.44);
+            double innerYaw = yaw + (rng.nextDouble() - 0.5) * 1.2;
+            this.innerCos = Math.cos(innerYaw);
+            this.innerSin = Math.sin(innerYaw);
+            this.shape1X = rng.nextDouble() * 200.0 - 100.0;
+            this.shape1Z = rng.nextDouble() * 200.0 - 100.0;
+            this.shape2X = rng.nextDouble() * 200.0 - 100.0;
+            this.shape2Z = rng.nextDouble() * 200.0 - 100.0;
+            this.innerShape1X = rng.nextDouble() * 200.0 - 100.0;
+            this.innerShape1Z = rng.nextDouble() * 200.0 - 100.0;
+            this.innerShape2X = rng.nextDouble() * 200.0 - 100.0;
+            this.innerShape2Z = rng.nextDouble() * 200.0 - 100.0;
+            this.quickRadius = radius * Math.max(1.0, aspect) * 1.52;
+        }
+
+        int terraceYAt(double wx, double wz, double rawX, double rawZ, ArchDesertField.SeedNoise noise) {
+            double dx = wx - this.centerX;
+            double dz = wz - this.centerZ;
+            if (dx * dx + dz * dz > this.quickRadius * this.quickRadius) {
+                return Integer.MIN_VALUE;
+            }
+            double u = dx * this.cos + dz * this.sin;
+            double v = -dx * this.sin + dz * this.cos;
+            double rad = Math.sqrt((u / this.radius) * (u / this.radius)
+                + (v / (this.radius * this.aspect)) * (v / (this.radius * this.aspect)));
+            double nx = (rawX - this.centerX) / this.radius;
+            double nz = (rawZ - this.centerZ) / this.radius;
+            // Outer shape: radial distance warped by radius-scaled noise. Contours of different levels are level sets
+            // of the same noisy potential, so each lower footprint is a different shape and automatically contains
+            // the higher ones.
+            double w = rad
+                + 0.24 * noise.noise2(nx * 1.7 + this.shape1X, nz * 1.7 + this.shape1Z)
+                + 0.09 * noise.noise2(nx * 3.4 + this.shape2X, nz * 3.4 + this.shape2Z);
+            double outerLevel = this.levels * smoothstep(1.08, 0.55, w);
+            if (outerLevel < 0.10) {
+                return Integer.MIN_VALUE;
+            }
+
+            // Inner basin potential: high at the shifted inner rim, low toward the centre, with its own noise so the
+            // descending contours are independent shapes too. min(outer, inner) keeps every higher level nested.
+            double idx = wx - this.innerCenterX;
+            double idz = wz - this.innerCenterZ;
+            double iu = idx * this.innerCos + idz * this.innerSin;
+            double iv = -idx * this.innerSin + idz * this.innerCos;
+            double radI = Math.sqrt((iu / this.innerRadius) * (iu / this.innerRadius)
+                + (iv / (this.innerRadius * this.innerAspect)) * (iv / (this.innerRadius * this.innerAspect)));
+            double inx = (rawX - this.innerCenterX) / this.innerRadius;
+            double inz = (rawZ - this.innerCenterZ) / this.innerRadius;
+            double wi = radI
+                + 0.18 * noise.noise2(inx * 1.9 + this.innerShape1X, inz * 1.9 + this.innerShape1Z)
+                + 0.05 * noise.noise2(inx * 3.8 + this.innerShape2X, inz * 3.8 + this.innerShape2Z);
+            double innerValue = this.innerLevel + (this.levels - this.innerLevel) * smoothstep(0.0, 1.0, wi);
+
+            double potential = Math.min(outerLevel, innerValue);
+            if (potential <= 0.0) {
+                return Integer.MIN_VALUE;
+            }
+            int k = (int) Math.floor(potential + 0.5);
+            if (k > this.levels) {
+                k = this.levels;
+            }
+            // Partial intermediate layer: where a separate noise patch opens, lift the top of the lower floor up
+            // to a random in-between height (midY[k+1]) before the main upper cliff. The patch width varies with the
+            // gate noise, so the intermediate shelf appears only in some places at a non-uniform height.
+            int upperK = k + 1;
+            if (upperK <= this.levels && this.midY[upperK] >= 0) {
+                double gate = clamp(0.5 + 0.5 * noise.noise2(rawX * 0.045 + this.ledgeOffX,
+                    rawZ * 0.045 + this.ledgeOffZ), 0.0, 1.0);
+                double shelfWidth = 0.36 * smoothstep(SHELF_THRESHOLD, SHELF_PEAK, gate);
+                if (shelfWidth > 0.0 && potential >= upperK - 0.5 - shelfWidth) {
+                    return this.midY[upperK];
+                }
+            }
+            if (k < 1) {
+                return Integer.MIN_VALUE;
+            }
+            return this.levelY[k];
+        }
+    }
+    public final class Pond {
+        public final double centerX;
+        public final double centerZ;
+        public final double radius;
+        public final double aspect;
+        final double cos;
+        final double sin;
+        public final int benchY;
+        final double off1X;
+        final double off1Z;
+        final double off2X;
+        final double off2Z;
+
+        Pond(double centerX, double centerZ, double radius, double aspect, double cos, double sin, int benchY,
+             double off1X, double off1Z, double off2X, double off2Z) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radius = radius;
+            this.aspect = aspect;
+            this.cos = cos;
+            this.sin = sin;
+            this.benchY = benchY;
+            this.off1X = off1X;
+            this.off1Z = off1Z;
+            this.off2X = off2X;
+            this.off2Z = off2Z;
+        }
+
+        /** Normalised elliptical distance from the pond centre, warped by noise (1.0 at the water edge). */
+        public double shapeQ(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double u = dx * this.cos + dz * this.sin;
+            double v = -dx * this.sin + dz * this.cos;
+            double rad = Math.sqrt((u / this.radius) * (u / this.radius)
+                + (v / (this.radius * this.aspect)) * (v / (this.radius * this.aspect)));
+            double shape = 1.0
+                + 0.15 * noise.noise2(px * 0.095 + this.off1X, pz * 0.095 + this.off1Z)
+                + 0.07 * noise.noise2(px * 0.22 + this.off2X, pz * 0.22 + this.off2Z);
+            return rad * shape;
+        }
+    }
+
+    final class SiteRandom {
+        private long state;
+
+        SiteRandom(long seed) {
+            this.state = seed;
+        }
+
+        long nextLong() {
+            this.state += 0x9E3779B97F4A7C15L;
+            long z = this.state;
+            z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+            z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+            return z ^ (z >>> 31);
+        }
+
+        double nextDouble() {
+            return (nextLong() >>> 11) * 0x1.0p-53;
+        }
+    }
+
+    private static double smoothstep(double edge0, double edge1, double x) {
+        double t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return value < min ? min : (value > max ? max : value);
+    }
+
+    private static long mix(long seed, long salt, long a, long b) {
+        long h = seed ^ (salt * 0x9E3779B97F4A7C15L);
+        h ^= a * 0xC2B2AE3D27D4EB4FL;
+        h = Long.rotateLeft(h, 27) * 0x3C79AC492BA7B653L;
+        h ^= b * 0x165667B19E3779F9L;
+        h ^= h >>> 33;
+        h *= 0xFF51AFD7ED558CCDL;
+        h ^= h >>> 33;
+        h *= 0xC4CEB9FE1A85EC53L;
+        h ^= h >>> 33;
+        return h;
+    }
+}

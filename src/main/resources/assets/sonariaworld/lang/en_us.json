@@ -1,5 +1,7 @@
 {
   "modmenu.descriptionTranslation.sonariaworld": "SonariaWorld",
   "generator.sonariaworld.arch_desert": "Sandstone Arch Desert",
-  "biome.sonariaworld.arch_desert": "Sandstone Arch Desert"
+  "biome.sonariaworld.arch_desert": "Sandstone Arch Desert",
+  "generator.sonariaworld.layered_plateau_desert": "Layered Plateau Desert",
+  "biome.sonariaworld.layered_plateau_desert": "Layered Plateau Desert"
 }

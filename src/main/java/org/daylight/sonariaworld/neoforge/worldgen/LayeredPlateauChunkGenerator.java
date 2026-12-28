@@ -1,0 +1,230 @@
+package org.daylight.sonariaworld.neoforge.worldgen;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.util.Util;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.NoiseColumn;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
+import org.jspecify.annotations.Nullable;
+
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
+import java.util.stream.Stream;
+
+/**
+ * Code-driven chunk generator for the "Layered Plateau Desert" biome variation.
+ *
+ * <p>Uses {@link LayeredPlateauField}: dunes plus stair-stepped sandstone plateaus with inner terrace descents
+ * and small flush ponds on flat benches. Vanilla structures and carvers are disabled, terrain columns are
+ * analytic and chunk-boundary safe.</p>
+ */
+public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
+    public static final MapCodec<LayeredPlateauChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
+        instance -> instance.group(
+            BiomeSource.CODEC.fieldOf("biome_source").forGetter(ChunkGenerator::getBiomeSource)
+        ).apply(instance, instance.stable(LayeredPlateauChunkGenerator::new))
+    );
+
+    private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
+
+    public LayeredPlateauChunkGenerator(BiomeSource biomeSource) {
+        super(biomeSource);
+    }
+
+    @Override
+    protected MapCodec<? extends ChunkGenerator> codec() {
+        return CODEC;
+    }
+
+    @Override
+    public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState,
+                                                    long legacyLevelSeed) {
+        return ChunkGeneratorStructureState.createForFlat(randomState, legacyLevelSeed, this.getOrigin(randomState),
+            this.biomeSource, Stream.empty());
+    }
+
+    /** Spawns on calm sand just outside the nearest plateau complex so the layered terraces are visible nearby. */
+    @Override
+    public ChunkPos getOrigin(RandomState randomState) {
+        LayeredPlateauField field = new LayeredPlateauField(randomState.seed());
+        LayeredPlateauField.PlateauSite site = field.nearestPlateau(0, 0, 8);
+        if (site != null) {
+            double baseDist = site.radius * 1.55 + 20.0;
+            for (int attempt = 0; attempt < 48; attempt++) {
+                double angle = attempt * 2.399963229728653; // golden angle spreads candidates around the site
+                double dist = baseDist + (attempt % 5) * 7.0;
+                int x = (int) Math.floor(site.centerX + Math.cos(angle) * dist);
+                int z = (int) Math.floor(site.centerZ + Math.sin(angle) * dist);
+                LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+                if (!plan.terrace() && plan.waterLevel() == Integer.MIN_VALUE) {
+                    return new ChunkPos(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z));
+                }
+            }
+        }
+        for (int ring = 0; ring <= 12; ring++) {
+            for (int cx = -ring; cx <= ring; cx++) {
+                for (int cz = -ring; cz <= ring; cz++) {
+                    if (ring > 0 && Math.abs(cx) != ring && Math.abs(cz) != ring) {
+                        continue;
+                    }
+                    int x = cx * 16 + 8;
+                    int z = cz * 16 + 8;
+                    LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+                    if (!plan.terrace() && plan.waterLevel() == Integer.MIN_VALUE) {
+                        return new ChunkPos(cx, cz);
+                    }
+                }
+            }
+        }
+        return ChunkPos.ZERO;
+    }
+
+    @Override
+    public CompletableFuture<ChunkAccess> buildTerrain(
+        ChunkAccess chunk,
+        Blender blender,
+        RandomState randomState,
+        StructureManager structureManager,
+        @Nullable WorldGenRegion carverBiomeRegion,
+        Set<Holder<Biome>> possibleBiomes
+    ) {
+        long seed = randomState.seed();
+        return CompletableFuture.supplyAsync(() -> buildChunk(chunk, seed),
+            Util.backgroundExecutor().forName("sonariaLayeredPlateau"));
+    }
+
+    private static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
+        LayeredPlateauField field = new LayeredPlateauField(seed);
+        ChunkPos chunkPos = chunk.getPos();
+        int minX = chunkPos.getMinBlockX();
+        int minZ = chunkPos.getMinBlockZ();
+        BlockPos.MutableBlockPos postPos = new BlockPos.MutableBlockPos();
+
+        LevelChunkSection[] sections = chunk.getSections();
+        for (LevelChunkSection section : sections) {
+            section.acquire();
+        }
+        try {
+            for (int lx = 0; lx < 16; lx++) {
+                int x = minX + lx;
+                for (int lz = 0; lz < 16; lz++) {
+                    int z = minZ + lz;
+                    LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+                    int top = plan.topSolid();
+                    int waterLevel = plan.waterLevel();
+                    int fillTo = Math.max(top, waterLevel == Integer.MIN_VALUE ? top : waterLevel);
+                    for (int y = LayeredPlateauField.MIN_Y; y <= fillTo; y++) {
+                        int material = field.terrainMaterial(plan, x, y, z);
+                        if (material == LayeredPlateauField.AIR) {
+                            continue;
+                        }
+                        setBlock(chunk, sections, lx, y, lz,
+                            ArchDesertChunkGenerator.blockState(material), FALLBACK);
+                        if (material == LayeredPlateauField.WATER) {
+                            chunk.markPosForPostProcessing(postPos.set(x, y, z));
+                        }
+                    }
+                }
+            }
+        } finally {
+            for (LevelChunkSection section : sections) {
+                section.release();
+            }
+        }
+        return chunk;
+    }
+
+    private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int localX, int y, int localZ,
+                                 BlockState state, BlockState fallback) {
+        if (state == null) {
+            state = fallback;
+        }
+        if (chunk.isOutsideBuildHeight(y)) {
+            return;
+        }
+        LevelChunkSection section = sections[chunk.getSectionIndex(y)];
+        section.setBlockState(localX, SectionPos.sectionRelative(y), localZ, state, false);
+    }
+
+    @Override
+    public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
+        int minY = heightAccessor.getMinY();
+        NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
+        LayeredPlateauField field = new LayeredPlateauField(randomState.seed());
+        LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+        int fromY = Math.max(minY, LayeredPlateauField.MIN_Y);
+        int toY = Math.min(heightAccessor.getMaxY(), LayeredPlateauField.MAX_Y);
+        for (int y = fromY; y <= toY; y++) {
+            int material = field.terrainMaterial(plan, x, y, z);
+            if (material == LayeredPlateauField.AIR) {
+                continue;
+            }
+            if (material == LayeredPlateauField.WATER) {
+                column.setFluid(y, ArchDesertChunkGenerator.blockState(LayeredPlateauField.WATER));
+            } else {
+                column.setSolid(y);
+            }
+        }
+        return column;
+    }
+
+    @Override
+    public int getSeaLevel() {
+        return LayeredPlateauField.SEA_LEVEL;
+    }
+
+    @Override
+    public int getMinY() {
+        return LayeredPlateauField.MIN_Y;
+    }
+
+    @Override
+    public int getGenDepth() {
+        return LayeredPlateauField.GEN_DEPTH;
+    }
+
+    @Override
+    public int getSpawnHeight(LevelHeightAccessor heightAccessor) {
+        return 76;
+    }
+
+    @Override
+    public void spawnOriginalMobs(WorldGenRegion region) {
+        ChunkPos center = region.getCenter();
+        BlockPos sourcePos = center.getWorldPosition().atY(region.getMaxY());
+        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
+        random.setDecorationSeed(region.getSeed(), center.getMinBlockX(), center.getMinBlockZ());
+        NaturalSpawner.spawnMobsForChunkGeneration(region, sourcePos, center, random);
+    }
+
+    @Override
+    public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos,
+                                   SamplerContext samplerContext) {
+        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + inner basins + bench ponds)");
+    }
+}
