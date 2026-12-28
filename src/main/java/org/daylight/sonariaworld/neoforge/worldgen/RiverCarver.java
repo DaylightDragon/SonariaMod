@@ -232,18 +232,15 @@ public final class RiverCarver {
                 for (int y = bedY + 1; y <= clearTo; y++) {
                     set(chunk, sections, lx, y, lz, AIR);
                 }
-                if (solidTop < bedY - 2) {
-                    for (int y = solidTop + 1; y <= bedY - 1; y++) {
-                        set(chunk, sections, lx, y, lz, style == BankStyle.DESERT ? SANDSTONE : DIRT);
-                    }
+                // Support the new bed down to real solid below it, not to the highest overhang/shelf in the column.
+                int floorBelow = highestSolidAtOrBelow(chunk, sections, lx, lz, bedY - 2);
+                for (int y = Math.max(MIN_Y, floorBelow + 1); y <= bedY - 1; y++) {
+                    set(chunk, sections, lx, y, lz, style == BankStyle.DESERT ? SANDSTONE : DIRT);
                 }
                 set(chunk, sections, lx, bedY - 1, lz, bedSubBlock(seed, x, z, bedY - 1, style));
                 set(chunk, sections, lx, bedY, lz, bedBlock(seed, x, z, style));
                 for (int y = bedY + 1; y <= waterY; y++) {
                     set(chunk, sections, lx, y, lz, WATER);
-                }
-                if (clearTo > waterY) {
-                    // already cleared to air above the water surface
                 }
             }
             case ISLAND -> {
@@ -253,7 +250,9 @@ public final class RiverCarver {
                 for (int y = islandTop + 1; y <= clearTo; y++) {
                     set(chunk, sections, lx, y, lz, AIR);
                 }
-                for (int y = Math.max(MIN_Y, solidTop + 1); y < bedY; y++) {
+                // Connect the island column continuously down to solid terrain (overhang/cave gaps must not float).
+                int floorBelow = highestSolidAtOrBelow(chunk, sections, lx, lz, bedY - 1);
+                for (int y = Math.max(MIN_Y, floorBelow + 1); y < bedY; y++) {
                     set(chunk, sections, lx, y, lz, style == BankStyle.DESERT ? SANDSTONE : DIRT);
                 }
                 for (int y = bedY; y <= islandTop; y++) {
@@ -273,24 +272,27 @@ public final class RiverCarver {
                 if (maxNearWaterY > targetTop) {
                     targetTop = maxNearWaterY;
                 }
+                int clearTo = Math.max(highest, Math.max(solidTop, targetTop));
                 if (targetTop > solidTop) {
                     for (int y = solidTop + 1; y <= targetTop; y++) {
                         set(chunk, sections, lx, y, lz, bankFillBlock(style, x, y, z));
                     }
-                } else if (targetTop < solidTop) {
-                    int clearTo = Math.max(highest, solidTop);
+                } else {
+                    // Overhang/shelf columns can have air underneath solidTop. Never place the bank top into that void:
+                    // if the gap below targetTop is deep, drop the bank surface to the grounded floor instead.
+                    int support = highestSolidAtOrBelow(chunk, sections, lx, lz, targetTop - 1);
+                    if ((targetTop - 1) - support > 3) {
+                        targetTop = Math.max(MIN_Y, support);
+                    }
                     for (int y = targetTop + 1; y <= clearTo; y++) {
                         set(chunk, sections, lx, y, lz, AIR);
                     }
+                    int supportAfter = highestSolidAtOrBelow(chunk, sections, lx, lz, targetTop - 1);
+                    for (int y = Math.max(MIN_Y, supportAfter + 1); y <= targetTop - 1; y++) {
+                        set(chunk, sections, lx, y, lz, bankFillBlock(style, x, y, z));
+                    }
                 }
-                BlockState top;
-                if (factor < 0.30) {
-                    top = shoreBlock(seed, x, z, style);
-                } else if (targetTop <= solidTop + 1 && solidTop >= shoreY) {
-                    top = bankTopBlock(style, x, z);
-                } else {
-                    top = bankTopBlock(style, x, z);
-                }
+                BlockState top = factor < 0.30 ? shoreBlock(seed, x, z, style) : bankTopBlock(style, x, z);
                 set(chunk, sections, lx, targetTop, lz, top);
             }
             default -> {
@@ -309,6 +311,17 @@ public final class RiverCarver {
         return MIN_Y;
     }
 
+    private static int highestSolidAtOrBelow(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz,
+                                             int fromY) {
+        int start = Math.min(fromY, RedwoodsField.MAX_Y);
+        for (int y = start; y >= MIN_Y; y--) {
+            BlockState state = get(chunk, sections, lx, y, lz);
+            if (!state.isAir() && !state.is(Blocks.WATER) && !state.is(Blocks.LAVA)) {
+                return y;
+            }
+        }
+        return MIN_Y - 1;
+    }
     private static int highestSolid(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz, int from) {
         for (int y = from; y >= MIN_Y; y--) {
             BlockState state = get(chunk, sections, lx, y, lz);

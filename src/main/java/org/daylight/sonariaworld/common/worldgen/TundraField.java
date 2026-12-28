@@ -36,13 +36,13 @@ public final class TundraField {
     public static final int WATER = 15;
     public static final int MATERIAL_COUNT = 16;
 
-    public static final int RIDGE_CELL = 400;
-    public static final double RIDGE_CHANCE = 0.78;
+    public static final int RIDGE_CELL = 320;
+    public static final double RIDGE_CHANCE = 0.84;
     public static final int POND_CELL = 176;
     public static final double POND_CHANCE = 0.26;
     private static final double POND_INFLUENCE = 1.6;
     private static final double POND_HEIGHT_INFLUENCE = 2.3;
-    private static final int RIDGE_QUERY_MARGIN = 360;
+    private static final int RIDGE_QUERY_MARGIN = 310;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long SALT = 0x7D4A2C19L;
@@ -109,6 +109,66 @@ public final class TundraField {
     // Layered ridges / mountains
     // ---------------------------------------------------------------------------------------------
 
+    public static final class RidgeProfile {
+        final double[] q;
+        final double[] h0;
+        final double[] h1;
+        final int[] type;
+        final double topD;
+        final double summitExtra;
+        final double totalWidth;
+        final double[] cliffInnerD;
+        final double[] cliffTopRaw;
+        final int layers;
+
+        RidgeProfile(double[] q, double[] h0, double[] h1, int[] type, double topD, double summitExtra,
+                     double totalWidth, double[] cliffInnerD, double[] cliffTopRaw, int layers) {
+            this.q = q;
+            this.h0 = h0;
+            this.h1 = h1;
+            this.type = type;
+            this.topD = topD;
+            this.summitExtra = summitExtra;
+            this.totalWidth = totalWidth;
+            this.cliffInnerD = cliffInnerD;
+            this.cliffTopRaw = cliffTopRaw;
+            this.layers = layers;
+        }
+
+        /** Raw radial height profile in blocks above the base foot. Segments: ramp=1, cliff=0, bench=2. */
+        double raw(double d) {
+            if (d >= 1.0) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double qq = 1.0 - d;
+            if (qq < 0.0) {
+                qq = 0.0;
+            }
+            int idx = 0;
+            while (idx < this.q.length - 1 && qq > this.q[idx]) {
+                idx++;
+            }
+            double q0 = idx == 0 ? 0.0 : this.q[idx - 1];
+            double q1 = this.q[idx];
+            double tt = q1 > q0 ? TundraField.clamp((qq - q0) / (q1 - q0), 0.0, 1.0) : 1.0;
+            double h;
+            int ty = this.type[idx];
+            if (ty == 1) {
+                double e = tt - 0.04 * Math.sin(2.0 * Math.PI * tt);
+                h = this.h0[idx] + (this.h1[idx] - this.h0[idx]) * e;
+            } else if (ty == 0) {
+                h = this.h0[idx] + (this.h1[idx] - this.h0[idx]) * TundraField.smoothstep(0.0, 1.0, tt);
+            } else {
+                h = this.h1[idx];
+            }
+            if (d < this.topD) {
+                double x = d / this.topD;
+                h += this.summitExtra * (1.0 - Math.pow(x, 1.8));
+            }
+            return h;
+        }
+    }
+
     public static final class LayeredRidge {
         public final long cellX;
         public final long cellZ;
@@ -119,7 +179,6 @@ public final class TundraField {
         private final double halfLen;
         private final double halfWid;
         private final int baseFloor;
-        private final double step;
         private final double tiltU;
         private final double tiltV;
         private final double bend;
@@ -128,14 +187,18 @@ public final class TundraField {
         private final double skyPhase2;
         private final double heightPhase2;
         private final double heightPhase3;
+        private final double mixPhase2;
+        private final double mixPhase3;
+        private final double mixPhaseU;
+        private final double warpAmp;
+        private final double warpFreqU;
+        private final double warpFreqV;
+        private final double warpPhaseU;
+        private final double warpPhaseV;
         private final double[] lobeAmp;
         private final double[] lobePhase;
-        private final double[] segQ;
-        private final double[] segH0;
-        private final double[] segH1;
-        private final int[] segType;
-        private final double topD;
-        private final double summitExtra;
+        private final RidgeProfile profileA;
+        private final RidgeProfile profileB;
         private final Shelf[] shelves;
         private final double topHeightRaw;
         public final int layerCount;
@@ -148,10 +211,11 @@ public final class TundraField {
         public final int topMax;
 
         LayeredRidge(long cellX, long cellZ, double centerX, double centerZ, double yaw, double halfLen,
-                     double halfWid, int baseFloor, double step, double tiltU, double tiltV, double bend,
-                     double twist, double skyPhase1, double skyPhase2, double heightPhase2, double heightPhase3,
-                     double[] lobeAmp, double[] lobePhase, double[] segQ, double[] segH0, double[] segH1,
-                     int[] segType, double topD, double summitExtra, Shelf[] shelves, int layerCount) {
+                     double halfWid, int baseFloor, double tiltU, double tiltV, double bend, double twist,
+                     double skyPhase1, double skyPhase2, double heightPhase2, double heightPhase3,
+                     double mixPhase2, double mixPhase3, double mixPhaseU, double warpAmp, double warpFreqU,
+                     double warpFreqV, double warpPhaseU, double warpPhaseV, double[] lobeAmp, double[] lobePhase,
+                     RidgeProfile profileA, RidgeProfile profileB, Shelf[] shelves) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.centerX = centerX;
@@ -161,7 +225,6 @@ public final class TundraField {
             this.halfLen = halfLen;
             this.halfWid = halfWid;
             this.baseFloor = baseFloor;
-            this.step = step;
             this.tiltU = tiltU;
             this.tiltV = tiltV;
             this.bend = bend;
@@ -170,21 +233,25 @@ public final class TundraField {
             this.skyPhase2 = skyPhase2;
             this.heightPhase2 = heightPhase2;
             this.heightPhase3 = heightPhase3;
+            this.mixPhase2 = mixPhase2;
+            this.mixPhase3 = mixPhase3;
+            this.mixPhaseU = mixPhaseU;
+            this.warpAmp = warpAmp;
+            this.warpFreqU = warpFreqU;
+            this.warpFreqV = warpFreqV;
+            this.warpPhaseU = warpPhaseU;
+            this.warpPhaseV = warpPhaseV;
             this.lobeAmp = lobeAmp;
             this.lobePhase = lobePhase;
-            this.segQ = segQ;
-            this.segH0 = segH0;
-            this.segH1 = segH1;
-            this.segType = segType;
-            this.topD = topD;
-            this.summitExtra = summitExtra;
+            this.profileA = profileA;
+            this.profileB = profileB;
             this.shelves = shelves;
-            this.layerCount = layerCount;
-            double maxSegH = 0.0;
-            for (double h : segH1) {
-                maxSegH = Math.max(maxSegH, h);
+            this.layerCount = profileA.layers;
+            double maxH = 0.0;
+            for (double h : profileA.h1) {
+                maxH = Math.max(maxH, h);
             }
-            this.topHeightRaw = maxSegH + summitExtra;
+            this.topHeightRaw = maxH + profileA.summitExtra;
             double lobeMax = 1.0;
             for (double a : lobeAmp) {
                 lobeMax += Math.abs(a);
@@ -205,7 +272,7 @@ public final class TundraField {
             double tiltExt = Math.abs(tiltU) * halfLen * lobeMax
                 + Math.abs(tiltV) * (halfWid * lobeMax + Math.abs(bend));
             this.minY = baseFloor - 40.0;
-            this.maxY = baseFloor + 2.0 + (maxSegH + summitExtra) * 1.08 + tiltExt + 14.0;
+            this.maxY = baseFloor + 2.0 + (maxH + profileA.summitExtra) * 1.06 + tiltExt + warpAmp * 2.5 + 12.0;
             this.topMax = (int) Math.floor(this.maxY);
         }
 
@@ -213,7 +280,6 @@ public final class TundraField {
             return this.maxX >= minX && this.minX <= maxX + 1.0 && this.maxZ >= minZ && this.minZ <= maxZ + 1.0;
         }
 
-        /** Normalised ellipse coordinates around the bent ridge spine; out[0]=theta, out[1]=rad. */
         private double contourD(double u, double v, double[] out) {
             double un = u / this.halfLen;
             double c = 1.0 - un * un;
@@ -230,7 +296,6 @@ public final class TundraField {
             return rad / edge;
         }
 
-        /** Wavy angular-lobe contour with a twist: contours bend/spiral along the flanks instead of being plain ovals. */
         private double edgeAt(double theta, double rad) {
             double turned = theta + this.twist * rad;
             double edge = 1.0;
@@ -240,98 +305,115 @@ public final class TundraField {
             return Math.max(0.55, edge);
         }
 
-        /** Longitudinal elevation factor: uneven summits and slightly descending/varying terraces along the ridge. */
         private double skyline(double u) {
             double un = u / this.halfLen;
-            return 0.87
-                + 0.08 * Math.cos(un * Math.PI * 2.3 + this.skyPhase1)
+            return 0.86
+                + 0.09 * Math.cos(un * Math.PI * 2.3 + this.skyPhase1)
                 + 0.05 * Math.cos(un * Math.PI * 4.4 + this.skyPhase2);
         }
 
-        /** Angular elevation factor: makes contour bands wavy/ever-so-slightly diagonal around the sides. */
         private double heightFactor(double theta) {
-            return 0.92
-                + 0.05 * Math.cos(2.0 * theta + this.heightPhase2)
-                + 0.03 * Math.cos(3.0 * theta + this.heightPhase3);
+            return 0.90
+                + 0.06 * Math.cos(2.0 * theta + this.heightPhase2)
+                + 0.04 * Math.cos(3.0 * theta + this.heightPhase3);
         }
 
-        /**
-         * Raw radial profile in blocks above the base foot, before longitudinal/angular warping and tilt.
-         * Segments are ordered from outer edge (q=0, d=1) to summit (q=1, d=0):
-         *   type 1 = broad smooth ramp band (~20 degrees, eased),
-         *   type 0 = narrow rounded cliff riser (keeps rocky layered ledges),
-         *   type 2 = flat-ish bench between transitions.
-         * The inner top-bench region additionally carries a rounded summit dome of height summitExtra.
-         */
-        private double profileRaw(double d) {
+        /** Smooth radial/angular blend between two differently terraced profiles: cliffs on one flank become ramps on another. */
+        private double profileMix(double theta, double u) {
+            double un = u / this.halfLen;
+            double m = 0.50
+                + 0.30 * Math.cos(2.0 * theta + this.mixPhase2)
+                + 0.12 * Math.cos(3.0 * theta + this.mixPhase3)
+                + 0.08 * Math.cos(un * Math.PI * 2.0 + this.mixPhaseU);
+            return clamp(m, 0.0, 1.0);
+        }
+
+        private double rawHeightAt(double theta, double d, double mix) {
             if (d >= 1.0) {
                 return Double.NEGATIVE_INFINITY;
             }
-            double q = 1.0 - d;
-            if (q < 0.0) {
-                q = 0.0;
-            }
-            int idx = 0;
-            while (idx < this.segQ.length - 1 && q > this.segQ[idx]) {
-                idx++;
-            }
-            double q0 = idx == 0 ? 0.0 : this.segQ[idx - 1];
-            double q1 = this.segQ[idx];
-            double t = q1 > q0 ? clamp((q - q0) / (q1 - q0), 0.0, 1.0) : 1.0;
-            double h;
-            int type = this.segType[idx];
-            if (type == 1) {
-                double e = t - 0.04 * Math.sin(2.0 * Math.PI * t);
-                h = this.segH0[idx] + (this.segH1[idx] - this.segH0[idx]) * e;
-            } else if (type == 0) {
-                h = this.segH0[idx] + (this.segH1[idx] - this.segH0[idx]) * smoothstep(0.0, 1.0, t);
-            } else {
-                h = this.segH1[idx];
-            }
-            if (d < this.topD) {
-                double x = d / this.topD;
-                h += this.summitExtra * (1.0 - Math.pow(x, 1.8));
-            }
-            return h;
+            double a = this.profileA.raw(d);
+            double b = this.profileB.raw(d);
+            return a + (b - a) * mix;
         }
 
-        private double terraceHeight(double u, double v, double theta, double d) {
-            double raw = this.profileRaw(d);
+        /** Gentle multi-block undulation so terraces/shelves vary along and across the ridge rather than copied rings. */
+        private double undulation(double u, double v) {
+            double a = Math.sin(u * this.warpFreqU + this.warpPhaseU)
+                * Math.cos(v * this.warpFreqV + this.warpPhaseV);
+            double b = 0.40 * Math.sin(u * this.warpFreqU * 2.17 + this.warpPhaseV);
+            return this.warpAmp * (a + b);
+        }
+
+        private double terraceHeight(double u, double v, double theta, double d, double mix) {
+            double raw = this.rawHeightAt(theta, d, mix);
             if (raw == Double.NEGATIVE_INFINITY) {
                 return Double.NEGATIVE_INFINITY;
             }
             double scale = this.skyline(u) * this.heightFactor(theta);
-            return 2.0 + raw * scale + this.tiltU * u + this.tiltV * v;
+            return 2.0 + raw * scale + this.tiltU * u + this.tiltV * v + this.undulation(u, v);
         }
 
-        /**
-         * Top Y of an active overhanging arc balcony attached to a cliff riser, or NaN. The balcony hugs the top of
-         * its cliff (innerD), protrudes a constant block distance over a curved arc mask and follows the local
-         * (warped/tilted) bench height.
-         */
-        private double activeShelfTop(Shelf s, double u, double v, double theta, double d) {
-            if (d < s.innerD - 0.075) {
-                return Double.NaN;
-            }
+        private double shelfGate(Shelf s, double mix) {
+            double p = s.profile == 0 ? 1.0 - mix : mix;
+            return smoothstep(0.46, 0.72, p);
+        }
+
+        private double shelfArcMask(Shelf s, double theta) {
             double arc = Math.cos(s.freq * theta + s.phase);
             double rawMask = (arc - s.threshold) / (1.0 - s.threshold);
             if (rawMask <= 0.0) {
+                return 0.0;
+            }
+            return rawMask >= 1.0 ? 1.0 : rawMask * rawMask * (3.0 - 2.0 * rawMask);
+        }
+
+        /**
+         * Redesigned arc balcony: localized to sectors where its profile owns the cliff, smoothly tapered in
+         * protrusion/thickness at arc ends, with an undulating underside (variable thickness bumps) and a top that
+         * rounds gently down toward the outer lip. Returns top Y or NaN; optional thickOut receives local thickness.
+         */
+        private double activeShelfTop(Shelf s, double u, double v, double theta, double d, double mix, double[] thickOut) {
+            if (d < s.innerD - 0.07) {
                 return Double.NaN;
             }
-            double mask = rawMask >= 1.0 ? 1.0 : rawMask * rawMask * (3.0 - 2.0 * rawMask);
+            double gate = this.shelfGate(s, mix);
+            if (gate <= 0.0) {
+                return Double.NaN;
+            }
+            double mask = this.shelfArcMask(s, theta);
+            if (mask <= 0.0) {
+                return Double.NaN;
+            }
+            double gm = gate * mask;
             double edge = this.edgeAt(theta, s.innerD);
             double ct = Math.cos(theta);
             double st = Math.sin(theta);
             double rlen = Math.sqrt(this.halfLen * ct * this.halfLen * ct + this.halfWid * st * this.halfWid * st);
-            double allowed = s.innerD + (s.protrude * mask) / (Math.max(8.0, rlen) * edge);
+            double rough = 0.86 + 0.14 * Math.sin(theta * s.bumpFreq * 0.65 + s.bumpPhase2 + u * 0.035);
+            double allowed = s.innerD + (s.protrude * gm * rough) / (Math.max(8.0, rlen) * edge);
             if (d > allowed) {
                 return Double.NaN;
             }
+            double start = s.innerD - 0.04;
+            double f = clamp((d - start) / Math.max(0.04, allowed - start), 0.0, 1.0);
+            double a = this.profileA.raw(s.innerD);
+            double b = this.profileB.raw(s.innerD);
+            double rawInner = a + (b - a) * mix;
             double scale = this.skyline(u) * this.heightFactor(theta);
-            return this.baseFloor + 2.0 + s.topRaw * scale - 0.45 + this.tiltU * u + this.tiltV * v;
+            double drop = 1.8 * smoothstep(0.30, 1.0, f) * gm;
+            double top = this.baseFloor + 2.0 + rawInner * scale - drop
+                + this.tiltU * u + this.tiltV * v + this.undulation(u, v);
+            if (thickOut != null) {
+                double wave = 0.5 + 0.5 * Math.sin(theta * s.bumpFreq + s.bumpPhase + u * 0.045)
+                    * Math.cos(1.6 * f * Math.PI + s.bumpPhase2);
+                double thick = s.thickness * (0.30 + 0.70 * gm) * (1.0 - 0.28 * f)
+                    + s.bumpAmp * gm * (0.35 + 0.65 * wave);
+                thickOut[0] = Math.max(2.0, thick);
+            }
+            return top;
         }
 
-        /** Top solid block Y at a column (MIN_VALUE if no ridge terrain/shelf covers it). */
         public int topBlockY(int x, int z) {
             double px = x + 0.5;
             double pz = z + 0.5;
@@ -345,13 +427,14 @@ public final class TundraField {
             double[] tr = new double[2];
             double d = this.contourD(u, v, tr);
             double theta = tr[0];
+            double mix = this.profileMix(theta, u);
             int best = Integer.MIN_VALUE;
-            double h = this.terraceHeight(u, v, theta, d);
+            double h = this.terraceHeight(u, v, theta, d, mix);
             if (h != Double.NEGATIVE_INFINITY) {
                 best = this.baseFloor + (int) Math.floor(h - 0.5);
             }
             for (Shelf s : this.shelves) {
-                double top = this.activeShelfTop(s, u, v, theta, d);
+                double top = this.activeShelfTop(s, u, v, theta, d, mix, null);
                 if (!Double.isNaN(top)) {
                     int sy = (int) Math.floor(top - 0.5);
                     if (sy > best) {
@@ -362,7 +445,6 @@ public final class TundraField {
             return best;
         }
 
-        /** True if the point (block x,y,z) lies inside the terraced ridge or one of its arc balconies. */
         public boolean containsBlock(int x, int y, int z) {
             double px = x + 0.5;
             double py = y + 0.5;
@@ -378,13 +460,15 @@ public final class TundraField {
             double[] tr = new double[2];
             double d = this.contourD(u, v, tr);
             double theta = tr[0];
-            double h = this.terraceHeight(u, v, theta, d);
+            double mix = this.profileMix(theta, u);
+            double h = this.terraceHeight(u, v, theta, d, mix);
             if (h != Double.NEGATIVE_INFINITY && py <= this.baseFloor + h) {
                 return true;
             }
+            double[] thick = new double[1];
             for (Shelf s : this.shelves) {
-                double top = this.activeShelfTop(s, u, v, theta, d);
-                if (!Double.isNaN(top) && py <= top && py >= top - s.thickness) {
+                double top = this.activeShelfTop(s, u, v, theta, d, mix, thick);
+                if (!Double.isNaN(top) && py <= top && py >= top - thick[0]) {
                     return true;
                 }
             }
@@ -393,25 +477,33 @@ public final class TundraField {
     }
 
     public static final class Shelf {
-        final int level;
-        final double topRaw;
+        final int profile;
         final double innerD;
+        final double topRaw;
         final double protrude;
         final double freq;
         final double phase;
         final double threshold;
         final double thickness;
+        final double bumpAmp;
+        final double bumpFreq;
+        final double bumpPhase;
+        final double bumpPhase2;
 
-        Shelf(int level, double topRaw, double innerD, double protrude, double freq, double phase, double threshold,
-              double thickness) {
-            this.level = level;
-            this.topRaw = topRaw;
+        Shelf(int profile, double innerD, double topRaw, double protrude, double freq, double phase, double threshold,
+              double thickness, double bumpAmp, double bumpFreq, double bumpPhase, double bumpPhase2) {
+            this.profile = profile;
             this.innerD = innerD;
+            this.topRaw = topRaw;
             this.protrude = protrude;
             this.freq = freq;
             this.phase = phase;
             this.threshold = threshold;
             this.thickness = thickness;
+            this.bumpAmp = bumpAmp;
+            this.bumpFreq = bumpFreq;
+            this.bumpPhase = bumpPhase;
+            this.bumpPhase2 = bumpPhase2;
         }
     }
     private LayeredRidge ridgeAt(long cellX, long cellZ) {
@@ -427,6 +519,110 @@ public final class TundraField {
         return cached.orElse(null);
     }
 
+    private static RidgeProfile buildRidgeProfile(SiteRandom rng, int layers, double step, double summitExtra,
+                                                   int rampCount) {
+        int[] order = new int[layers];
+        for (int i = 0; i < layers; i++) {
+            order[i] = i;
+        }
+        for (int i = layers - 1; i > 0; i--) {
+            int j = rng.nextInt(i + 1);
+            int tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+        }
+        boolean[] isRamp = new boolean[layers];
+        int rc = Math.max(1, Math.min(layers - 1, rampCount));
+        for (int i = 0; i < rc; i++) {
+            isRamp[order[i]] = true;
+        }
+        List<Double> widths = new ArrayList<>();
+        List<Double> h0s = new ArrayList<>();
+        List<Double> h1s = new ArrayList<>();
+        List<Integer> types = new ArrayList<>();
+        double total = 0.0;
+        double topWidth = 0.0;
+        for (int k = 0; k < layers; k++) {
+            double w;
+            if (isRamp[k]) {
+                double angleDeg = 17.0 + rng.nextDouble() * 5.0;
+                w = step / Math.tan(Math.toRadians(angleDeg));
+            } else {
+                w = 2.2 + rng.nextDouble() * 1.8;
+            }
+            total += w;
+            widths.add(w);
+            h0s.add(k * step);
+            h1s.add((k + 1) * step);
+            types.add(isRamp[k] ? 1 : 0);
+            if (k < layers - 1) {
+                double benchW = 2.0 + rng.nextDouble() * 2.8;
+                total += benchW;
+                widths.add(benchW);
+                h0s.add((k + 1) * step);
+                h1s.add((k + 1) * step);
+                types.add(2);
+            } else {
+                topWidth = 6.5 + rng.nextDouble() * 3.5;
+                total += topWidth;
+                widths.add(topWidth);
+                h0s.add((k + 1) * step);
+                h1s.add((k + 1) * step);
+                types.add(2);
+            }
+        }
+        int n = widths.size();
+        double[] q = new double[n];
+        double[] h0 = new double[n];
+        double[] h1 = new double[n];
+        int[] type = new int[n];
+        double acc = 0.0;
+        int cliffCount = 0;
+        for (int i = 0; i < n; i++) {
+            acc += widths.get(i);
+            q[i] = acc / total;
+            h0[i] = h0s.get(i);
+            h1[i] = h1s.get(i);
+            type[i] = types.get(i);
+            if (type[i] == 0) {
+                cliffCount++;
+            }
+        }
+        double[] cliffInnerD = new double[cliffCount];
+        double[] cliffTopRaw = new double[cliffCount];
+        int ci = 0;
+        for (int i = 0; i < n; i++) {
+            if (type[i] == 0) {
+                cliffInnerD[ci] = 1.0 - q[i];
+                cliffTopRaw[ci] = h1[i];
+                ci++;
+            }
+        }
+        return new RidgeProfile(q, h0, h1, type, topWidth / total, summitExtra, total, cliffInnerD, cliffTopRaw,
+            layers);
+    }
+
+    private static void addProfileShelves(SiteRandom rng, RidgeProfile profile, int profileIndex, List<Shelf> out) {
+        for (int i = 0; i < profile.cliffInnerD.length; i++) {
+            if (rng.nextDouble() > 0.72) {
+                continue;
+            }
+            double innerD = profile.cliffInnerD[i];
+            double topRaw = profile.cliffTopRaw[i];
+            double protrude = 8.0 + rng.nextDouble() * 8.0;
+            double freq = (rng.nextDouble() < 0.50) ? 1.0 : 2.0;
+            double phase = rng.nextDouble() * Math.PI * 2.0;
+            double threshold = -0.18 + rng.nextDouble() * 0.45;
+            double thickness = 5.5 + rng.nextDouble() * 2.5;
+            double bumpAmp = 1.1 + rng.nextDouble() * 1.2;
+            double bumpFreq = 3.0 + rng.nextDouble() * 3.0;
+            double bumpPhase = rng.nextDouble() * Math.PI * 2.0;
+            double bumpPhase2 = rng.nextDouble() * Math.PI * 2.0;
+            out.add(new Shelf(profileIndex, innerD, topRaw, protrude, freq, phase, threshold, thickness,
+                bumpAmp, bumpFreq, bumpPhase, bumpPhase2));
+        }
+    }
+
     private LayeredRidge computeRidge(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, RIDGE_SALT, cellX, cellZ), 0x51ED270BL, 0L, 0L));
         if (rng.nextDouble() > RIDGE_CHANCE) {
@@ -434,7 +630,7 @@ public final class TundraField {
         }
         double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
         double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
-        double halfLen = 150.0 + rng.nextDouble() * 50.0;
+        double halfLen = 110.0 + rng.nextDouble() * 45.0;
         if (this.borderGrid > 0) {
             int tundraIdx = BiomeBorderField.tundraIndex();
             int count = BiomeBorderField.biomeCount();
@@ -448,6 +644,7 @@ public final class TundraField {
         int baseFloor = (int) Math.floor(base);
         int layers = 6 + rng.nextInt(2);
         double step = 8.5 + rng.nextDouble() * 2.2;
+        double summitExtra = 11.0 + rng.nextDouble() * 9.0;
         double tiltU = (rng.nextDouble() * 2.0 - 1.0) * 0.045;
         double tiltV = (rng.nextDouble() * 2.0 - 1.0) * 0.030;
         double bend = (rng.nextDouble() * 2.0 - 1.0) * halfLen * 0.18;
@@ -456,99 +653,37 @@ public final class TundraField {
         double skyPhase2 = rng.nextDouble() * Math.PI * 2.0;
         double heightPhase2 = rng.nextDouble() * Math.PI * 2.0;
         double heightPhase3 = rng.nextDouble() * Math.PI * 2.0;
-        double summitExtra = 11.0 + rng.nextDouble() * 9.0;
+        double mixPhase2 = rng.nextDouble() * Math.PI * 2.0;
+        double mixPhase3 = rng.nextDouble() * Math.PI * 2.0;
+        double mixPhaseU = rng.nextDouble() * Math.PI * 2.0;
+        double warpAmp = 0.8 + rng.nextDouble() * 0.8;
+        double warpFreqU = 0.025 + rng.nextDouble() * 0.020;
+        double warpFreqV = 0.030 + rng.nextDouble() * 0.030;
+        double warpPhaseU = rng.nextDouble() * Math.PI * 2.0;
+        double warpPhaseV = rng.nextDouble() * Math.PI * 2.0;
         double[] lobeAmp = {
-            0.07 + rng.nextDouble() * 0.07,
-            0.04 + rng.nextDouble() * 0.05,
-            0.015 + rng.nextDouble() * 0.03
+            0.06 + rng.nextDouble() * 0.07,
+            0.035 + rng.nextDouble() * 0.05,
+            0.012 + rng.nextDouble() * 0.03
         };
         double[] lobePhase = {
             rng.nextDouble() * Math.PI * 2.0,
             rng.nextDouble() * Math.PI * 2.0,
             rng.nextDouble() * Math.PI * 2.0
         };
-        int rampCount = 2 + rng.nextInt(2);
-        boolean[] isRamp = new boolean[layers];
-        int[] order = new int[layers];
-        for (int i = 0; i < layers; i++) {
-            order[i] = i;
-        }
-        for (int i = layers - 1; i > 0; i--) {
-            int j = rng.nextInt(i + 1);
-            int tmp = order[i];
-            order[i] = order[j];
-            order[j] = tmp;
-        }
-        for (int i = 0; i < rampCount; i++) {
-            isRamp[order[i]] = true;
-        }
-        List<Double> endWidths = new ArrayList<>();
-        List<Double> h0s = new ArrayList<>();
-        List<Double> h1s = new ArrayList<>();
-        List<Integer> types = new ArrayList<>();
-        List<double[]> cliffShelfSpecs = new ArrayList<>();
-        double totalWidth = 0.0;
-        double topWidth = 7.0;
-        for (int k = 0; k < layers; k++) {
-            double transW;
-            if (isRamp[k]) {
-                double angleDeg = 17.0 + rng.nextDouble() * 5.0;
-                transW = step / Math.tan(Math.toRadians(angleDeg));
-            } else {
-                transW = 2.2 + rng.nextDouble() * 1.8;
-            }
-            totalWidth += transW;
-            endWidths.add(totalWidth);
-            h0s.add(k * step);
-            h1s.add((k + 1) * step);
-            types.add(isRamp[k] ? 1 : 0);
-            if (!isRamp[k]) {
-                double protrude = 8.0 + rng.nextDouble() * 9.0;
-                double freq = (rng.nextDouble() < 0.45) ? 1.0 : 2.0;
-                double phase = rng.nextDouble() * Math.PI * 2.0;
-                double threshold = -0.20 + rng.nextDouble() * 0.50;
-                double thickness = 4.5 + rng.nextDouble() * 2.5;
-                cliffShelfSpecs.add(new double[]{k, totalWidth, protrude, freq, phase, threshold, thickness});
-            }
-            if (k < layers - 1) {
-                double benchW = 2.0 + rng.nextDouble() * 2.8;
-                totalWidth += benchW;
-                endWidths.add(totalWidth);
-                h0s.add((k + 1) * step);
-                h1s.add((k + 1) * step);
-                types.add(2);
-            } else {
-                topWidth = 6.5 + rng.nextDouble() * 3.5;
-                totalWidth += topWidth;
-                endWidths.add(totalWidth);
-                h0s.add((k + 1) * step);
-                h1s.add((k + 1) * step);
-                types.add(2);
-            }
-        }
-        double halfWid = clamp(totalWidth, 70.0, 115.0);
-        double topD = topWidth / totalWidth;
-        int segCount = endWidths.size();
-        double[] segQ = new double[segCount];
-        double[] segH0 = new double[segCount];
-        double[] segH1 = new double[segCount];
-        int[] segType = new int[segCount];
-        for (int i = 0; i < segCount; i++) {
-            segQ[i] = endWidths.get(i) / totalWidth;
-            segH0[i] = h0s.get(i);
-            segH1[i] = h1s.get(i);
-            segType[i] = types.get(i);
-        }
-        Shelf[] shelves = new Shelf[cliffShelfSpecs.size()];
-        for (int i = 0; i < shelves.length; i++) {
-            double[] sp = cliffShelfSpecs.get(i);
-            int level = (int) sp[0];
-            double innerD = 1.0 - sp[1] / totalWidth;
-            shelves[i] = new Shelf(level, (level + 1) * step, innerD, sp[2], sp[3], sp[4], sp[5], sp[6]);
-        }
-        return new LayeredRidge(cellX, cellZ, centerX, centerZ, yaw, halfLen, halfWid, baseFloor, step,
-            tiltU, tiltV, bend, twist, skyPhase1, skyPhase2, heightPhase2, heightPhase3, lobeAmp, lobePhase,
-            segQ, segH0, segH1, segType, topD, summitExtra, shelves, layers);
+        int rampCountA = 2 + rng.nextInt(2);
+        int rampCountB = rampCountA + (rng.nextDouble() < 0.5 ? 1 : -1);
+        rampCountB = Math.max(1, Math.min(layers - 1, rampCountB));
+        RidgeProfile profileA = buildRidgeProfile(rng, layers, step, summitExtra, rampCountA);
+        RidgeProfile profileB = buildRidgeProfile(rng, layers, step, summitExtra, rampCountB);
+        double halfWid = clamp(Math.max(profileA.totalWidth, profileB.totalWidth), 58.0, 98.0);
+        List<Shelf> shelves = new ArrayList<>();
+        addProfileShelves(rng, profileA, 0, shelves);
+        addProfileShelves(rng, profileB, 1, shelves);
+        return new LayeredRidge(cellX, cellZ, centerX, centerZ, yaw, halfLen, halfWid, baseFloor,
+            tiltU, tiltV, bend, twist, skyPhase1, skyPhase2, heightPhase2, heightPhase3,
+            mixPhase2, mixPhase3, mixPhaseU, warpAmp, warpFreqU, warpFreqV, warpPhaseU, warpPhaseV,
+            lobeAmp, lobePhase, profileA, profileB, shelves.toArray(new Shelf[0]));
     }
     public List<LayeredRidge> ridgesNear(int minX, int minZ, int maxX, int maxZ) {
         List<LayeredRidge> out = new ArrayList<>();

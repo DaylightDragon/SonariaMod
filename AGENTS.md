@@ -162,7 +162,10 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
     not narrow radial ribs from the centre and not sheer vertical risers everywhere. User-attached chat images
     (including `RobloxScreenShot20220825_173541065.jpg`, `RobloxScreenShot20220904_224024950.jpg` and closeups) live only in
     chat context and are **not** saved to disk; after context compaction use the cached refs or ask the user to
-    reattach. Never commit third-party reference images into the repo.
+    reattach. Latest original-game refs (pink/white blossom and green seasons) show rounded snowy terraced hills
+    with irregular rock strata bands, snow on upper slopes, natural mixed stepped/smooth descents and no flat
+    cantilevered slab canopies; target recreated with dual-profile blended terraces + tapered irregular overhangs.
+    Never commit third-party reference images into the repo.
   - **Other tools:** `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java`, `RedwoodsPreview.java`,
     `TundraPreview.java` (top-down Tundra map + stats), `TundraRidgeProbe.java` (raw vs combined ridge counts),
     `TundraRegionProbe.java`, `RiverPreview2.java <seed>` (river/lake map), `RiverDetailProbe.java`,
@@ -189,39 +192,40 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   biome JSON additionally uses vanilla tall grass/fern/flowers/berries/sugar cane/firefly bush and fixed brown-green
   grass/foliage effects. Seasonal tint is a future layer.
 - Tundra biome `sonariaworld:tundra` (preset `sonariaworld:tundra`, generator codec `tundra`,
-  `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), huge
-  broad elongated terraced mountain ridges on `RIDGE_CELL=400` chance 0.78 (center jitter ±18, half-length 150..200,
-  half-width = clamp(profile width, 70..115), `MAX_Y=240`). Each ridge is a **contour-profile terraced dome** with
-  wavy twisted outlines: bent spine `spine=bend*(1-(u/halfLen)^2)` (`bend=±0.18*halfLen`), `theta=atan2(qv,qu)`,
-  lobe contour `edge=1+a2 cos(2(theta+twist*rad)+p2)+a3 cos(3(...)+p3)+a4 cos(4(...)+p4)` (amps ~0.07-0.14 /
-  0.04-0.09 / 0.015-0.045, `twist=±0.65`). Radial profile is built explicitly from `6..7` terrace transitions
-  (`step=8.5..10.7`) plus a rounded summit dome (`summitExtra=11..20` over top region 6.5..10 blocks):
-  `2-3` transitions are **broad smooth ramp bands** at ~17-22° (width = `step/tan(angle)`, eased
-  `t - 0.04 sin(2πt)`), the rest are narrow rounded **cliff risers** (width 2.2..4.0, smoothstep), separated by
-  flat-ish benches of 2.0..4.8 blocks. The whole raw profile is warped by `skyline(u)=0.87+0.08cos(2.3πu+φ1)+
-  0.05cos(4.4πu+φ2)` and `heightFactor(theta)=0.92+0.05cos(2θ+h2)+0.03cos(3θ+h3)` plus small tilt ±0.045/±0.030,
-  so ramp bands form wavy contour-following ~20° slopes along the mountain flanks (not radial ribs from center),
-  matching the smooth-terrace look. **Arc balconies:** each cliff riser gets an overhanging curved shelf
-  (thickness 4.5..7.0, protrude 8..17 blocks, arc mask `cos(freq*theta+phase)>threshold`, freq 1 45% / freq 2 55%,
-  threshold -0.20..0.30) attached at the cliff top (`innerD` from profile) with top aligned to the upper bench; gaps
-  beneath give flat-floored shelters and sparse GLOWSTONE 1.6% in ceilings. Combined-mode ridges exist whenever
-  their center is low-frequency Tundra; they may protrude across border and `CombinedSonariaChunkGenerator`
-  `intersectsTundraRidge` routes every chunk intersecting ridge bbox to Tundra delegate (`getBaseColumn` too);
-  `applyBorderSurfaceOverride` skips columns where local field top differs >3 blocks from actual top (border
-  soil/sand never paints over ridge rock). `RIDGE_QUERY_MARGIN=360`. Gray-green strata
-  stone/tuff/andesite/deepslate/mossy-cobble; ponds `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1
-  with gravel/clay banks (no mud); snow mask `0.018/0.045/0.12 noise + 1.0*altitude > 0.50` with
-  `altitude=clamp((topSolid-80)/50,0,1)` -> sparse lowland patches, heavy snow cover on upper benches/slopes/summit
-  (snow tops accepted by trees). Multi-angle check: single isometric view is not enough; use `TundraVoxelRender` from
-  at least 4 yaw angles (see preview tools above). Feature `TundraTreeFeature` codec `tundra_tree` (placed count 4) +
-  reused `redwood_bush`: 52% snow-dusted layered spruce 8..14, 34% birch/aspen with rounded birch/oak crown 6..10,
-  14% low wind-bent spruce 4..6. New biome JSON (olive `grass_color` #6d7a46, cold fog/sky/water, temp 0.25,
-  taiga/fern/flower/berry/firefly/sugar-cane features), preset `tundra`, lang entries,
-  `/sonaria worldgen tundra [cellRadius]` teleports above nearest layered ridge. Combined world includes tundra
-  automatically (dynamic biome list), routes `tundra` to `TundraChunkGenerator`, uses `CombinedTerrainHeight` global
-  height with Redwoods/Tundra low-frequency weights, `BankStyle.TUNDRA` river edges
-  (gravel/stone/coarse/moss/podzol/snow, no sand/mud) and river terrain/density 0.65. Summer look is current;
-  winter-heavy snow overlay/seasonal tint remains future.
+  `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), dense
+  broad elongated layered mountains on `RIDGE_CELL=320` chance 0.84 (center jitter ±18, half-length 110..155,
+  half-width = clamp(max profile width, 58..98), `MAX_Y=240`; ~45-50 combined ridges per 4096², ~10 within 700 of the
+  seed16 deep-tundra point (1788,-1732), ~50% more than before). Each ridge is a **dual-profile blended terraced dome**:
+  wavy outline from bent spine `spine=bend*(1-(u/halfLen)^2)` (`bend=±0.18*halfLen`), lobe contour
+  `edge=1+a2 cos(2(theta+twist*rad)+p2)+a3 cos(3(...)+p3)+a4 cos(4(...)+p4)` (amps ~0.06-0.13/0.035-0.085/0.012-0.042,
+  `twist=±0.65`). Two profiles `A`/`B` share `6..7` layers, `step=8.5..10.7`, `summitExtra=11..20` and total height,
+  but have independently shuffled ramp/cliff orders (A `2..3` ramps; B `A±1`, clamped `1..layers-1`): ramp bands
+  ~17-22° (`width=step/tan(angle)`, eased `t-0.04sin(2πt)`), narrow smoothstep cliff risers (2.2..4.0), benches
+  2.0..4.8, top rounded summit dome (`1-(d/topD)^1.8`). Height blends `(1-mix)*A(d)+mix*B(d)` with
+  `mix=clamp(0.50+0.30cos(2θ+φ2)+0.12cos(3θ+φ3)+0.08cos(2πu/halfLen+φu),0,1)`, so a cliff on one flank becomes a
+  smooth ramp/merged terrace on another; scaled by `skyline=0.86+0.09cos(2.3πu+φ1)+0.05cos(4.4πu+φ2)` and
+  `heightFactor=0.90+0.06cos(2θ+h2)+0.04cos(3θ+h3)`, small tilt ±0.045/±0.030, plus smooth undulation
+  `warpAmp=0.8..1.6` (`sin(u*0.025..0.045+φ)*cos(v*0.03..0.06+φ)+0.4sin(...)`) so terraces/shelves are not flat copies.
+  **Redesigned arc balconies:** only on cliff transitions (72% each) and only when that profile owns the sector
+  (`shelfGate=smoothstep(0.46,0.72,profileWeight)`); arc mask `cos(freq*theta+phase)>threshold` (freq 1/2, threshold
+  -0.18..0.27); `protrude 8..16` and thickness both taper smoothly to zero at arc/dominance ends (no abrupt slab cut),
+  top anchored to blended bench height at `innerD` and rounded down up to 1.8 blocks toward the lip, underside
+  thickness `5.5..8.0*(0.30+0.70*gate)*(1-0.28*outward)+bumpAmp(1.1..2.3)*gate*(0.35+0.65*wave)` (min 2) with
+  bumpFreq 3..6 -> uneven hanging ceiling instead of flat plates; gaps still get sparse GLOWSTONE 1.6%. Combined-mode
+  ridges exist when center is low-frequency Tundra; unified `useTundraDelegate` routes every ridge-bbox chunk to
+  Tundra delegate (`buildTerrain` and chunk-level `getBaseColumn`), `applyBorderSurfaceOverride` skips ridge rock
+  (shift>3), `RIDGE_QUERY_MARGIN=310`. Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds
+  `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1 with gravel/clay banks (no mud); snow mask
+  `0.018/0.045/0.12 noise + 1.0*altitude > 0.50`, `altitude=clamp((topSolid-80)/50,0,1)` -> sparse lowland patches +
+  heavy snow on upper benches/slopes/summit. Multi-angle check with `TundraVoxelRender` (and `CombinedTundraRender`
+  at borders). Feature `TundraTreeFeature` codec `tundra_tree` (placed count 4) + reused `redwood_bush`: 52%
+  snow-dusted layered spruce 8..14, 34% birch/aspen with rounded birch/oak crown 6..10, 14% low wind-bent spruce
+  4..6. New biome JSON (olive `grass_color` #6d7a46, cold fog/sky/water, temp 0.25, taiga/fern/flower/berry/firefly/
+  sugar-cane features), preset `tundra`, lang entries, `/sonaria worldgen tundra [cellRadius]` teleports above
+  nearest layered ridge. Combined world includes tundra automatically (dynamic biome list), routes `tundra` to
+  `TundraChunkGenerator`, uses `CombinedTerrainHeight` global height with Redwoods/Tundra low-frequency weights,
+  `BankStyle.TUNDRA` river edges (gravel/stone/coarse/moss/podzol/snow, no sand/mud) and river terrain/density 0.65.
+  Summer look is current; winter-heavy snow overlay/seasonal tint remains future.
 - Shared hydrology `RiverField`/`RiverCarver` is feature-based, not one endless contour: lakes on
   `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big
   radius 15..24; one flat water level per lake from median rim terrain -1; lake islands); finite meandering rivers on
@@ -249,7 +253,12 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   land-bridge/causeway decks flush with banks (`waterY` layer, superellipse across river, only air/water replaced,
   local ground/bank mix: grass/moss/podzol/coarse dirt/gravel/dirt/some mossy cobble+stone in forest, sand/red
   sand/sandstone/smooth sandstone/gravel/stone in desert) per standalone river (chance 0.14, narrow flat stretches).
-  Standalone desert presets stay river-free. Darkness fix: Redwoods mountain cave ceilings embed sparse SHROOMLIGHT;
+  Standalone desert presets stay river-free. `RiverCarver` is overhang/support-aware: CHANNEL/ISLAND bed columns
+  scan downward from just below the bed/island for the highest real solid support and fill any gap continuously
+  (never relying on highest solid far above in a shelf); BANK checks support below `targetTop-1`, lowers the bank
+  surface to the grounded floor when a void gap is deep (>3), otherwise fills small gaps, and clears everything
+  above before placing the top block. This prevents single floating dirt/stone/snow blocks when a lake/river cuts
+  through mountain overhangs, shelves or cave columns in any biome. Darkness fix: Redwoods mountain cave ceilings embed sparse SHROOMLIGHT;
   Arch formation overhangs/cup caves and Layered rim tunnels embed sparse GLOWSTONE (hash ~1.4-1.5%, requires >=2
   solid roof blocks, only replaces ceiling rock under air).
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses seven climate-noise

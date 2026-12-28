@@ -806,7 +806,13 @@ uses Minecraft's biome tint path and can follow its palette.
     level (5x5 sample window) so lip water never hangs over land. Bank fill uses scattered hash-based
     gravel/mossy/stone inclusions
     (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay, forest
-    lakes/rivers get sparse seagrass/lily pads. **Cave/overhang lighting:** Redwoods mountain cave ceilings embed
+    lakes/rivers get sparse seagrass/lily pads. The carver is **overhang/support-aware** so lakes/rivers cutting
+    through mountains in any biome never leave floating single blocks: CHANNEL and ISLAND columns scan downward from
+    just below the bed/island for the highest real solid below and fill any gap continuously (instead of trusting
+    `solidTop`, which may be a distant shelf/cave roof); BANK checks support under `targetTop-1`, drops the bank
+    surface to the grounded floor when the gap is deep (>3), otherwise fills small gaps, and clears everything above
+    the final top before placing the surface block; bank flood-fill/raise also stays contiguous.
+    **Cave/overhang lighting:** Redwoods mountain cave ceilings embed
     sparse `SHROOMLIGHT` (1.4% hash of air cells under rock, only when >=2 solid roof blocks); Arch formation
     overhang/cup-cave ceilings and Layered rim-tunnel ceilings embed sparse `GLOWSTONE` (1.5% hash, same 2-block
     roof guard).
@@ -827,29 +833,32 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
 - **Terrain:** `TundraField` (`common/worldgen`) rolling base hills `76 + 11*macro + 4.2*medium + 1.4*detail`
   (roughly 60..92); in combined mode `baseHeight` delegates to `CombinedTerrainHeight` (shared global field with
   Redwoods/Arch, Tundra low-frequency weight in `BiomeBorderField.lowSpecialWeights`; flat margin 0.045 / blend 0.12).
-- **Contour-profile terraced ridges with smooth ~20° ramp bands and cliff balconies:** `RIDGE_CELL = 400`, chance
-  0.78, center jitter ±18, half-length 150..200, half-width = clamp(profile width, 70..115), `MAX_Y = 240`.
-  Wavy outline: bent spine `spine = bend*(1 - (u/halfLen)²)` (`bend = ±0.18*halfLen`), `theta = atan2(qv,qu)`,
-  acting lobe contour `edge = 1 + a2 cos(2(theta+twist*rad)+p2) + a3 cos(3(...)+p3) + a4 cos(4(...)+p4)`
-  (amps ~0.07-0.14 / 0.04-0.09 / 0.015-0.045, `twist = ±0.65`). Radial height profile (outer edge d=1 → center d=0)
-  is built explicitly from `6..7` transitions (`step = 8.5..10.7`): 2-3 are **broad smooth ramp bands** at ~17-22°
-  (`width = step/tan(angle)`, eased `t - 0.04 sin(2πt)`), the others are narrow rounded **cliff risers** (width
-  2.2..4.0, smoothstep), separated by benches of 2.0..4.8 blocks; the top region (6.5..10 blocks) adds a smooth
-  rounded summit dome (`summitExtra = 11..20`, `1 - (d/topD)^1.8`). Raw profile is multiplied by
-  `skyline(u) = 0.87 + 0.08cos(2.3πu+φ1) + 0.05cos(4.4πu+φ2)` and
-  `heightFactor(theta) = 0.92 + 0.05cos(2θ+h2) + 0.03cos(3θ+h3)`, plus small tilt ±0.045/±0.030. The ramp bands
-  therefore form broad wavy contour-following ~20° slopes along the mountain sides (descents wrap around flanks,
-  not radial ribs from the centre), while cliff levels keep layered rocky faces. **Arc balconies:** every cliff
-  riser gets a thick curved overhanging shelf (thickness 4.5..7.0, protruding 8..17 blocks over broad angular arcs
-  `cos(freq*theta+phase) > threshold`, freq 1 45% / freq 2 55%, threshold -0.20..0.30), attached at the cliff top
-  (`innerD` from profile) with top aligned to the upper bench, leaving flat-floored cavities beneath. Combined-mode
-  ridges exist wherever their center is low-frequency Tundra (may protrude past border);
-  `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting ridge bbox (includes bend +
-  max balcony protrusion; `RIDGE_QUERY_MARGIN = 360`) to the Tundra delegate (`getBaseColumn` too), so the complete
-  ridge is generated; `applyBorderSurfaceOverride` skips columns where local field top differs by >3 blocks from
-  actual top so border materials never paint over ridge rock. Strata: banded stone/tuff/andesite/deepslate/
-  mossy-cobblestone with occasional extra mossy bands; top surfaces are moss/grass/podzol/coarse dirt/gravel or snow
-  block; overhang gaps/ceilings get sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard).
+- **Dual-profile terraced ridges with blended ~20° ramps and redesigned tapered arc balconies:** `RIDGE_CELL = 320`,
+  chance 0.84, center jitter ±18, half-length 110..155, half-width = clamp(max profile width, 58..98),
+  `MAX_Y = 240`; combined ridge counts ~45-50 per 4096² (~10 within 700 of deep Tundra seed16), about 50% denser than
+  earlier. Wavy outline: bent spine `spine = bend*(1 - (u/halfLen)²)` (`bend = ±0.18*halfLen`), `theta = atan2(qv,qu)`,
+  lobe contour `edge = 1 + a2 cos(2(theta+twist*rad)+p2) + a3 cos(3(...)+p3) + a4 cos(4(...)+p4)` (amps ~0.06-0.13 /
+  0.035-0.085 / 0.012-0.042, `twist = ±0.65`). Two profiles `A`/`B` share `6..7` layers, `step = 8.5..10.7`,
+  `summitExtra = 11..20` and total height, with independent ramp/cliff order (A 2-3 ramps; B = A±1 clamped
+  `1..layers-1`): ramp bands ~17-22° (`width = step/tan(angle)`, eased `t - 0.04 sin(2πt)`), smoothstep cliff risers
+  (width 2.2..4.0), benches 2.0..4.8 blocks and rounded summit dome (`1 - (d/topD)^1.8`). Height at `(theta,d)` is
+  `(1-mix)*A(d) + mix*B(d)` with
+  `mix = clamp(0.50 + 0.30cos(2θ+φ2) + 0.12cos(3θ+φ3) + 0.08cos(2πu/halfLen+φu), 0, 1)` - cliffs on one flank become
+  smooth ramps/merged terraces on another. Scaled by `skyline = 0.86 + 0.09cos(2.3πu+φ1) + 0.05cos(4.4πu+φ2)` and
+  `heightFactor = 0.90 + 0.06cos(2θ+h2) + 0.04cos(3θ+h3)`, tilt ±0.045/±0.030 and smooth undulation
+  `warpAmp 0.8..1.6 * (sin(u*0.025..0.045+φ)*cos(v*0.03..0.06+φ) + 0.4sin(...))` to avoid copied flat heights.
+  **Arc balconies:** only cliff transitions (72% each) and only where their profile dominates the sector
+  (`shelfGate = smoothstep(0.46, 0.72, profileWeight)`), arc mask `cos(freq*theta+phase) > threshold` (freq 1/2,
+  threshold -0.18..0.27); `protrude 8..16` and thickness taper smoothly to zero at arc ends (no sharp slab cut); top
+  anchors to the blended bench at `innerD`, rounds down up to 1.8 blocks toward the lip and inherits undulation;
+  underside thickness = `5.5..8.0*(0.30+0.70*gate)*(1-0.28*outward) + bumpAmp(1.1..2.3)*gate*(0.35+0.65*wave)` (min 2,
+  bumpFreq 3..6) giving an uneven hanging ceiling instead of a flat plate. Combined-mode ridges exist wherever their
+  center is low-frequency Tundra (may protrude past border); unified `useTundraDelegate` (checked before all other
+  biomes in `buildTerrain` and chunk-level `getBaseColumn`) routes every ridge-bbox chunk to the Tundra delegate
+  (`RIDGE_QUERY_MARGIN = 310`), so the complete ridge generates; `applyBorderSurfaceOverride` skips ridge rock when
+  local field top differs >3 blocks. Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with occasional
+  extra mossy bands; top surfaces moss/grass/podzol/coarse dirt/gravel or snow block; overhang ceilings get sparse
+  `GLOWSTONE` (1.6% hash, ≥2-block roof guard).
 - **Ponds:** `POND_CELL = 176`, chance 0.26, radius 9..27, aspect 0.55..0.97, organic noise+3-lobe outline, flat
   water level = min rim baseHeight − 1, basin floor `min(water-2.4, centerHeight-0.7)`, gravel/clay shore/bed (no
   mud), flush banks. Border clearance applied in combined mode.
