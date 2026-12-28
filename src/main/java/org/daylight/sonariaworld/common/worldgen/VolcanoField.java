@@ -52,6 +52,9 @@ public final class VolcanoField {
     public static final int FLUID_NONE = 0;
     public static final int FLUID_WATER = 1;
     public static final int FLUID_LAVA = 2;
+    public static final int SPIRE_NEEDLE = 0;
+    public static final int SPIRE_PILLAR = 1;
+    public static final int SPIRE_BLADE = 2;
 
     private static final int VOLCANO_CELL = 380;
     private static final int RIDGE_CELL = 124;
@@ -605,13 +608,20 @@ public final class VolcanoField {
         final double bendX;
         final double bendZ;
         final double phase;
+        final int kind;
 
         SpireSite(double centerX, double centerZ, double radius, double height, int baseY, double angle,
                   double bendX, double bendZ, double phase) {
+            this(centerX, centerZ, radius, height, baseY, angle, bendX, bendZ, phase, SPIRE_NEEDLE, 0.0);
+        }
+
+        SpireSite(double centerX, double centerZ, double radius, double height, int baseY, double angle,
+                  double bendX, double bendZ, double phase, int kind, double zAspect) {
             this.centerX = centerX;
             this.centerZ = centerZ;
             this.radiusX = radius;
-            this.radiusZ = radius * (0.72 + 0.25 * this_hash(centerX, centerZ, 0x17L));
+            this.kind = kind;
+            this.radiusZ = radius * (zAspect > 0.0 ? zAspect : (0.72 + 0.25 * this_hash(centerX, centerZ, 0x17L)));
             this.angle = angle;
             this.height = height;
             this.baseY = baseY;
@@ -638,16 +648,34 @@ public final class VolcanoField {
                 return 0;
             }
             double theta = Math.atan2(v / this.radiusZ, u / this.radiusX);
-            double lobe = 1.0 + 0.14 * Math.sin(3.0 * theta + this.phase)
-                + 0.08 * Math.sin(5.0 * theta + this.phase * 1.7);
+            double lobeAmp = this.kind == SPIRE_PILLAR ? 0.035 : (this.kind == SPIRE_BLADE ? 0.08 : 0.14);
+            double lobe = 1.0 + lobeAmp * Math.sin(3.0 * theta + this.phase)
+                + lobeAmp * 0.55 * Math.sin(5.0 * theta + this.phase * 1.7);
             double rr = r / Math.max(0.72, Math.min(1.22, lobe));
             if (rr >= 1.0) {
                 return 0;
             }
-            double jag = 1.0 + 0.10 * VolcanoField.this.noise.noise2(x * 0.31 + this.phase * 3.0,
-                z * 0.31 - this.phase * 2.0);
+            double prof;
+            double jag;
+            if (this.kind == SPIRE_PILLAR) {
+                // smooth, thick rounded pillar / blunt tooth
+                prof = Math.pow(Math.max(0.0, 1.0 - Math.pow(rr, 3.0)), 0.55);
+                jag = 1.0 + 0.030 * VolcanoField.this.noise.noise2(x * 0.22 + this.phase * 2.0,
+                    z * 0.22 - this.phase * 1.5)
+                    + 0.018 * VolcanoField.this.noise.noise2(x * 0.48 - this.phase, z * 0.48 + this.phase);
+            } else if (this.kind == SPIRE_BLADE) {
+                // tilted narrow fin / blade ridge
+                prof = Math.pow(1.0 - rr, 0.66);
+                jag = 1.0 + 0.070 * VolcanoField.this.noise.noise2(x * 0.25 + this.phase * 3.0,
+                    z * 0.25 - this.phase * 2.0);
+            } else {
+                // sharp jagged needle (original)
+                prof = Math.pow(1.0 - rr, 0.78);
+                jag = 1.0 + 0.10 * VolcanoField.this.noise.noise2(x * 0.31 + this.phase * 3.0,
+                    z * 0.31 - this.phase * 2.0);
+            }
             double lean = (dx * this.bendX + dz * this.bendZ) * this.height;
-            double h = this.height * Math.pow(1.0 - rr, 0.78) * jag + lean;
+            double h = this.height * prof * jag + lean;
             if (h < 0.95) {
                 return 0;
             }
@@ -686,6 +714,7 @@ public final class VolcanoField {
         final double phaseRoughZ;
         final double phaseEdgeX;
         final double phaseEdgeZ;
+        final int spireFamily;
         final EntranceTunnel[] entrances;
         final List<SpireSite> flankSpires = new ArrayList<>();
         final List<SpireSite> interiorSpires = new ArrayList<>();
@@ -694,6 +723,45 @@ public final class VolcanoField {
         final List<TreeSpot> trees = new ArrayList<>();
         final List<FlowPath> flows = new ArrayList<>();
         final List<InteriorMound> interiorMounds = new ArrayList<>();
+        final List<InteriorArc> interiorArcs = new ArrayList<>();
+        static final double ARC_OUTER_T = 0.88;
+        static final double ARC_SHELF_SPLIT = 0.34;
+
+        static final class InteriorArc {
+            final double angCenter;
+            final double halfSpan;
+            final double innerT;
+            final int step;
+            final int terraces;
+            final int topHeight;
+            final double phase1;
+            final double phase2;
+            final double noiseX;
+            final double noiseZ;
+            final double rampHalfWidth;
+            final double rampAngle;
+            final double rampTStart;
+            final double rampTEnd;
+
+            InteriorArc(double angCenter, double halfSpan, double innerT, int step, int terraces, int topHeight,
+                        double phase1, double phase2, double noiseX, double noiseZ,
+                        double rampHalfWidth, double rampAngle, double rampTStart, double rampTEnd) {
+                this.angCenter = angCenter;
+                this.halfSpan = halfSpan;
+                this.innerT = innerT;
+                this.step = step;
+                this.terraces = terraces;
+                this.topHeight = topHeight;
+                this.phase1 = phase1;
+                this.phase2 = phase2;
+                this.noiseX = noiseX;
+                this.noiseZ = noiseZ;
+                this.rampHalfWidth = rampHalfWidth;
+                this.rampAngle = rampAngle;
+                this.rampTStart = rampTStart;
+                this.rampTEnd = rampTEnd;
+            }
+        }
 
         static final class InteriorMound {
             final double cx;
@@ -777,6 +845,7 @@ public final class VolcanoField {
             this.phaseRoughZ = rng.nextDouble() * 180.0 - 90.0;
             this.phaseEdgeX = rng.nextDouble() * 180.0 - 90.0;
             this.phaseEdgeZ = rng.nextDouble() * 180.0 - 90.0;
+            this.spireFamily = rng.nextInt(4);
             int entranceCount = 1 + (rng.nextDouble() < 0.35 ? 1 : 0);
             this.entrances = new EntranceTunnel[entranceCount];
             double firstAngle = rng.nextDouble() * Math.PI * 2.0;
@@ -785,6 +854,7 @@ public final class VolcanoField {
                 this.entrances[e] = this.buildEntrance(ang, rng);
             }
             this.buildFlankSpires(rng);
+            this.buildInteriorArcs(rng);
             this.buildInteriorMounds(rng);
             this.buildInteriorSpires(rng);
             this.buildTrees(rng);
@@ -972,11 +1042,50 @@ public final class VolcanoField {
             return new EntranceTunnel(xs, zs, fy, rr, hh, endR, gmin);
         }
 
+        int pickSpireKind(SiteRandom rng, int family, boolean rim) {
+            double r = rng.nextDouble();
+            if (family == 0) {
+                return r < 0.62 ? SPIRE_NEEDLE : (r < 0.88 ? SPIRE_BLADE : SPIRE_PILLAR);
+            }
+            if (family == 1) {
+                return r < 0.22 ? SPIRE_NEEDLE : (r < 0.70 ? SPIRE_PILLAR : SPIRE_BLADE);
+            }
+            if (family == 2) {
+                return r < 0.52 ? SPIRE_NEEDLE : (r < 0.78 ? SPIRE_BLADE : SPIRE_PILLAR);
+            }
+            return r < 0.40 ? SPIRE_NEEDLE : (r < 0.68 ? SPIRE_PILLAR : SPIRE_BLADE);
+        }
+
         void buildFlankSpires(SiteRandom rng) {
-            int count = 20 + (int) (rng.nextDouble() * 9.0);
+            int family = this.spireFamily;
+            int count;
+            double clusterA = 0.0, clusterB = 0.0;
+            if (family == 0) {
+                count = 14 + rng.nextInt(7); // dense needle crown near the rim
+            } else if (family == 1) {
+                count = 8 + rng.nextInt(6); // sparse giants, mostly thick pillars/blades
+            } else if (family == 2) {
+                count = 18 + rng.nextInt(8); // clustered groups on two sectors
+                clusterA = rng.nextDouble() * Math.PI * 2.0;
+                clusterB = clusterA + Math.PI + (rng.nextDouble() - 0.5) * 0.8;
+            } else {
+                count = 15 + rng.nextInt(9); // mixed spread forest
+            }
+            double hScale = family == 1 ? 1.22 : (family == 0 ? 0.90 : 1.0);
             for (int i = 0; i < count; i++) {
-                double ang = rng.nextDouble() * Math.PI * 2.0;
-                double df = this.rimR + 0.05 + rng.nextDouble() * (0.94 - this.rimR - 0.05);
+                double ang;
+                if (family == 2 && rng.nextDouble() < 0.72) {
+                    double base = rng.nextBoolean() ? clusterA : clusterB;
+                    ang = base + (rng.nextDouble() * 2.0 - 1.0) * 0.48;
+                } else {
+                    ang = rng.nextDouble() * Math.PI * 2.0;
+                }
+                double df;
+                if (family == 0) {
+                    df = this.rimR + 0.02 + rng.nextDouble() * 0.34;
+                } else {
+                    df = this.rimR + 0.04 + rng.nextDouble() * (0.94 - this.rimR - 0.04);
+                }
                 double px = this.centerX + (Math.cos(ang) * this.cos - Math.sin(ang) * this.sin)
                     * this.radius * df;
                 double pz = this.centerZ + (Math.cos(ang) * this.sin + Math.sin(ang) * this.cos)
@@ -984,22 +1093,39 @@ public final class VolcanoField {
                 if (this.entranceNear(px, pz, 4.5)) {
                     continue;
                 }
-
-                double hRoll = rng.nextDouble();
-                double h = hRoll < 0.62 ? 8.0 + rng.nextDouble() * 9.0
-                    : (hRoll < 0.90 ? 14.0 + rng.nextDouble() * 9.0 : 22.0 + rng.nextDouble() * 12.0);
-                if (df < this.rimR + 0.16) {
-                    h = Math.max(h, 16.0 + rng.nextDouble() * 12.0);
+                int kind = this.pickSpireKind(rng, family, false);
+                double h;
+                double rad;
+                double zAspect = 0.0;
+                double bend;
+                if (kind == SPIRE_PILLAR) {
+                    h = (10.0 + rng.nextDouble() * 14.0) * hScale;
+                    rad = 2.2 + rng.nextDouble() * 2.0 + h * 0.035;
+                    zAspect = 0.78 + rng.nextDouble() * 0.24;
+                    bend = 0.006 + rng.nextDouble() * 0.022;
+                } else if (kind == SPIRE_BLADE) {
+                    h = (11.0 + rng.nextDouble() * 15.0) * hScale;
+                    rad = 2.0 + rng.nextDouble() * 1.7 + h * 0.020;
+                    zAspect = 0.42 + rng.nextDouble() * 0.24;
+                    bend = 0.012 + rng.nextDouble() * 0.045;
+                } else {
+                    double hRoll = rng.nextDouble();
+                    h = (hRoll < 0.62 ? 8.0 + rng.nextDouble() * 9.0
+                        : (hRoll < 0.90 ? 14.0 + rng.nextDouble() * 9.0 : 22.0 + rng.nextDouble() * 12.0)) * hScale;
+                    if (df < this.rimR + 0.16) {
+                        h = Math.max(h, 16.0 + rng.nextDouble() * 12.0);
+                    }
+                    rad = 0.65 + h * 0.040 + rng.nextDouble() * 0.28;
+                    bend = 0.025 + rng.nextDouble() * 0.075;
                 }
-                double rad = 0.85 + h * 0.048 + rng.nextDouble() * 0.35;
                 int base = (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
                 double ba = rng.nextDouble() * Math.PI * 2.0;
-                double bend = 0.025 + rng.nextDouble() * 0.075;
                 this.flankSpires.add(new SpireSite(px, pz, rad, h, base, ba,
-                    Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
+                    Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend,
+                    rng.nextDouble() * 6.28, kind, zAspect));
             }
-            // a few extra tall rim spires
-            int rimCount = 4 + (int) (rng.nextDouble() * 4.0);
+            int rimCount = family == 1 ? 2 + rng.nextInt(3)
+                : (family == 0 ? 5 + rng.nextInt(4) : 3 + rng.nextInt(5));
             for (int i = 0; i < rimCount; i++) {
                 double ang = rng.nextDouble() * Math.PI * 2.0;
                 double df = this.rimR + 0.02 + rng.nextDouble() * 0.10;
@@ -1010,17 +1136,33 @@ public final class VolcanoField {
                 if (this.entranceNear(px, pz, 5.0)) {
                     continue;
                 }
-
-                double h = 18.0 + rng.nextDouble() * 17.0;
-                double rad = 0.95 + h * 0.045 + rng.nextDouble() * 0.30;
+                int kind = this.pickSpireKind(rng, family, true);
+                double h;
+                double rad;
+                double zAspect = 0.0;
+                double bend;
+                if (kind == SPIRE_PILLAR) {
+                    h = (14.0 + rng.nextDouble() * 14.0) * hScale;
+                    rad = 2.4 + rng.nextDouble() * 2.0 + h * 0.030;
+                    zAspect = 0.78 + rng.nextDouble() * 0.22;
+                    bend = 0.006 + rng.nextDouble() * 0.020;
+                } else if (kind == SPIRE_BLADE) {
+                    h = (16.0 + rng.nextDouble() * 16.0) * hScale;
+                    rad = 2.3 + rng.nextDouble() * 1.7 + h * 0.020;
+                    zAspect = 0.42 + rng.nextDouble() * 0.22;
+                    bend = 0.010 + rng.nextDouble() * 0.038;
+                } else {
+                    h = 18.0 + rng.nextDouble() * 17.0;
+                    rad = 0.85 + h * 0.045 + rng.nextDouble() * 0.30;
+                    bend = 0.02 + rng.nextDouble() * 0.07;
+                }
                 int base = (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
                 double ba = rng.nextDouble() * Math.PI * 2.0;
-                double bend = 0.02 + rng.nextDouble() * 0.07;
                 this.flankSpires.add(new SpireSite(px, pz, rad, h, base, ba,
-                    Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
+                    Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend,
+                    rng.nextDouble() * 6.28, kind, zAspect));
             }
         }
-
         boolean entranceNear(double px, double pz, double dist) {
             for (EntranceTunnel en : this.entrances) {
                 if (en == null) {
@@ -1036,8 +1178,100 @@ public final class VolcanoField {
             return false;
         }
 
+        double localAngle(double x, double z) {
+            double dx = x - this.centerX;
+            double dz = z - this.centerZ;
+            double u = dx * this.cos + dz * this.sin;
+            double v = (-dx * this.sin + dz * this.cos) / this.aspect;
+            return Math.atan2(v, u);
+        }
+
+        double localRadius(double x, double z) {
+            double dx = x - this.centerX;
+            double dz = z - this.centerZ;
+            double u = dx * this.cos + dz * this.sin;
+            double v = (-dx * this.sin + dz * this.cos) / this.aspect;
+            return Math.sqrt(u * u + v * v);
+        }
+
+        static double wrapAngle(double a) {
+            while (a > Math.PI) {
+                a -= Math.PI * 2.0;
+            }
+            while (a < -Math.PI) {
+                a += Math.PI * 2.0;
+            }
+            return a;
+        }
+
+        void buildInteriorArcs(SiteRandom rng) {
+            int wanted = 2;
+            int tries = 0;
+            double[] entranceAngles = new double[this.entrances.length];
+            for (int i = 0; i < this.entrances.length; i++) {
+                EntranceTunnel en = this.entrances[i];
+                if (en != null) {
+                    entranceAngles[i] = this.localAngle(en.xs[en.xs.length - 1], en.zs[en.zs.length - 1]);
+                }
+            }
+            while (this.interiorArcs.size() < wanted && tries++ < 120) {
+                double halfSpan = 0.55 + rng.nextDouble() * 0.45;
+                double center = rng.nextDouble() * Math.PI * 2.0;
+                boolean ok = true;
+                for (double ea : entranceAngles) {
+                    if (Math.abs(wrapAngle(ea - center)) < halfSpan + 0.24) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (!ok) {
+                    continue;
+                }
+                for (InteriorArc other : this.interiorArcs) {
+                    if (Math.abs(wrapAngle(center - other.angCenter)) < halfSpan + other.halfSpan + 0.16) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (!ok) {
+                    continue;
+                }
+                double innerT = 0.46 + rng.nextDouble() * 0.08;
+                int step = 3 + rng.nextInt(2);
+                int terraces = rng.nextDouble() < 0.68 ? 2 : 1;
+                int topHeight = step * terraces;
+                double rampAngle = center + (rng.nextDouble() * 2.0 - 1.0) * halfSpan * 0.55;
+                double rampHalfWidth = 0.85 + rng.nextDouble() * 0.30;
+                double rampTStart = 0.28 + rng.nextDouble() * 0.05;
+                double rampTEnd = 0.85 + rng.nextDouble() * 0.015;
+                this.interiorArcs.add(new InteriorArc(center, halfSpan, innerT, step, terraces, topHeight,
+                    rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0,
+                    rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0,
+                    rampHalfWidth, rampAngle, rampTStart, rampTEnd));
+            }
+        }
+
+        boolean arcBlocksPoint(double px, double pz, double margin) {
+            int ix = (int) Math.floor(px), iz = (int) Math.floor(pz);
+            double t = this.localD(ix, iz) / this.hollowR;
+            double ang = this.localAngle(px, pz);
+            double rr = this.localRadius(px, pz);
+            for (InteriorArc arc : this.interiorArcs) {
+                double ad = wrapAngle(ang - arc.angCenter);
+                if (Math.abs(ad) <= arc.halfSpan + 0.12 && t > arc.innerT - 0.10 - margin) {
+                    return true;
+                }
+                double rampDiff = wrapAngle(ang - arc.rampAngle);
+                double perp = rr * Math.abs(Math.sin(rampDiff));
+                if (Math.cos(rampDiff) > 0.0 && perp <= arc.rampHalfWidth + 1.5 + margin
+                    && t >= arc.rampTStart - 0.06 && t <= ARC_OUTER_T + 0.04) {
+                    return true;
+                }
+            }
+            return false;
+        }
         void buildInteriorMounds(SiteRandom rng) {
-            int wanted = 5 + rng.nextInt(2);
+            int wanted = this.interiorArcs.isEmpty() ? 5 + rng.nextInt(2) : 3 + rng.nextInt(2);
             int tries = 0;
             while (this.interiorMounds.size() < wanted && tries++ < wanted * 34) {
                 double ang = rng.nextDouble() * Math.PI * 2.0;
@@ -1047,6 +1281,9 @@ public final class VolcanoField {
                 double pz = this.localZ(ang, rad);
                 int ix = (int) Math.floor(px), iz = (int) Math.floor(pz);
                 if (this.localD(ix, iz) >= this.hollowR * 0.72) {
+                    continue;
+                }
+                if (this.arcBlocksPoint(px, pz, 0.0)) {
                     continue;
                 }
                 double dir = rng.nextDouble() * Math.PI;
@@ -1062,8 +1299,11 @@ public final class VolcanoField {
                 if (available < step) {
                     continue;
                 }
-                int terraces = rng.nextDouble() < 0.55 && available >= step * 2 ? 2 : 1;
-                int topHeight = step * terraces;
+                // Single 3-4 block step per mound (multi-tier terrace relief comes from the curved interior arcs,
+                // whose two-stage ramps keep both shelves walkable); a two-tier mound's lower shelf has too little
+                // radial room for its own gentle ramp and would sit isolated.
+                int terraces = 1;
+                int topHeight = step;
                 int plateauBaseY = this.tierY[tier];
                 int topGroundY = plateauBaseY + topHeight;
                 double topThreshold = terraces == 2 ? 0.48 : 0.74;
@@ -1080,7 +1320,8 @@ public final class VolcanoField {
                     double aa = k * Math.PI / 4.0;
                     double ex = px + Math.cos(aa) * rx * dirX + Math.sin(aa) * rz * (-dirZ);
                     double ez = pz + Math.cos(aa) * rx * dirZ + Math.sin(aa) * rz * dirX;
-                    if (this.localD((int) Math.floor(ex), (int) Math.floor(ez)) >= this.hollowR * 0.86) {
+                    if (this.localD((int) Math.floor(ex), (int) Math.floor(ez)) >= this.hollowR * 0.86
+                        || this.arcBlocksPoint(ex, ez, 0.7)) {
                         fits = false;
                     }
                 }
@@ -1132,7 +1373,8 @@ public final class VolcanoField {
                         double u = plateauU + (startU - plateauU) * (j / 6.0);
                         double tx = px + dirX * cand * u;
                         double tz = pz + dirZ * cand * u;
-                        if (this.localD((int) Math.floor(tx), (int) Math.floor(tz)) >= this.hollowR * 0.90) {
+                        if (this.localD((int) Math.floor(tx), (int) Math.floor(tz)) >= this.hollowR * 0.90
+                            || this.arcBlocksPoint(tx, tz, 0.4)) {
                             blocked = true;
                             break;
                         }
@@ -1210,6 +1452,40 @@ public final class VolcanoField {
                     return true;
                 }
             }
+            if (!this.interiorArcs.isEmpty()) {
+                double t = this.localD(x, z) / this.hollowR;
+                if (t >= 0.0 && t <= ARC_OUTER_T) {
+                    double ang = this.localAngle(px, pz);
+                    double rr = this.localRadius(px, pz);
+                    for (InteriorArc arc : this.interiorArcs) {
+                        if (t < arc.rampTStart) {
+                            continue;
+                        }
+                        double diff = wrapAngle(ang - arc.rampAngle);
+                        if (Math.cos(diff) > 0.0 && rr * Math.abs(Math.sin(diff)) <= arc.rampHalfWidth) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        boolean nearInteriorRampCorridor(double px, double pz, double margin) {
+            int bx = (int) Math.floor(px);
+            int bz = (int) Math.floor(pz);
+            int r = (int) Math.ceil(margin) + 1;
+            double m2 = margin * margin;
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (dx * dx + dz * dz > m2) {
+                        continue;
+                    }
+                    if (this.inInteriorRampCorridor(bx + dx, bz + dz)) {
+                        return true;
+                    }
+                }
+            }
             return false;
         }
 
@@ -1225,6 +1501,79 @@ public final class VolcanoField {
                 }
             }
             int best = Integer.MIN_VALUE;
+            if (!this.interiorArcs.isEmpty()) {
+                int baseFloor = this.tierY[this.interiorTier(x, z)];
+                double px = x + 0.5;
+                double pz = z + 0.5;
+                double t = this.localD(x, z) / this.hollowR;
+                double ang = this.localAngle(px, pz);
+                double rr = this.localRadius(px, pz);
+                for (InteriorArc arc : this.interiorArcs) {
+                    if (t < arc.rampTStart - 0.02 || t > ARC_OUTER_T + 0.02) {
+                        continue;
+                    }
+                    double rampDiff = wrapAngle(ang - arc.rampAngle);
+                    double rampPerp = rr * Math.abs(Math.sin(rampDiff));
+                    if (Math.cos(rampDiff) > 0.0 && rampPerp <= arc.rampHalfWidth
+                        && t >= arc.rampTStart && t <= ARC_OUTER_T) {
+                        double tIn = arc.innerT;
+                        double tMid = tIn + ARC_SHELF_SPLIT * (ARC_OUTER_T - tIn);
+                        double h;
+                        if (arc.terraces > 1) {
+                            if (t <= tIn) {
+                                double frac = (t - arc.rampTStart) / Math.max(0.05, tIn - arc.rampTStart);
+                                h = arc.step * Math.max(0.0, Math.min(1.0, frac));
+                            } else if (t <= tMid) {
+                                h = arc.step; // flush with the lower shelf
+                            } else if (t <= arc.rampTEnd) {
+                                double frac = (t - tMid) / Math.max(0.05, arc.rampTEnd - tMid);
+                                h = arc.step + (arc.topHeight - arc.step) * Math.max(0.0, Math.min(1.0, frac));
+                            } else {
+                                h = arc.topHeight; // flat landing on top of the arc terrace
+                            }
+                        } else if (t <= tIn) {
+                            double frac = (t - arc.rampTStart) / Math.max(0.05, tIn - arc.rampTStart);
+                            h = arc.topHeight * Math.max(0.0, Math.min(1.0, frac));
+                        } else {
+                            h = arc.topHeight;
+                        }
+                        int ah = 2 * baseFloor + (int) Math.floor(2.0 * h + 0.5);
+                        if (ah > best) {
+                            best = ah;
+                        }
+                        continue;
+                    }
+                    double ad = wrapAngle(ang - arc.angCenter);
+                    double span = arc.halfSpan * (0.94 + 0.06 * Math.sin(ad * 5.0 + arc.phase1));
+                    if (Math.abs(ad) > span) {
+                        continue;
+                    }
+                    double tInner = arc.innerT
+                        + 0.032 * Math.sin(ad * 3.0 + arc.phase1)
+                        + 0.030 * VolcanoField.this.noise.noise2(px * 0.075 + arc.noiseX, pz * 0.075 + arc.noiseZ);
+                    double tOuter = ARC_OUTER_T
+                        + 0.022 * VolcanoField.this.noise.noise2(px * 0.06 - arc.noiseZ, pz * 0.06 + arc.noiseX);
+                    if (t < tInner || t > tOuter) {
+                        continue;
+                    }
+                    int h;
+                    if (arc.terraces > 1) {
+                        double width = tOuter - tInner;
+                        double tMid = tInner + ARC_SHELF_SPLIT * width
+                            + 0.014 * Math.sin(ad * 6.0 + arc.phase2);
+                        h = t < tMid ? arc.step : arc.topHeight;
+                    } else {
+                        h = arc.step;
+                    }
+                    int ah = 2 * (baseFloor + h);
+                    if (ah > best) {
+                        best = ah;
+                    }
+                }
+                if (best != Integer.MIN_VALUE) {
+                    return best;
+                }
+            }
             for (InteriorMound m : this.interiorMounds) {
                 double dx = x + 0.5 - m.cx;
                 double dz = z + 0.5 - m.cz;
@@ -1308,9 +1657,16 @@ public final class VolcanoField {
                 if (h < 2.0) {
                     continue;
                 }
-                double rr = 0.65 + h * 0.07 + rng.nextDouble() * 0.25;
+                boolean fat = rng.nextDouble() < 0.30;
+                int kind = fat ? SPIRE_PILLAR : SPIRE_NEEDLE;
+                double rr = fat ? 1.5 + h * 0.10 + rng.nextDouble() * 0.35
+                    : 0.65 + h * 0.07 + rng.nextDouble() * 0.25;
+                double zAspect = fat ? 0.82 + rng.nextDouble() * 0.18 : 0.0;
                 double ba = rng.nextDouble() * Math.PI * 2.0;
-                double bend = 0.015 + rng.nextDouble() * 0.05;
+                double bend = fat ? 0.008 + rng.nextDouble() * 0.02 : 0.015 + rng.nextDouble() * 0.05;
+                if (this.nearInteriorRampCorridor(px, pz, rr + 1.2)) {
+                    continue; // never block a terraced ramp with a spire
+                }
                 double sx = px, sz = pz;
                 boolean inside = true;
                 for (int k = 0; k < this.interiorSpires.size(); k++) {
@@ -1325,7 +1681,8 @@ public final class VolcanoField {
                     continue;
                 }
                 this.interiorSpires.add(new SpireSite(px, pz, rr, h, base, ba,
-                    Math.cos(ba + rng.nextDouble()) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
+                    Math.cos(ba + rng.nextDouble()) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28,
+                    kind, zAspect));
             }
         }
 
@@ -1352,9 +1709,7 @@ public final class VolcanoField {
                 if (soil <= 0.24) {
                     continue;
                 }
-                if (VolcanoField.this.soilTopMaterial(ix, iz) == GRAVEL) {
-                    continue; // only grow dark trees on real soil patches, not gravel floor
-                }
+
                 int tier = this.interiorTier(px, pz);
                 int floor = this.tierY[tier];
                 int ceil = this.approxCeilY(ix, iz, 9);
@@ -1370,6 +1725,9 @@ public final class VolcanoField {
                     continue;
                 }
                 double radius = 2.3 + rng.nextDouble() * 1.2;
+                if (this.nearInteriorRampCorridor(px, pz, radius + 0.8)) {
+                    continue; // keep tree trunks/canopies off the walkable ramps
+                }
                 boolean crowded = false;
                 for (TreeSpot other : this.trees) {
                     double dx = px - other.x, dz = pz - other.z;
@@ -1419,6 +1777,9 @@ public final class VolcanoField {
                 int ceil = this.approxCeilY(ix, iz, 9);
                 if (ceil < floor + 7) {
                     continue;
+                }
+                if (this.nearInteriorRampCorridor(px, pz, 1.6)) {
+                    continue; // keep stalactites clear of ramp walking corridors
                 }
                 int calcite = rng.nextDouble() < 0.55 ? 1 + rng.nextInt(2) : 0;
                 int drip = 1 + rng.nextInt(3);
@@ -1499,7 +1860,10 @@ public final class VolcanoField {
 
     private VolcanoSite computeVolcano(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, VOLCANO_SALT, cellX, cellZ), 0x4A7C15F3L, 0L, 0L));
-        if (rng.nextDouble() > 0.86) {
+        // Combined worlds spread volcanoes out more so each cone reads as a landmark instead of a continuous field;
+        // the dedicated standalone Extinct Volcano preset keeps its dense showcase spacing.
+        double chance = this.borderGrid > 0 ? 0.46 : 0.86;
+        if (rng.nextDouble() > chance) {
             return null;
         }
         double centerX = cellX * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
@@ -2121,10 +2485,25 @@ public final class VolcanoField {
         if (this.ridgeHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.8) {
             return null;
         }
-        double hRoll = rng.nextDouble();
-        double h = hRoll < 0.60 ? 5.0 + rng.nextDouble() * 7.0
-            : (hRoll < 0.90 ? 12.0 + rng.nextDouble() * 10.0 : 22.0 + rng.nextDouble() * 14.0);
-        double rad = 0.58 + h * 0.038 + rng.nextDouble() * 0.28;
+        double kRoll = rng.nextDouble();
+        int kind = kRoll < 0.56 ? SPIRE_NEEDLE : (kRoll < 0.80 ? SPIRE_PILLAR : SPIRE_BLADE);
+        double h;
+        double rad;
+        double zAspect = 0.0;
+        if (kind == SPIRE_PILLAR) {
+            h = 6.0 + rng.nextDouble() * 16.0;
+            rad = 2.0 + rng.nextDouble() * 2.0;
+            zAspect = 0.80 + rng.nextDouble() * 0.20;
+        } else if (kind == SPIRE_BLADE) {
+            h = 9.0 + rng.nextDouble() * 18.0;
+            rad = 2.0 + rng.nextDouble() * 1.8;
+            zAspect = 0.42 + rng.nextDouble() * 0.22;
+        } else {
+            double hRoll = rng.nextDouble();
+            h = hRoll < 0.60 ? 5.0 + rng.nextDouble() * 7.0
+                : (hRoll < 0.90 ? 12.0 + rng.nextDouble() * 10.0 : 22.0 + rng.nextDouble() * 14.0);
+            rad = 0.58 + h * 0.038 + rng.nextDouble() * 0.28;
+        }
         double angle = rng.nextDouble() * Math.PI;
         double baseH = this.spireBaseHeightAt(centerX, centerZ);
         // keep spires out of pond water centers
@@ -2143,9 +2522,11 @@ public final class VolcanoField {
             }
         }
         double ba = rng.nextDouble() * Math.PI * 2.0;
-        double bend = 0.025 + rng.nextDouble() * 0.085;
+        double bend = kind == SPIRE_PILLAR ? 0.010 + rng.nextDouble() * 0.030
+            : (kind == SPIRE_BLADE ? 0.018 + rng.nextDouble() * 0.055
+                : 0.025 + rng.nextDouble() * 0.085);
         return new SpireSite(centerX, centerZ, rad, h, (int) Math.floor(baseH), angle,
-            Math.cos(ba) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28);
+            Math.cos(ba) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28, kind, zAspect);
     }
 
     /** Exterior spire top block y at column (0 if none). */
@@ -2703,42 +3084,34 @@ public final class VolcanoField {
     private int interiorGroundMaterial(ColumnPlan plan, int x, int y, int z, int depth) {
         if (depth <= 0) {
             if (plan.fluidType() != FLUID_NONE) {
-                return depth == 0 && plan.groundTop() + 1 <= plan.fluidLevel()
-                    ? (this.noise.noise2(x * 0.09 + 4.4, z * 0.09 - 8.1) > 0.0 ? GRAVEL : SOUL_SOIL)
-                    : MUD;
+                return this.noise.noise2(x * 0.09 + 4.4, z * 0.09 - 8.1) > -0.10 ? SOUL_SOIL : MUD;
             }
             double soil = this.noise.noise2(x * 0.055 + 31.2, z * 0.055 - 17.8);
             if (soil > 0.22) {
-                return this.soilTopMaterial(x, z);
+                int top = this.soilTopMaterial(x, z);
+                return top == GRAVEL ? SOUL_SOIL : top;
             }
-            double rock = this.noise.noise2(x * 0.10 - 5.2, z * 0.10 + 9.4);
+            double rock = this.noise.noise2(x * 0.085 - 5.2, z * 0.085 + 9.4);
             if (rock > 0.30) {
                 return BLACKSTONE;
             }
             if (rock > 0.0) {
                 return BASALT;
             }
-            if (rock > -0.30) {
-                return GRAVEL;
+            if (rock > -0.35) {
+                return SMOOTH_BASALT;
             }
-            return SOUL_SOIL;
+            return DEEPSLATE;
         }
         if (depth <= 2) {
+            if (hashRoll(this.seed ^ 0x77A1L, x, y, z) < 0.025) {
+                return GLOWSTONE; // ember flecks embedded in terrace/riser rock, lighting the lower interior
+            }
             double n = this.noise.noise2(x * 0.065 + 9.7, z * 0.065 - 4.1);
-            if (n > 0.12) {
-                return BASALT;
-            }
-            if (n > -0.22) {
-                return COARSE_DIRT;
-            }
-            return BLACKSTONE;
-        }
-        if (depth <= 5) {
-            return this.rockStrataMaterial(x, y, z, true);
+            return n > 0.12 ? BASALT : (n > -0.25 ? BLACKSTONE : SMOOTH_BASALT);
         }
         return this.rockStrataMaterial(x, y, z, true);
     }
-
     private static final int[] STRATA = {BLACKSTONE, BASALT, SMOOTH_BASALT, POLISHED_BLACKSTONE, DEEPSLATE,
         TUFF, BLACKSTONE, BASALT, DEEPSLATE, POLISHED_BLACKSTONE_BRICKS};
 

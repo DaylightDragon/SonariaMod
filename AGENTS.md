@@ -107,10 +107,18 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   crossing families, y frequency 1.9..2.6x, broad horizontal/vertically thin plates, tapering over the water).
   Remaining ~12% plain. `/sonaria worldgen oasis` views across rockwork when present and reports arch vs spur.
 - Biome borders in combined `all_biomes` world are seamless: delegates get `borderGrid=512`; Arch drops
-  `!Formation.ordinaryRelief` within 12 blocks of a region border, Layered omits plateau sites whose terrain/tunnel
-  bounds come within 32 blocks of a border. Border columns are identical ordinary lowland on both sides
-  (dunes/strata/simple relief/oases/arches); standalone presets use `borderGrid=0`. Tall thin formations were verified
-  not to be chunk-border clipping (`FormationBoundsProbe` margins ample 58<132 etc.).
+  `!Formation.ordinaryRelief` within 12 blocks of a region border. Layered Plateau combined acceptance no longer
+  rejects bbox border overlaps (that left only 3 of 738 raw plateau cells in ±16 cells): `computeSite` accepts a site
+  when its centre is in the low-frequency OR full jagged Layered Plateau biome (`BiomeBorderField.layeredIndex`), and
+  `CombinedSonariaChunkGenerator` routes every chunk intersecting an accepted site's lobe footprint circles or rim
+  tunnel bounds (`LayeredPlateauField.intersectsFootprint`) to the layered delegate so plateaus/tunnels are never cut
+  at chunk walls (priority volcano core > tundra ridge > plateau footprint > low-biome route; `delegatePath` is
+  `layered_plateau_desert` for routed chunks). Border surface override skips repainting columns that are plateau
+  terraces (`fields.layered().planColumn(...).terrace()`) so straddling mesas keep sandstone; other lowland columns
+  still follow the smooth local palette. `LayeredPlateauField(seed,512)` seed16 ±16 cells accepts 155/738 raw sites
+  (nearest `(83,248)` r56); `SonariaCommands` plateau/tunnel/waterfall commands build the field with borderGrid 512
+  in combined worlds so they teleport to real accepted sites. Standalone presets use `borderGrid=0` (all raw sites).
+  Tall thin formations were verified not to be chunk-border clipping (`FormationBoundsProbe` margins ample 58<132 etc.).
 - `neoforge/worldgen/LayeredPlateauChunkGenerator.java` (codec `sonariaworld:layered_plateau_desert`), biome
   `layered_plateau_desert.json`, preset `layered_plateau_desert.json`, lang entries, normal preset tag, and commands
   `/sonaria worldgen plateau [cellRadius]` and `/sonaria worldgen tunnel [cellRadius]` (jumps to nearest tunneled
@@ -118,11 +126,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Combined all-mod-biomes world preset `sonariaworld:all_biomes` ("All Sonaria Biomes"): `AllModBiomesBiomeSource`
   (`sonariaworld:all_mod_biomes`) uses `RegistryOps.retrieveGetter(Registries.BIOME)` and lazily enumerates/sorts every
   `sonariaworld:*` biome from the frozen lookup or the active server registry (preset decode uses a concurrent getter,
-  so resolving in the constructor breaks integrated-server world creation). Biome layout is a chunk-aligned
-  512x512-block region grid (`REGION_BLOCKS`), index `floorMod(cx+cz, biomeCount)`. `CombinedSonariaChunkGenerator`
-  (`sonariaworld:all_biomes`) routes each chunk / `getBaseColumn` by biome path: `layered_plateau_desert` -> layered
-  generator, `arch_desert` + unknown future biomes -> Arch generator fallback; chunks never mix across biome borders.
-  `WorldgenRegistry` registers `BIOME_SOURCES`; both existing generators expose package-private static `buildChunk`.
+  so resolving in the constructor breaks integrated-server world creation). Biome layout is the climate-space
+  `BiomeBorderField` layout (see below); `AllModBiomesBiomeSource` also stores indices for redwoods/tundra/swamp/
+  volcano/layered. `CombinedSonariaChunkGenerator` (`sonariaworld:all_biomes`) routes each chunk / `getBaseColumn`:
+  accepted volcano core > tundra ridge > accepted plateau footprint > low-frequency biome
+  (`tundra`/`extinct_volcano`/`layered_plateau_desert`/`redwoods`/`swamp`), with `arch_desert` and unknown future
+  biomes falling back to Arch generator; `WorldgenRegistry` registers `BIOME_SOURCES`; both existing generators expose
+  package-private static `buildChunk`.
   `normal.json` replaces the tag with order `all_biomes`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
   `layered_plateau_desert`, `arch_desert`,
   then vanilla normal presets; future presets go after `all_biomes` in reverse creation-date order. Smoke-tested via dedicated server
@@ -319,61 +329,75 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Extinct Volcano biome `sonariaworld:extinct_volcano` (preset `sonariaworld:extinct_volcano`, generator codec
   `extinct_volcano`, `VolcanoField`/`VolcanoChunkGenerator`, biome JSON + `normal.json` after `all_biomes`): inactive
   volcano, vanilla blocks only, no terracotta; dark lowland (base `73.4 + 5.6 macro + 2.8 medium + 1.1 detail`) with
-  dense tall narrow spires (`SPIRE_CELL=30`, chance .68, heights 5..12/12..22/22..36), small elongated narrow 4-6-peak
-  `RidgeSite`s (`RIDGE_CELL=124`, chance .66, halfLen 20..46, halfWid 2.3..4.5, height 20..40; connected wall
-  `0.26+0.74*crest`, `pow(1-d,1.45)` towers, 1.58 cross-section, jag noise), cooled-magma `FlowSite` ribbons
-  (`FLOW_CELL=96`, chance .42, length 32..68, 17 samples, width 1.7..2.9, height 1.3..2.6, crust crests patchy
-  MAGMA), small ponds (`POND_CELL=56`, chance .50) and large terraced blackstone/basalt cones (`VOLCANO_CELL=380`,
-  chance .86, radius 84..110, height 64..92, 6 terraces, craterR .19-.24, rimW .05-.08, closed crater lava lake at
-  `lavaY = baseY+height-craterDepth*0.55`). No surface lava; MAGMA only as embedded crack/flow blocks.
+  varied spires (3 kinds `SPIRE_NEEDLE` sharp jagged, `SPIRE_PILLAR` smooth thick rounded 2-5 radius, `SPIRE_BLADE`
+  narrow tilted fin, 4 per-site family distributions picked by `spireFamily = rng.nextInt(4)`: dense rim needle crown,
+  sparse giants, two-sector clusters, mixed spread; flank/rim groups 11..29 spires; lowland `SPIRE_CELL=30` chance
+  .68 also mixes all 3 kinds), small elongated narrow 4-6-peak `RidgeSite`s (`RIDGE_CELL=124`, chance .66, halfLen
+  20..46, halfWid 2.3..4.5, height 20..40; connected wall `0.26+0.74*crest`, `pow(1-d,1.45)` towers, 1.58
+  cross-section, jag noise), cooled-magma `FlowSite` ribbons (`FLOW_CELL=96`, chance .42, length 32..68, 17 samples,
+  width 1.7..2.9, height 1.3..2.6, crust crests patchy MAGMA), small ponds (`POND_CELL=56`, chance .50) and large
+  terraced blackstone/basalt cones (`VOLCANO_CELL=380`, chance .86 standalone / **0.46 combined** to avoid a
+  continuous cone field, radius 84..110, height 64..92, 6 terraces, craterR .19-.24, rimW .05-.08, closed crater lava
+  lake at `lavaY = baseY+height-craterDepth*0.55`). No surface lava; MAGMA only as embedded crack/flow blocks.
   Each cone is hollow under the crater seal: `hollowR .62-.70`, roofShellNoise 8..9 blocks, single continuous base
-  floor `interiorBase = baseY+floor(height*.09)` (old 1-block tiers removed). Interior terrain = 5-6 `InteriorMound`s
-  per site: organic elliptical mounds with 1-2 flat terraces, each layer step **3 or 4 blocks** high (top 3..8), plus
-  one 2-3 block wide ramp per mound (`rampHalfWidth .85..1.15`, `plateauU` solved so whole corridor lands on top
-  terrace, `rampStartU = plateauU + max(4, 2.2*(topY-startY)+2)`, foot base = min floor around approach); ramp
-  height is absolute and interpolated in half-blocks (`ColumnPlan.rampSlab`; `VolcanoChunkGenerator.placeRampSlabs`
-  places bottom blackstone/polished/tuff slabs). Mounds avoid entrances/other mounds and keep corridor samples inside
-  `hollowR*0.90`; `VolcanoRampWalkProbe` seed16 6 sites: 0 bad pairs, max step 0.50. Shallow pools (poolNoise>=.27,
-  depth 1-2) are suppressed under crater, near tunnels and on mounds/ramps; 8-13 interior spires (3..10, skipped on
-  odd ramp cells); calcite (0-2) + pointed_dripstone (1-3) stalactites; 34-49 `GlowSpot`s/site + tunnel samples, each
-  placed as a 3x3 glowstone ceiling-vent cluster (generator validates solid roof above air); 4-6 dark interior trees
-  on real soil (tries 170, odd ramp cells skipped); 1-2 entrance tunnels (25 samples, start radius*1.04-1.08, gentle
-  slab-stepped floor); flank spires 20..28 + rim 4..7. `VolcanoProbe` seed16 standalone 512²: lava=972 cols (0.37%),
-  water=5174 (interior 4509), hollow=18.9%, spires 0.5%, leaks all 0; `VolcanoEntranceProbe`: 4/4 open, blocked 0,
-  max step 0.5; `VolcanoHollowProbe`: 8/8 intact (missing 0); `VolcanoTreeProbe`: 19/19 valid. `decorateSurface`
-  scatters deterministic dark rock piles/boulders (1-3 high), paired neighbor rocks, basalt stubs 2-4, magma outcrops
-  1-2, obsidian shards 1-2, pebbles and dead bushes (7.5% of columns in volcano chunks; 5.5% in border-mode foreign
-  chunks near volcano hints; never blocks tunnels/hollow openings). Biome JSON uses basalt deltas music, white ash
-  particles, dark colors, identical ore sequence + only `glow_lichen` in stage 9 (cycle-safe). Command
+  floor `interiorBase = baseY+floor(height*.09)` (old 1-block tiers removed). Interior terrain = 2 curved `InteriorArc`
+  terraces per site (one or two 3-4 block steps, organic radial/angular boundaries, 2-stage radial ramp: floor ->
+  lower shelf height over `[rampTStart, innerT]`, stays flush across the inner shelf to `tMid`, then climbs to top
+  height inside the outer shelf and lands flat; ramp angles keep clear of entrances) + 3-4 single-terrace
+  `InteriorMound`s per site (organic elliptical, step **3 or 4 blocks**; two-tier mounds removed because their lower
+  shelf had no room for a gentle separate ramp) each with a 2-3 block wide half-slab ramp (`rampHalfWidth .85..1.15`,
+  `plateauU` solved so corridor fits top terrace, `rampStartU = plateauU + max(4, 2.2*(rise)+2)`, foot base = min
+  floor). Ramp heights are absolute/interpolated half-blocks (`ColumnPlan.rampSlab`; generator places bottom
+  blackstone/polished/tuff slabs). Mounds/arcs avoid entrances, pools, other structures and keep inside
+  `hollowR*0.90`; interior spires/trees/stalactites skip ramp corridors
+  (`inInteriorRampCorridor`/`nearInteriorRampCorridor`; tree validation still skips a spot if its bent trunk hits
+  higher terrace terrain). `VolcanoRampWalkProbe` seed16 6 sites: 61..96 slab columns, 83..131 corridor adjacent
+  pairs, **0 bad pairs maxStep 0.50**; `VolcanoWalkReachProbe` flood-fill: 99.9%+ elevated terrace columns reachable
+  from base (at most 1-2 isolated single-cell edge quantization bumps on some sites, none blocking a ramp). Shallow
+  pools (poolNoise>=.27, depth 1-2) suppressed under crater, near tunnels and on terraces/ramps; 8-13 interior spires
+  (3..10, off ramp corridors, clamped below ceiling); calcite (0-2) + pointed_dripstone (1-3) stalactites off ramps;
+  34-49 `GlowSpot`s/site + tunnel samples placed as 3x3 glowstone ceiling vents; 4-6 dark interior trees on real soil
+  (tries 170, off ramps); 1-2 entrance tunnels (25 samples, gentle slab-stepped floor). `decorateSurface` scatters
+  deterministic dark rock piles/boulders (1-3 high, paired neighbor rocks), basalt stubs 2-4, magma outcrops 1-2,
+  obsidian shards 1-2, pebbles and dead bushes (7.5% of columns in volcano chunks; 5.5% in border-mode foreign chunks
+  near volcano hints; never blocks tunnels/hollow openings). Biome JSON uses basalt deltas music, white ash particles,
+  dark colors, identical ore sequence + only `glow_lichen` in stage 9 (cycle-safe). Command
   `/sonaria worldgen volcano [cellRadius]` (default 8, borderGrid chosen from generator type) picks `nearestVolcano`
-  and teleports to entrance mouth. Combined: 4th weight `out[3]`, 6 sorted indices (volcano=1),
-  `CombinedTerrainHeight` uses `eff = max(wv, coreMask)` with `wv=1-(1-w[3])^6`, `coreMask =
+  and teleports to entrance mouth. Combined: 4th weight `out[3]`, 6 sorted indices (volcano=1, layered=2), and
+  `BiomeBorderField` places the volcano climate centre at radius `0.66` (others 0.58) so its biome share drops to
+  ~10.2% globally (~14.7% near origin; plateau gains to ~18-20%) instead of 15.85% (~20.5% near origin). In 33x33
+  volcano cells around origin seed16: 60 accepted combined sites (5.5%) vs 180 before (old 0.86 chance / old biome
+  share). `CombinedTerrainHeight` uses `eff=max(wv, coreMask)` with `wv=1-(1-w[3])^6`, `coreMask =
   VolcanoField.combinedCoreMask(seed,x,z)` combining accepted site circles (`radius*1.30+8`, fade `+radius*0.35+8`)
-  and ridge masks (`RidgeSite.maskAt`: ellipse `halfLen+6`/`halfWid+7`, fade q=1.45), and
-  `VolcanoField.combinedRawHeight` (combined-accepted sites/ridges only -> no phantom mounds); combined sites accepted
-  when cell centre is in low-frequency OR full jagged `extinct_volcano` (97 sites in ±12 cells at seed16); chunks
-  intersecting site/ridge cores route to Volcano delegate via cached `combinedCoreIntersects` (before Tundra/other
-  delegates in buildTerrain/getBaseColumn); surface override skips core columns (mask>=.99) and for non-volcano
-  delegate mixed chunks calls `decorateSurface(...borderMode=true, volcanoHint)` after override so border patches get
-  volcanic scatter. `BiomeBorderField` full climate adds two fine octaves (FREQ8=1/2.2 w=.0024, FREQ9=1/1.3 w=.0010;
-  low 4-octave weights unchanged; smooth-vs-quart mismatch ~0.67% at origin). Lowland spires un-gated; ridges
-  accepted by low/full biome and masked/routed; flows/ponds need volcano low-biome centre (pond heights from combined
-  surface); site flank spires/site flows inside routed core. Site `(589,-219)` seed16: hollow probe 1971/1971
-  missing=0, lava=56, water=250; entrance 1/1 open, blocked=0, maxStep=0.5; core overlaps foreign-delegated chunk
-  `(520,-232)` (low-biome arch) and still generates hollow air/water there. Near-origin combined probe
-  `(300,-100,300)`: lava=217, water=977 (interior 603), hollow 1.6%, leaks 0; deep `(3500,1700,300)`: lava=312,
-  water=2335 (interior 1883), hollow 4.1%, leaks 0; near-origin 500² density spires/flow/ridge = 169/342/387 vs
-  standalone 221/1419/1373 (old full-weight gating 34/0/83). `CombinedSwampProbe 16 -180 600 320` still 0 leaks.
+  and ridge masks (`RidgeSite.maskAt`: ellipse `halfLen+6`/`halfWid+7`, fade q=1.45), plus
+  `VolcanoField.combinedRawHeight` (combined-accepted sites/ridges only); sites accepted when centre is in
+  low-frequency OR full jagged `extinct_volcano`; chunks intersecting site/ridge cores route to Volcano delegate via
+  cached `combinedCoreIntersects` (priority before Tundra ridge / plateau footprint / low-biome routes); surface
+  override skips core columns (mask>=.99) and non-volcano mixed chunks near volcano patches get `volcanoHint`
+  borderMode decor. `BiomeBorderField` full climate has 9 octaves (FREQ8=1/2.2 w=.0024, FREQ9=1/1.3 w=.0010; low
+  4-octave blend weights unchanged; smooth-vs-quart mismatch ~0.67%). Lowland spires un-gated; ridges accepted by
+  low/full biome and masked/routed; flows/ponds need volcano low-biome centre; site flank spires/flows stay in routed
+  core. Seed16 combined nearest site `(-929,-917)` (r98): `VolcanoHollowProbe` all hull samples intact missing=0,
+  `VolcanoEntranceProbe` 1/1 open blocked=0 maxStep 0.5, `VolcanoProbe` centered there half170: lava=258, water=1219
+  (interior=1113), hollow=11.2%, spires=1.0%, all leaks 0, extras slabs=167 stalactites=40 glowSpots=42; standalone
+  site `(176,176)` half170: lava=311, water=1413 (interior=1089), hollow=11.7%, spires=1.1%, all leaks 0, slabs=24,
+  stalactites=38, glowSpots=42. `CombinedSwampProbe 16 -180 600 320`: 0 leaks, swampChunks=299, water 13.1%.
   Temp tools: `VolcanoMapPreview`, `VolcanoVoxelRender`, `VolcanoSlice`, `VolcanoProbe`, `VolcanoEntranceProbe`,
-  `VolcanoHollowProbe`, `VolcanoRampWalkProbe`, `VolcanoRampAccessProbe`, `VolcanoCombinedSites`, `VolcanoWeightStats`,
-  `VolcanoFeatureStats`, `VolcanoCoverageStats`, `VolcanoRouteProbe`, `VolcanoBlockSamples`, `VolcanoTreeProbe`,
-  `VolcanoDecorSampleProbe`, `VolcanoInspect`. Smoke-tested dedicated server standalone `sonariaworld\:extinct_volcano`
-  and combined `sonariaworld\:all_biomes` (seed16) with forceloaded standalone site `(176,176)` and combined site
-  `(589,-219)` incl. foreign-center chunk `(520,-232)` + origin patch; block-asserted lava, interior water/air,
-  calcite+dripstone, glowstone, mangrove log, entrance slabs, interior ramp slabs (`tuff_slab` 159,80,167 standalone;
-  `polished_blackstone_slab` 560,81,-201 combined), decor boulders (`blackstone` 96,84,129 standalone; `basalt`
-  509,104,-224 combined), spire - all `PROBE_OK`; worlds/eula removed, server.properties restored. Full details:
-  docs/WORLDGEN.md section 19.
+  `VolcanoHollowProbe`, `VolcanoRampWalkProbe`, `VolcanoWalkReachProbe`, `VolcanoArcWalkProbe`, `VolcanoCombinedSites`,
+  `VolcanoWeightStats`, `VolcanoFeatureStats`, `VolcanoCoverageStats`, `VolcanoRouteProbe`, `VolcanoBlockSamples`,
+  `VolcanoTreeProbe`, `TreeSmokeFind`, `SpireVarietyProbe`, `VolcanoDecorSampleProbe`, `VolcanoInspect`,
+  `CombinedPlateauProbe`, `BiomeDistributionProbe`, `PlateauSmokeInfo`. Smoke-tested dedicated server standalone
+  `sonariaworld\:extinct_volcano` and combined `sonariaworld\:all_biomes` (seed16): combined forceloaded site
+  `(-929,-917)` assertions all `PROBE_OK` for lava `(-939,145,-919)`, hollow air `(-1003,96,-925)`, interior water
+  `(-1003,79,-916)`, calcite `(-895,145,-902)` / dripstone `(-895,144,-902)`, glowstone `(-933,135,-921)`, mangrove log
+  `(-963,80,-940)`, entrance slabs `tuff_slab` `(-1034,76,-940)` / `polished_blackstone_slab` `(-1034,76,-939)`,
+  ramp slab `blackstone_slab` `(-950,82,-925)`, decor `basalt` `(-1009,91,-964)`; combined plateau assertions
+  `red_sandstone` at `(51,114,249)`, `(52,114,249)`, `(50,111,249)` and foreign-routed chunk sandstone at
+  `(-1,80,399)` all `PROBE_OK`. Standalone site `(176,176)` assertions all `PROBE_OK`: lava `(166,129,173)`, air
+  `(107,89,184)`, water `(117,77,199)`, calcite `(178,117,181)`, dripstone `(178,113,181)`, glowstone `(194,120,209)`,
+  mangrove log `(196,78,170)`, entrance slabs `(254,77,190/191)`, ramp slab `(136,78,172)` `polished_blackstone_slab`,
+  decor `(96,84,129)` blackstone, spire `(56,78,89)` deepslate. Worlds/eula removed, `run/server.properties` restored.
+  Full details: docs/WORLDGEN.md section 19.
 
 - Shared hydrology `RiverField`/`RiverCarver` is feature-based, not one endless contour: lakes on
   `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big
@@ -465,6 +489,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   applyRivers=false)`, `tundra` -> `TundraChunkGenerator(..., borderGrid=512, applyRivers=false)`, `swamp` ->
   `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)`, and `extinct_volcano` ->
   `VolcanoChunkGenerator(..., borderGrid=512)` with shared `RiverCarver` skipped and volcano river density 0;
+  Layered Plateau chunks (including chunks routed by `LayeredPlateauField.intersectsFootprint` because they
+  intersect accepted plateau lobes/tunnels) use `LayeredPlateauChunkGenerator(..., borderGrid=512)`, with priority
+  volcano core > tundra ridge > plateau footprint > low-biome route;
   `normal.json` preset order: `all_biomes`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
   `layered_plateau_desert`, `arch_desert`, then vanilla.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile

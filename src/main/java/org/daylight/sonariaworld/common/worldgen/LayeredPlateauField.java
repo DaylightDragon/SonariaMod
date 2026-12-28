@@ -34,9 +34,7 @@ public final class LayeredPlateauField {
     public static final int PLATEAU_CELL = 170;
     public static final double PLATEAU_CHANCE = 0.68;
     /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
-    private static final int PLATEAU_QUERY_MARGIN = 260;
-    /** Lowland corridor kept free of plateau/tunnel footprints along combined-world biome borders. */
-    public static final double BORDER_CLEARANCE = 32.0;
+    private static final int PLATEAU_QUERY_MARGIN = 320;
 
     /** Separate short worm-like radial tunnels connecting the outside environment with the inner basin floors. */
     private static final int RIM_TUNNEL_QUERY_MARGIN = 260;
@@ -138,9 +136,9 @@ public final class LayeredPlateauField {
     }
 
     /**
-     * @param borderGrid when positive (combined-world biome region size), plateau complexes whose terrain or tunnels
-     *                   would cross or approach a region border are omitted so both sides of a biome border meet in
-     *                   the identical ordinary lowland landscape.
+     * @param borderGrid when positive (combined-world biome region size), only plateau complexes whose centre lies in
+     *                   the Layered Plateau biome are accepted; the combined generator routes chunks overlapping an
+     *                   accepted site's footprint/tunnels to this biome so structures are never sliced at borders.
      */
     public LayeredPlateauField(long seed, int borderGrid) {
         this.seed = seed;
@@ -245,6 +243,17 @@ public final class LayeredPlateauField {
         }
         double centerX = cellX * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
         double centerZ = cellZ * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        if (this.borderGrid > 0) {
+            int count = BiomeBorderField.biomeCount();
+            int idx = BiomeBorderField.layeredIndex();
+            if (count <= 1 || idx < 0 || idx >= count) {
+                return null;
+            }
+            if (BiomeBorderField.lowBiomeIndexAt(centerX, centerZ, this.borderGrid, count) != idx
+                && BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, count) != idx) {
+                return null;
+            }
+        }
 
         // Arbitrary sizes: ~22% small mesas, 50% medium plateaus, 28% large massifs.
         double sizeRoll = rng.nextDouble();
@@ -290,28 +299,45 @@ public final class LayeredPlateauField {
         Lobe[] used = new Lobe[1 + satCount];
         System.arraycopy(lobes, 0, used, 0, used.length);
         RimTunnel[] tunnels = createRimTunnels(lobes[0], radius, rng);
-        PlateauSite site = new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
-        if (this.crossesBorder(site)) {
-            return null;
-        }
-        return site;
+        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
     }
 
-    private boolean crossesBorder(PlateauSite site) {
+    /**
+     * True if any accepted plateau complex's terrain footprint or rim tunnel overlaps the given inclusive block box.
+     * Used by the combined chunk generator to route those chunks to the Layered Plateau delegate so large structures
+     * (which may legally extend across a jagged biome border) are never sliced at a chunk wall.
+     */
+    public boolean intersectsFootprint(int minX, int minZ, int maxX, int maxZ) {
         if (this.borderGrid <= 0) {
             return false;
         }
-        double minX = site.centerX - site.reach;
-        double maxX = site.centerX + site.reach;
-        double minZ = site.centerZ - site.reach;
-        double maxZ = site.centerZ + site.reach;
-        for (RimTunnel tunnel : site.rimTunnels) {
-            minX = Math.min(minX, tunnel.minX());
-            maxX = Math.max(maxX, tunnel.maxX());
-            minZ = Math.min(minZ, tunnel.minZ());
-            maxZ = Math.max(maxZ, tunnel.maxZ());
+        int cx0 = Math.floorDiv(minX - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int cx1 = Math.floorDiv(maxX + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int cz0 = Math.floorDiv(minZ - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int cz1 = Math.floorDiv(maxZ + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        for (int cx = cx0; cx <= cx1; cx++) {
+            for (int cz = cz0; cz <= cz1; cz++) {
+                PlateauSite site = this.siteAt(cx, cz);
+                if (site == null) {
+                    continue;
+                }
+                for (Lobe lobe : site.lobes) {
+                    double lobeReach = lobe.radius * Math.max(1.0, lobe.aspect) * 1.42 + WARP_AMPLITUDE + 4.0;
+                    double dx = Math.max(0.0, Math.max(minX - lobe.centerX, lobe.centerX - maxX));
+                    double dz = Math.max(0.0, Math.max(minZ - lobe.centerZ, lobe.centerZ - maxZ));
+                    if (dx * dx + dz * dz <= lobeReach * lobeReach) {
+                        return true;
+                    }
+                }
+                for (RimTunnel tunnel : site.rimTunnels) {
+                    if (tunnel.maxX() >= minX && tunnel.minX() <= maxX + 1.0
+                        && tunnel.maxZ() >= minZ && tunnel.minZ() <= maxZ + 1.0) {
+                        return true;
+                    }
+                }
+            }
         }
-        return BiomeBorderField.boxIntersectsBorderZone(minX, minZ, maxX, maxZ, this.borderGrid, BORDER_CLEARANCE);
+        return false;
     }
 
     /** Finds the closest plateau site that actually has at least one rim tunnel. */

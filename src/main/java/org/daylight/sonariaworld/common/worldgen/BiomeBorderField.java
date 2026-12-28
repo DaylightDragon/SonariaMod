@@ -32,6 +32,7 @@ public final class BiomeBorderField {
     private static final double WEIGHT8 = 0.0024;
     private static final double WEIGHT9 = 0.0010;
     private static final double CENTER_RADIUS = 0.58;
+    private static final double VOLCANO_CENTER_RADIUS = 0.66;
     private static final double CENTER_ROTATION = 0.65;
 
     private static volatile int biomeCount = 1;
@@ -39,6 +40,7 @@ public final class BiomeBorderField {
     private static volatile int tundraIndex = -1;
     private static volatile int swampIndex = -1;
     private static volatile int volcanoIndex = -1;
+    private static volatile int layeredIndex = -1;
 
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[36]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
@@ -85,6 +87,15 @@ public final class BiomeBorderField {
 
     public static int volcanoIndex() {
         return volcanoIndex;
+    }
+
+    /** Index of the Layered Plateau Desert biome in the sorted dynamic mod-biome list (-1 if not loaded). */
+    public static void setLayeredIndex(int index) {
+        layeredIndex = index;
+    }
+
+    public static int layeredIndex() {
+        return layeredIndex;
     }
 
     /**
@@ -210,19 +221,24 @@ public final class BiomeBorderField {
         return t * t * (3.0 - 2.0 * t);
     }
 
+    /** Climate-space centre radius; the volcano centre sits closer to the origin so its biome claims less territory. */
+    private static double centerRadius(int index) {
+        return index == volcanoIndex && volcanoIndex >= 0 ? VOLCANO_CENTER_RADIUS : CENTER_RADIUS;
+    }
+
     /** Climate-space centre of the biome with the given sorted mod-biome index. */
     private static double centerX(int index, int count) {
         if (count <= 1) {
             return 0.0;
         }
-        return CENTER_RADIUS * Math.cos(CENTER_ROTATION + index * (Math.PI * 2.0 / count));
+        return centerRadius(index) * Math.cos(CENTER_ROTATION + index * (Math.PI * 2.0 / count));
     }
 
     private static double centerZ(int index, int count) {
         if (count <= 1) {
             return 0.0;
         }
-        return CENTER_RADIUS * Math.sin(CENTER_ROTATION + index * (Math.PI * 2.0 / count));
+        return centerRadius(index) * Math.sin(CENTER_ROTATION + index * (Math.PI * 2.0 / count));
     }
 
     private static double climateA(double x, double z) {

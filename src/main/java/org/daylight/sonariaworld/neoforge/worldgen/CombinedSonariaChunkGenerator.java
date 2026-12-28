@@ -71,6 +71,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> tundraRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> volcanoRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> plateauRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, LayeredPlateauField> layeredRouteFields = new ConcurrentHashMap<>();
 
     private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods,
                                  TundraField tundra, SwampField swamp, VolcanoField volcano) {
@@ -144,21 +146,25 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         // delegate so cores/tunnels are never sliced at biome borders.
         boolean volcanoCore = this.intersectsVolcanoCore(seed, pos.getMinBlockX(), pos.getMinBlockZ(),
             pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15);
-        // Tundra ridge mountains can legally straddle biome borders and are much larger than other features: any
-        // chunk intersecting a ridge bbox MUST use the Tundra delegate, regardless of its low-frequency biome
-        // (including redwoods and layered plateau). Otherwise the neighbour chunks continue with another delegate
-        // and slice the mountain along chunk walls. Volcano cores take priority when both overlap.
-        boolean tundra = !volcanoCore && this.useTundraDelegate(seed, pos.getMinBlockX(), pos.getMinBlockZ(), biomePath);
-        boolean volcano = !tundra && (volcanoCore || biomePath.equals("extinct_volcano"));
-        boolean layered = !tundra && !volcano && biomePath.equals("layered_plateau_desert");
-        boolean redwoods = !tundra && !volcano && biomePath.equals("redwoods");
-        boolean swamp = !tundra && !volcano && biomePath.equals("swamp");
+        // Tundra ridge mountains and accepted plateau complexes can legally straddle biome borders and are much
+        // larger than ordinary features: any chunk intersecting such a footprint MUST use that delegate regardless
+        // of its low-frequency biome, otherwise neighbouring chunks slice the structure along chunk walls.
+        // Priority: volcano core > tundra ridge > plateau footprint > low-frequency biome route.
+        boolean tundraRidge = !volcanoCore && this.intersectsTundraRidgeCached(seed, pos.getMinBlockX(), pos.getMinBlockZ());
+        boolean plateauRoute = !volcanoCore && !tundraRidge
+            && this.intersectsPlateauRouteCached(seed, pos.getMinBlockX(), pos.getMinBlockZ());
+        boolean tundra = !volcanoCore && !plateauRoute && (tundraRidge || biomePath.equals("tundra"));
+        boolean volcano = !tundra && !plateauRoute && (volcanoCore || biomePath.equals("extinct_volcano"));
+        boolean layered = !tundra && !volcano && !plateauRoute && biomePath.equals("layered_plateau_desert");
+        boolean redwoods = !tundra && !volcano && !plateauRoute && biomePath.equals("redwoods");
+        boolean swamp = !tundra && !volcano && !plateauRoute && biomePath.equals("swamp");
         final boolean useTundra = tundra;
         final boolean useRedwoods = redwoods;
-        final boolean useLayered = layered;
+        final boolean useLayered = plateauRoute || layered;
         final boolean useSwamp = swamp;
         final boolean useVolcano = volcano;
-        final String delegatePath = useTundra ? "tundra" : (useVolcano ? "extinct_volcano" : biomePath);
+        final String delegatePath = useTundra ? "tundra"
+            : (useVolcano ? "extinct_volcano" : (useLayered ? "layered_plateau_desert" : biomePath));
         return CompletableFuture.supplyAsync(
             () -> {
                 ChunkAccess built = useRedwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
@@ -199,10 +205,19 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         long seed = randomState.seed();
         String chunkBiomePath = biomePathAtLow(chunkMinX + 8, chunkMinZ + 8);
         boolean volcanoCore = this.intersectsVolcanoCore(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
-        if (!volcanoCore && this.useTundraDelegate(seed, chunkMinX, chunkMinZ, chunkBiomePath)) {
+        if (volcanoCore) {
+            return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (this.intersectsTundraRidgeCached(seed, chunkMinX, chunkMinZ)) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
-        if (volcanoCore || chunkBiomePath.equals("extinct_volcano")) {
+        if (this.intersectsPlateauRouteCached(seed, chunkMinX, chunkMinZ)) {
+            return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (chunkBiomePath.equals("tundra")) {
+            return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (chunkBiomePath.equals("extinct_volcano")) {
             return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         if (chunkBiomePath.equals("layered_plateau_desert")) {
@@ -230,20 +245,31 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     }
 
     /**
-     * Single source of truth for combined chunk delegation: Tundra ridges may straddle biome borders and are far
-     * larger than other features, so any chunk intersecting a ridge bbox MUST use the Tundra delegate before any
-     * other biome routing. Keeping buildTerrain, getBaseColumn and future callers on this helper prevents the
-     * mountain-slicing-at-biome-border bug from coming back.
+     * Cached chunk-level test for a Tundra ridge bbox overlapping this chunk. Used before biome routing so ridges
+     * straddling borders are never sliced along chunk walls.
      */
-    private boolean useTundraDelegate(long seed, int chunkMinX, int chunkMinZ, String chunkLowBiomePath) {
+    private boolean intersectsTundraRidgeCached(long seed, int chunkMinX, int chunkMinZ) {
         long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
         Boolean cached = this.tundraRouteCache.get(key);
         if (cached != null) {
             return cached;
         }
-        boolean result = chunkLowBiomePath.equals("tundra")
-            || this.intersectsTundraRidge(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
+        boolean result = this.intersectsTundraRidge(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
         this.tundraRouteCache.put(key, result);
+        return result;
+    }
+
+    /** Cached chunk-level test for an accepted combined plateau complex footprint/tunnel overlapping this chunk. */
+    private boolean intersectsPlateauRouteCached(long seed, int chunkMinX, int chunkMinZ) {
+        long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.plateauRouteCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        LayeredPlateauField field = this.layeredRouteFields.computeIfAbsent(seed,
+            s -> new LayeredPlateauField(s, AllModBiomesBiomeSource.REGION_BLOCKS));
+        boolean result = field.intersectsFootprint(chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
+        this.plateauRouteCache.put(key, result);
         return result;
     }
 
@@ -294,6 +320,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     }
                     if (fields == null) {
                         fields = this.surfaceFields.computeIfAbsent(seed, this::createSurfaceFields);
+                    }
+                    if (chunkBiomePath.equals("layered_plateau_desert")
+                        && fields.layered().planColumn(x, z).terrace()) {
+                        continue; // keep plateau terraces intact where a jagged border crosses a straddling structure
                     }
                     this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, colPath, fields);
                 }

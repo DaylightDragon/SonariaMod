@@ -468,10 +468,16 @@ public final class SonariaCommands {
         return 1;
     }
 
+    private static LayeredPlateauField layeredField(ServerLevel level) {
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        return new LayeredPlateauField(level.getSeed(), borderGrid);
+    }
+
     private static int gotoPlateau(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
-        LayeredPlateauField field = new LayeredPlateauField(level.getSeed());
+        LayeredPlateauField field = layeredField(level);
         LayeredPlateauField.PlateauSite site = field.nearestPlateau(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
         if (site == null) {
             source.sendFailure(Component.literal("No layered plateau found within " + cellRadius + " grid cells"));
@@ -497,7 +503,7 @@ public final class SonariaCommands {
     private static int gotoRimTunnel(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
-        LayeredPlateauField field = new LayeredPlateauField(level.getSeed());
+        LayeredPlateauField field = layeredField(level);
         LayeredPlateauField.PlateauSite site = field.nearestTunneledPlateau(player.getBlockX(), player.getBlockZ(),
             Math.max(0, cellRadius));
         if (site == null) {
@@ -524,7 +530,7 @@ public final class SonariaCommands {
     private static int gotoWaterfall(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
-        LayeredPlateauField field = new LayeredPlateauField(level.getSeed());
+        LayeredPlateauField field = layeredField(level);
         LayeredPlateauField.Waterfall fall = field.nearestWaterfall(player.getBlockX(), player.getBlockZ(),
             Math.max(0, cellRadius));
         if (fall == null) {
