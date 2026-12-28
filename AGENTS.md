@@ -137,7 +137,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `MOUNTAIN_CAVE_DENSITY=0.46` upper-tail carve (`0.5+0.85*(0.72*n1+0.28*n2)`, second octave 2.1x), giving arbitrary
   numbers/placements of openings. Above `poolY=baseY+5.5` carved noise is AIR; below it only noise pockets inside 2D
   pool-mask patches and at least `CAVE_WALL_MARGIN=4` inside the hull become WATER (contained cave pools). Features:
-  vanilla-block `RedwoodTreeFeature` (mangrove logs + persistent spruce foliage; crowns are radial drooping boughs
+  vanilla-block `RedwoodTreeFeature` (mangrove wood + persistent spruce foliage; crowns are radial drooping boughs
   around a shaped core, 4-8 boughs/tier with random length/angle/width/droop, stepped leaf thickness and visible
   branch logs in lower/middle tiers (`frac<0.66`); upper tiers shrink; giant 2x2 uses true `origin+1.0` centre,
   radius 8.6..10.2, height 27..38, and an irregular multi-peaked fork of 2-3 extra leaf spires instead of one flat
@@ -164,8 +164,11 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   source block (>=2 higher sources, iterative bootstrap for corner variants); banks are raised to at least the
   highest nearby water level within 5x5 so lip water never hangs over land. `RiverCarver` cuts/fills smooth banks
   (tapered `bankExtra`), forest/desert surfaces; forest beds/shorelines are gravel/clay/mud/coarse-dirt dominated
-  (only 3-4% sand) so forest rivers no longer stand out as sand, desert keeps sand/sandstone; sparse rock
-  bridges per standalone river (chance 0.14, narrow vertices only). Standalone desert presets stay river-free.
+  (only 3-4% sand) so forest rivers no longer stand out as sand, desert keeps sand/sandstone; sparse low natural
+  land-bridge/causeway decks flush with banks (`waterY` layer, superellipse across river, only air/water replaced,
+  local ground/bank mix: grass/moss/podzol/coarse dirt/gravel/dirt/some mossy cobble+stone in forest, sand/red
+  sand/sandstone/smooth sandstone/gravel/stone in desert) per standalone river (chance 0.14, narrow flat stretches).
+  Standalone desert presets stay river-free.
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses seven climate-noise
   octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`,
   weights 0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006; broad 230/680 regions, 64-block ragged lobes and
@@ -176,8 +179,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   Border distance =
   (d2-d1)/(2|centres|) climate margin divided by analytic climate gradient, floored by the low-frequency gradient so
   high-frequency jagged jitter cannot overestimate border distance. Combined border corridors: Arch
-  formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32; Redwoods baseHeight equals Arch
-  base for first 24 blocks actual border then blends 48. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
+  formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32. Terrain height is a single global
+  combined field independent of chunk delegate: `BiomeBorderField.lowRedwoodsWeight` uses only low-frequency climate
+  (680/230/64/34) margin with flat margin 0.045 and blend 0.12, multiplied by low-biome==redwoods; both
+  `ArchDesertField` and `RedwoodsField` (combined borderGrid>0) return `archBase + (rawRedwoods-archBase)*weight`
+  (cached raw Redwoods sampler), and Combined chunk delegate path uses `biomePathAtLow` (low-freq biome). This
+  removes jagged-border height churn/cliffs no matter which actual biomes fall in a chunk.
+  `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
   fills mixed-chunk columns from the exact terrain-material formulas of the smooth local biome's cached field
   (`RedwoodsField`/`ArchDesertField`/`LayeredPlateauField`, top 6 layers, no hash sand palette); runs after
   `RiverCarver` so banks match the local biome. There is **no** material-only border dithering: every patch is a

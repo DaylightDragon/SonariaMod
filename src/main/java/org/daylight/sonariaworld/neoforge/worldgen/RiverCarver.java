@@ -33,6 +33,7 @@ public final class RiverCarver {
     private static final BlockState MOSS = Blocks.MOSS_BLOCK.defaultBlockState();
     private static final BlockState COARSE_DIRT = Blocks.COARSE_DIRT.defaultBlockState();
     private static final BlockState SAND = Blocks.SAND.defaultBlockState();
+    private static final BlockState RED_SAND = Blocks.RED_SAND.defaultBlockState();
     private static final BlockState GRAVEL = Blocks.GRAVEL.defaultBlockState();
     private static final BlockState CLAY = Blocks.CLAY.defaultBlockState();
     private static final BlockState SANDSTONE = Blocks.SANDSTONE.defaultBlockState();
@@ -491,19 +492,43 @@ public final class RiverCarver {
         long h = mix(seed ^ 0xB21D6E57L, x, y, z);
         double roll = (h >>> 11) * 0x1.0p-53;
         if (style == BankStyle.FOREST) {
-            if (roll < 0.45) {
-                return STONE_BRIDGE;
+            if (roll < 0.20) {
+                return GRASS;
             }
-            if (roll < 0.75) {
+            if (roll < 0.36) {
+                return MOSS;
+            }
+            if (roll < 0.50) {
+                return PODZOL;
+            }
+            if (roll < 0.64) {
+                return COARSE_DIRT;
+            }
+            if (roll < 0.76) {
+                return GRAVEL;
+            }
+            if (roll < 0.86) {
+                return DIRT;
+            }
+            if (roll < 0.94) {
                 return MOSSY_BRIDGE;
             }
-            return ANDESITE_BRIDGE;
+            return STONE_BRIDGE;
         }
-        if (roll < 0.55) {
+        if (roll < 0.38) {
+            return SAND;
+        }
+        if (roll < 0.56) {
+            return RED_SAND;
+        }
+        if (roll < 0.76) {
             return SANDSTONE_BRIDGE;
         }
-        if (roll < 0.80) {
+        if (roll < 0.88) {
             return SMOOTH_SANDSTONE_BRIDGE;
+        }
+        if (roll < 0.95) {
+            return GRAVEL;
         }
         return STONE_BRIDGE;
     }

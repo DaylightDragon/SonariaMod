@@ -657,16 +657,22 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   mismatch is only ~0.3% of blocks, thin fringe slivers). Nearest-vs-second-nearest
   climate distance divided by the analytic climate gradient (with a low-frequency gradient floor so high-frequency
   jagged jitter cannot make the distance estimate blow up) gives approximate real-space border distance; feature
-  corridors and height blending use that distance: Arch drops formations within `BORDER_FORMATION_CLEARANCE = 12`
+  corridors use that distance: Arch drops formations within `BORDER_FORMATION_CLEARANCE = 12`
   and oases within `reach+24` of a real border, Layered omits plateaus/tunnels within `BORDER_CLEARANCE = 32`,
-  Redwoods rejects ponds/mountains within ~32+reach of a border and sets `baseHeight` to Arch's desert base for
-  the first `BORDER_WARP_FLAT = 24` blocks of border, blending to raw Redwoods height over the next 48
-  (`BORDER_BLEND`). `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` fills mixed-chunk columns (where the
-  smooth local block biome differs from the chunk-centre delegate biome) from the exact terrain-material formulas of
-  that local biome's cached field (`RedwoodsField`/`ArchDesertField`/`LayeredPlateauField`), top 6 layers, matching
-  palettes seamlessly instead of hash-random sand/soil; runs after river carving so river/lake banks also match the
-  local biome. No material-only dithering: biome patches are real biome cells with their own vegetation/features.
-  `getBaseColumn` mirrors clearance filters. Rivers cross borders continuously. Standalone presets keep `borderGrid=0`.
+  Redwoods rejects ponds/mountains within ~32+reach of a border. **Terrain height** no longer follows the jagged
+  distance: `BiomeBorderField.lowRedwoodsWeight` uses only the low-frequency climate margin (octaves 680/230/64/34;
+  flat climate margin `BORDER_WARP_FLAT = 0.045`, blend margin `BORDER_BLEND = 0.12`; flat band safely covers fine
+  jitter amplitude). Both `ArchDesertField` and `RedwoodsField` in combined mode apply the same global height field
+  `archBase + (rawRedwoods - archBase) * lowRedwoodsWeight` (cached raw Redwoods sampler per seed), and chunk
+  delegate selection (`biomePathAtLow`) uses the low-frequency biome, so all chunks share one continuous height
+  field regardless of which jagged local biomes appear inside them — no border height cliffs/churn. LowRedwoodsWeight
+  multiplies by low-frequency biome == Redwoods. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` fills
+  mixed-chunk columns (where the smooth local block biome differs from the chunk-centre delegate biome) from the
+  exact terrain-material formulas of that local biome's cached field (`RedwoodsField`/`ArchDesertField`/
+  `LayeredPlateauField`), top 6 layers, matching palettes seamlessly instead of hash-random sand/soil; runs after
+  river carving so river/lake banks also match the local biome. No material-only dithering: biome patches are real
+  biome cells with their own vegetation/features. `getBaseColumn` uses the low-frequency delegate path. Rivers cross
+  borders continuously. Standalone presets keep `borderGrid=0`.
 
 - `WorldgenRegistry` now registers `BIOMES_SOURCES` (`Registries.BIOME_SOURCE`) alongside chunk generators; both
   `ArchDesertChunkGenerator.buildChunk` and `LayeredPlateauChunkGenerator.buildChunk` were made package-private static
@@ -693,7 +699,7 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
 ### 16.1 Palette and seasonal note
 Redwoods is built only from vanilla blocks in brown-green forest tones: grass block / podzol / moss block / coarse dirt /
 rooted dirt surface patches, dirt and gravel shores, grey/tuff/deepslate/mossy-cobblestone rock strata, muddy/sandy/clay
-pond beds, mangrove-log trunks and persistent spruce/azalea leaves. Biome `effects` set fixed brown-green
+pond beds, mangrove wood trunks and persistent spruce/azalea leaves. Biome `effects` set fixed brown-green
 `grass_color` (#7e9650), `foliage_color` (#567d52), `dry_foliage_color` (#8a7a54), water/fog colors. Future seasonal
 tinting can layer a season-dependent material/colormap swap on top of these fixed brown-green defaults; foliage already
 uses Minecraft's biome tint path and can follow its palette.
@@ -723,13 +729,14 @@ uses Minecraft's biome tint path and can follow its palette.
     cliff/side strata are horizontally banded stone/tuff/deepslate/mossy cobblestone/andesite.
 - Structures empty, no vanilla carvers. Spawn origin searches for dry calm forest within 6 chunk rings.
 - Features: `sonariaworld:redwood_tree` places single-trunk conifers (16-26 high) and giant 2x2-trunk redwoods
-  (27-38 high) from mangrove logs + persistent spruce foliage (leaf positions use absolute `origin.getY() + y`).
+  (27-38 high) from mangrove wood + persistent spruce foliage (leaf positions use absolute `origin.getY() + y`).
   Crowns are not flat disks: each tier has a small shaped core plus 4-8 radial drooping leaf boughs (giant: 6-8,
   wider radius `8.6..10.2`; normal `4.5..5.7`), with per-bough random length, width, angle jitter and quadratic
   droop (1-2.6 blocks at tips), stepped leaf thickness and visible horizontal branch logs only in the lower/middle
   crown (`frac < 0.66`). Upper tiers shrink sharply (0.66x above frac 0.76, 0.42x above 0.88). Giant 2x2 crowns use
   true centre `origin+1.0` and finish in an irregular multi-peaked fork (main leaf spire + 2-3 extra spires at random
-  offsets and heights); normal trees get one pointed spire. `sonariaworld:redwood_bush` places small persistent
+  offsets and heights); normal trees get one pointed spire. Trunks and branches use bark-sided `MANGROVE_WOOD`
+  (mangrove log end rings read as red fruit from distance). `sonariaworld:redwood_bush` places small persistent
   plain/flowering azalea leaf domes. Biome vegetation also
   includes vanilla tall grass (`patch_tall_grass_2`), taiga grass, large fern, flowers, mushrooms, pumpkin,
   sugar cane, berry and firefly bush.
@@ -781,9 +788,13 @@ uses Minecraft's biome tint path and can follow its palette.
     gravel/mossy/stone inclusions
     (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay/mud, forest
     lakes/rivers get sparse seagrass/lily pads.
-  - **Bridges**: each standalone river has chance 0.16 to place one natural rounded rock bridge at a narrow vertex
-    (half-width <=4.7); sparse, not too many. Material stone/mossy-cobblestone/andesite in forest or
-    sandstone/smooth-sandstone/stone in desert; no existing solid blocks overwritten.
+  - **Bridges**: each standalone river has chance 0.14 to place one low natural land-bridge/causeway flush with the
+    banks at a narrow, locally flat stretch (half-width 1.6..5.2, adjacent floor waterY difference <=1). The deck
+    occupies the bank-top block layer (`waterY`, superellipse across `width+1.8..2.6`, 2.3..3.4 blocks wide along
+    the river) and only replaces air/water, so it merges into existing banks and water continues underneath. Forest
+    material mix is local ground/bank-like (grass 20%, moss 16%, podzol 14%, coarse dirt 14%, gravel 12%, dirt 10%,
+    mossy cobble 8%, stone 6%); desert mixes sand/red sand/sandstone/smooth sandstone/gravel/stone. No floating
+    stone arches or andesite.
   - `RiverField` instances are cached per seed in both Redwoods and combined generators (feature caches are
     thread-safe), so features are computed once across chunks. Applied to every chunk of `all_biomes` and standalone
     `redwoods`; standalone desert presets remain river-free.

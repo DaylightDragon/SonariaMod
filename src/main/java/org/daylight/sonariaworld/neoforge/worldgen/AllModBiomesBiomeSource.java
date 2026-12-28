@@ -91,6 +91,19 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
         return biomes.get(index);
     }
 
+    /** Biome for a block position using only the low-frequency climate (ignores fine 17/8/4-block border jitter). */
+    public Holder<Biome> biomeAtBlockLow(int blockX, int blockZ) {
+        List<Holder<Biome>> biomes = this.modBiomes();
+        if (biomes.isEmpty()) {
+            throw new IllegalStateException("No sonariaworld biomes are loaded for " + SonariaWorldCommon.MOD_ID);
+        }
+        if (BiomeBorderField.biomeCount() != biomes.size()) {
+            BiomeBorderField.setBiomeCount(biomes.size());
+        }
+        int index = BiomeBorderField.lowBiomeIndexAt(blockX + 0.5, blockZ + 0.5, REGION_BLOCKS, biomes.size());
+        return biomes.get(index);
+    }
+
     /** Biome for a noise/quart position; continuous warped cell layout, no chunk-edge quantisation. */
     public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
         return this.biomeAtQuart(quartX, quartZ);
@@ -128,6 +141,16 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 cached = List.copyOf(found);
                 this.cachedLookupKey = key;
                 this.cachedModBiomes = cached;
+                int redwoodsIndex = -1;
+                for (int i = 0; i < cached.size(); i++) {
+                    String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
+                    if (path.equals("redwoods")) {
+                        redwoodsIndex = i;
+                        break;
+                    }
+                }
+                BiomeBorderField.setBiomeCount(cached.size());
+                BiomeBorderField.setRedwoodsIndex(redwoodsIndex);
             }
             return cached;
         }

@@ -14,14 +14,15 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 
 /**
- * Tall conifer / redwood tree built only from vanilla blocks. Trunks use reddish mangrove logs; crowns are built from
+ * Tall conifer / redwood tree built only from vanilla blocks. Trunks use bark-sided mangrove wood (mangrove log ends
+ * showed red ring patterns that read as fruit from a distance); crowns are built from
  * radial drooping leaf boughs around a central core instead of flat cone discs, with visible log branches in lower
  * tiers. Some trees are giant 2x2-trunk redwoods with their true 2x2 crown centre and broad crowns.
  */
 public record RedwoodTreeFeature() implements Feature {
     public static final MapCodec<RedwoodTreeFeature> CODEC = MapCodec.unit(RedwoodTreeFeature::new);
 
-    private static final BlockState LOG = Blocks.MANGROVE_LOG.defaultBlockState()
+    private static final BlockState LOG = Blocks.MANGROVE_WOOD.defaultBlockState()
         .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
     private static final BlockState LEAF = Blocks.SPRUCE_LEAVES.defaultBlockState()
         .setValue(LeavesBlock.DISTANCE, 1)

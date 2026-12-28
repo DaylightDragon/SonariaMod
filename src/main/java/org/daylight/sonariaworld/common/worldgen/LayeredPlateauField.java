@@ -147,7 +147,7 @@ public final class LayeredPlateauField {
         this.borderGrid = borderGrid;
         this.noise = new ArchDesertField.SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
         // Ordinary lowland landscape (dunes, mountain-free relief, oases) comes from the previous Arch Desert biome.
-        this.landscape = new ArchDesertField(seed);
+        this.landscape = new ArchDesertField(seed, borderGrid);
         this.palette = this.landscape;
     }
 

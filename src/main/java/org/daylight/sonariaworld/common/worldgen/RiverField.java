@@ -527,11 +527,21 @@ public final class RiverField {
     }
 
     private RiverBridge createBridge(River river, SiteRandom rng) {
-        int idx = 6 + (int) Math.floor(rng.nextDouble() * 6.0);
+        int idx = 5 + (int) Math.floor(rng.nextDouble() * Math.max(1, river.xs.length - 10));
         idx = Math.min(river.xs.length - 2, Math.max(1, idx));
         double width = river.widthAtT(idx / (double) (river.xs.length - 1));
-        if (width > 4.7 || width < 1.5) {
+        if (width > 5.2 || width < 1.6) {
             return null;
+        }
+        int minY = (int) Math.floor(river.surface[Math.max(0, idx - 1)]);
+        int maxY = minY;
+        for (int j = Math.max(0, idx - 1); j <= Math.min(river.xs.length - 1, idx + 1); j++) {
+            int wy = (int) Math.floor(river.surface[j]);
+            minY = Math.min(minY, wy);
+            maxY = Math.max(maxY, wy);
+        }
+        if (maxY - minY > 1) {
+            return null; // keep the deck flush with local banks instead of spanning a steep step
         }
         double tx = river.xs[idx + 1] - river.xs[idx - 1];
         double tz = river.zs[idx + 1] - river.zs[idx - 1];
@@ -544,12 +554,9 @@ public final class RiverField {
         double dirX = -tz;
         double dirZ = tx;
         int waterY = (int) Math.floor(river.surface[idx]);
-        double halfSpan = width + 2.5;
-        double narrow = 1.0 - clamp((width - 1.5) / 3.2, 0.0, 1.0);
-        double rise = 2.2 + 1.5 * narrow + rng.nextDouble() * 0.7;
-        double halfWidth = 1.15 + rng.nextDouble() * 0.45;
-        double halfThick = 0.78 + rng.nextDouble() * 0.30;
-        return new RiverBridge(river.xs[idx], river.zs[idx], dirX, dirZ, halfSpan, waterY, rise, halfWidth, halfThick);
+        double halfSpan = width + 1.8 + rng.nextDouble() * 0.8;
+        double halfWidth = 1.15 + rng.nextDouble() * 0.55;
+        return new RiverBridge(river.xs[idx], river.zs[idx], dirX, dirZ, halfSpan, waterY, halfWidth);
     }
 
     public final class River {
@@ -800,7 +807,7 @@ public final class RiverField {
     // Bridge geometry
     // ---------------------------------------------------------------------------------------------
 
-    /** One natural rounded rock bridge spanning a narrow river stretch. */
+    /** One low natural land-bridge / causeway flush with the banks across a narrow river stretch. */
     public static final class RiverBridge {
         public final double centerX;
         public final double centerZ;
@@ -808,10 +815,7 @@ public final class RiverField {
         public final double dirZ;
         public final double halfSpan;
         public final int waterY;
-        public final double baseY;
-        public final double rise;
         public final double halfWidth;
-        public final double halfThick;
         public final double minX;
         public final double maxX;
         public final double minY;
@@ -820,24 +824,21 @@ public final class RiverField {
         public final double maxZ;
 
         RiverBridge(double centerX, double centerZ, double dirX, double dirZ, double halfSpan, int waterY,
-                    double rise, double halfWidth, double halfThick) {
+                    double halfWidth) {
             this.centerX = centerX;
             this.centerZ = centerZ;
             this.dirX = dirX;
             this.dirZ = dirZ;
             this.halfSpan = halfSpan;
             this.waterY = waterY;
-            this.baseY = waterY + 1.1;
-            this.rise = rise;
             this.halfWidth = halfWidth;
-            this.halfThick = halfThick;
             double pad = Math.max(halfSpan, halfWidth) + 2.5;
             this.minX = centerX - pad;
             this.maxX = centerX + pad;
             this.minZ = centerZ - pad;
             this.maxZ = centerZ + pad;
-            this.minY = this.baseY - halfThick - 2.0;
-            this.maxY = this.baseY + rise + halfThick + 2.0;
+            this.minY = waterY;
+            this.maxY = waterY + 1.0;
         }
 
         public boolean intersects(int minX, int minZ, int maxX, int maxZ) {
@@ -845,23 +846,15 @@ public final class RiverField {
         }
 
         public boolean contains(double px, double py, double pz) {
-            if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY
+            if (px < this.minX || px > this.maxX || py < this.minY || py >= this.maxY
                 || pz < this.minZ || pz > this.maxZ) {
                 return false;
             }
             double rx = px - this.centerX;
             double rz = pz - this.centerZ;
-            double along = rx * this.dirX + rz * this.dirZ;
-            double t = along / this.halfSpan;
-            if (t < -1.0 || t > 1.0) {
-                return false;
-            }
-            double perp = -rx * this.dirZ + rz * this.dirX;
-            double centerY = this.baseY + this.rise * (1.0 - t * t);
-            double dy = py - centerY;
-            double q = (perp / this.halfWidth) * (perp / this.halfWidth)
-                + (dy / this.halfThick) * (dy / this.halfThick);
-            return q < 1.0;
+            double along = (rx * this.dirX + rz * this.dirZ) / this.halfSpan;
+            double perp = (-rx * this.dirZ + rz * this.dirX) / this.halfWidth;
+            return Math.pow(Math.abs(along), 2.6) + Math.pow(Math.abs(perp), 2.6) <= 1.0;
         }
     }
 

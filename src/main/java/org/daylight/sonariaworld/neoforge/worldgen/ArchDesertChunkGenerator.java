@@ -108,7 +108,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     /** Picks a calm spawn origin (no arch in the 3x3 neighbourhood and no oasis in the spawn chunk area). */
     @Override
     public ChunkPos getOrigin(RandomState randomState) {
-        ArchDesertField field = new ArchDesertField(randomState.seed());
+        ArchDesertField field = new ArchDesertField(randomState.seed(), this.borderGrid);
         for (int ring = 0; ring <= 4; ring++) {
             for (int cx = -ring; cx <= ring; cx++) {
                 for (int cz = -ring; cz <= ring; cz++) {
@@ -169,7 +169,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid) {
-        ArchDesertField field = new ArchDesertField(seed);
+        ArchDesertField field = new ArchDesertField(seed, borderGrid);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -362,7 +362,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
         int minY = heightAccessor.getMinY();
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
-        ArchDesertField field = new ArchDesertField(randomState.seed());
+        ArchDesertField field = new ArchDesertField(randomState.seed(), this.borderGrid);
         List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
         filterBorderOases(oases, this.borderGrid);
         List<ArchDesertField.Formation> formations = field.formationsNear(x, z, x, z);

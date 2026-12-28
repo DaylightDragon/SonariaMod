@@ -31,8 +31,10 @@ public final class BiomeBorderField {
     private static final double CENTER_ROTATION = 0.65;
 
     private static volatile int biomeCount = 1;
+    private static volatile int redwoodsIndex = -1;
 
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[28]);
+    private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
 
     private BiomeBorderField() {
     }
@@ -43,6 +45,68 @@ public final class BiomeBorderField {
 
     public static int biomeCount() {
         return biomeCount;
+    }
+
+    /** Index of the Redwoods biome in the sorted dynamic mod-biome list (-1 if it is not loaded). */
+    public static void setRedwoodsIndex(int index) {
+        redwoodsIndex = index;
+    }
+
+    public static int redwoodsIndex() {
+        return redwoodsIndex;
+    }
+
+    /**
+     * Smooth 0..1 terrain blend weight: 0 outside/near the low-frequency Redwoods region, smoothly rising to 1 deep
+     * inside it. Used by both desert and forest height samplers so combined-world terrain is one continuous global
+     * height field regardless of which chunk delegate generates a column (no cliffs at jagged biome borders).
+     */
+    public static double lowRedwoodsWeight(double x, double z, double flatMargin, double blendMargin) {
+        int count = biomeCount;
+        int red = redwoodsIndex;
+        if (count <= 1 || red < 0 || red >= count) {
+            return 0.0;
+        }
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int first = -1;
+        int second = -1;
+        double d1 = Double.MAX_VALUE;
+        double d2 = Double.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            double dx = a - centerX(i, count);
+            double dz = b - centerZ(i, count);
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d2 = d1;
+                second = first;
+                d1 = d;
+                first = i;
+            } else if (d < d2) {
+                d2 = d;
+                second = i;
+            }
+        }
+        if (first != red || second < 0) {
+            return 0.0;
+        }
+        double vx = centerX(first, count) - centerX(second, count);
+        double vz = centerZ(first, count) - centerZ(second, count);
+        double len = Math.sqrt(vx * vx + vz * vz);
+        if (len < 1.0e-9) {
+            return 0.0;
+        }
+        double margin = Math.max(0.0, (d2 - d1) / (2.0 * len));
+        if (margin <= flatMargin) {
+            return 0.0;
+        }
+        if (margin >= flatMargin + blendMargin) {
+            return 1.0;
+        }
+        double t = (margin - flatMargin) / blendMargin;
+        return t * t * (3.0 - 2.0 * t);
     }
 
     /** Climate-space centre of the biome with the given sorted mod-biome index. */
@@ -142,6 +206,156 @@ public final class BiomeBorderField {
             }
         }
         return best;
+    }
+
+    /** Low-frequency (680/230/64/34-block) climate point + gradient used for smooth terrain height blending. */
+    private static void climateLowWithGradient(double x, double z, double[] out) {
+        double a1 = valueNoiseD(x * FREQ1 + 17.3, z * FREQ1 - 8.4, out, 0);
+        double a2 = valueNoiseD(x * FREQ2 - 4.1, z * FREQ2 + 12.7, out, 2);
+        double b1 = valueNoiseD(x * FREQ1 - 31.7, z * FREQ1 + 21.3, out, 4);
+        double b2 = valueNoiseD(x * FREQ2 + 9.6, z * FREQ2 - 3.2, out, 6);
+        double a3 = valueNoiseD(x * FREQ3 + 3.1, z * FREQ3 - 5.7, out, 8);
+        double b3 = valueNoiseD(x * FREQ3 - 14.2, z * FREQ3 + 8.9, out, 10);
+        double a4 = valueNoiseD(x * FREQ4 + 7.9, z * FREQ4 - 2.6, out, 12);
+        double b4 = valueNoiseD(x * FREQ4 - 11.3, z * FREQ4 + 5.5, out, 14);
+        double a = WEIGHT1 * a1 + WEIGHT2 * a2 + WEIGHT3 * a3 + WEIGHT4 * a4;
+        double b = WEIGHT1 * b1 + WEIGHT2 * b2 + WEIGHT3 * b3 + WEIGHT4 * b4;
+        double adxLow = WEIGHT1 * FREQ1 * out[0] + WEIGHT2 * FREQ2 * out[2] + WEIGHT3 * FREQ3 * out[8];
+        double adzLow = WEIGHT1 * FREQ1 * out[1] + WEIGHT2 * FREQ2 * out[3] + WEIGHT3 * FREQ3 * out[9];
+        double bdxLow = WEIGHT1 * FREQ1 * out[4] + WEIGHT2 * FREQ2 * out[6] + WEIGHT3 * FREQ3 * out[10];
+        double bdzLow = WEIGHT1 * FREQ1 * out[5] + WEIGHT2 * FREQ2 * out[7] + WEIGHT3 * FREQ3 * out[11];
+        out[0] = a;
+        out[1] = b;
+        out[2] = adxLow + WEIGHT4 * FREQ4 * out[12];
+        out[3] = adzLow + WEIGHT4 * FREQ4 * out[13];
+        out[4] = bdxLow + WEIGHT4 * FREQ4 * out[14];
+        out[5] = bdzLow + WEIGHT4 * FREQ4 * out[15];
+        out[6] = adxLow;
+        out[7] = adzLow;
+        out[8] = bdxLow;
+        out[9] = bdzLow;
+    }
+
+    /**
+     * Unsigned low-frequency climate-space margin to the nearest Voronoi border (0 on the smooth border, grows
+     * smoothly inside). Terrain height blending uses this directly instead of dividing by a noisy local gradient.
+     */
+    public static double lowBorderMargin(double x, double z) {
+        int count = biomeCount;
+        if (count <= 1) {
+            return 1.0;
+        }
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int first = -1;
+        int second = -1;
+        double d1 = Double.MAX_VALUE;
+        double d2 = Double.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            double dx = a - centerX(i, count);
+            double dz = b - centerZ(i, count);
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d2 = d1;
+                second = first;
+                d1 = d;
+                first = i;
+            } else if (d < d2) {
+                d2 = d;
+                second = i;
+            }
+        }
+        if (second < 0) {
+            return 1.0;
+        }
+        double vx = centerX(first, count) - centerX(second, count);
+        double vz = centerZ(first, count) - centerZ(second, count);
+        double len = Math.sqrt(vx * vx + vz * vz);
+        if (len < 1.0e-9) {
+            return 1.0;
+        }
+        return Math.max(0.0, (d2 - d1) / (2.0 * len));
+    }
+
+    /** Index of the nearest biome centre using only the low-frequency climate (no 8/4-block jitter). */
+    public static int lowBiomeIndexAt(double x, double z, int regionBlocks, int count) {
+        if (count <= 1) {
+            return 0;
+        }
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int best = 0;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            double dx = a - centerX(i, count);
+            double dz = b - centerZ(i, count);
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Smooth approximate real-space distance to the border of the low-frequency climate contour (no fine 17/8/4-block
+     * jitter). Used for terrain height blending so border-hugging terrain stays smooth instead of chasing every jag.
+     */
+    public static double borderDistanceSmooth(double x, double z, int regionBlocks) {
+        int count = biomeCount;
+        if (count <= 1) {
+            return Double.MAX_VALUE;
+        }
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int first = -1;
+        int second = -1;
+        double d1 = Double.MAX_VALUE;
+        double d2 = Double.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            double dx = a - centerX(i, count);
+            double dz = b - centerZ(i, count);
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d2 = d1;
+                second = first;
+                d1 = d;
+                first = i;
+            } else if (d < d2) {
+                d2 = d;
+                second = i;
+            }
+        }
+        if (second < 0) {
+            return Double.MAX_VALUE;
+        }
+        double vx = centerX(first, count) - centerX(second, count);
+        double vz = centerZ(first, count) - centerZ(second, count);
+        double len = Math.sqrt(vx * vx + vz * vz);
+        if (len < 1.0e-9) {
+            return Double.MAX_VALUE;
+        }
+        double ux = vx / len;
+        double uz = vz / len;
+        double distClimate = Math.max(0.0, (d2 - d1) / (2.0 * len));
+        double gradX = ux * g[2] + uz * g[4];
+        double gradZ = ux * g[3] + uz * g[5];
+        double fullGrad = Math.sqrt(gradX * gradX + gradZ * gradZ);
+        double lowX = ux * g[6] + uz * g[8];
+        double lowZ = ux * g[7] + uz * g[9];
+        double lowGrad = Math.sqrt(lowX * lowX + lowZ * lowZ);
+        double grad = Math.max(fullGrad, lowGrad);
+        if (grad < 1.0e-6) {
+            return 100000.0;
+        }
+        return distClimate / grad;
     }
 
     /**

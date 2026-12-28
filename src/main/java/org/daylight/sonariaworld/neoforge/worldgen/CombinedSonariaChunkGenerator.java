@@ -115,7 +115,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         ChunkPos pos = chunk.getPos();
         int centerX = pos.getMinBlockX() + 8;
         int centerZ = pos.getMinBlockZ() + 8;
-        String biomePath = biomePathAt(centerX, centerZ, randomState);
+        String biomePath = biomePathAtLow(centerX, centerZ);
         boolean layered = biomePath.equals("layered_plateau_desert");
         boolean redwoods = biomePath.equals("redwoods");
         return CompletableFuture.supplyAsync(
@@ -135,7 +135,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     @Override
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
-        String biomePath = biomePathAt(x, z, randomState);
+        String biomePath = biomePathAtLow(x, z);
         if (biomePath.equals("layered_plateau_desert")) {
             return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
@@ -248,7 +248,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     private SurfaceFields createSurfaceFields(long seed) {
         return new SurfaceFields(
-            new ArchDesertField(seed),
+            new ArchDesertField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new LayeredPlateauField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS));
     }
@@ -297,7 +297,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         sections[chunk.getSectionIndex(y)].setBlockState(lx, SectionPos.sectionRelative(y), lz, state, false);
     }
     private RiverField createRiverField(long seed) {
-        ArchDesertField arch = new ArchDesertField(seed);
+        ArchDesertField arch = new ArchDesertField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
         RedwoodsField forest = new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
         RiverField.TerrainHeight terrain = (x, z) -> {
             String path = this.biomePathAtBlock(x, z);
@@ -317,6 +317,14 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private String biomePathAtBlock(int blockX, int blockZ) {
         if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
             return all.biomeAtBlock(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse("");
+        }
+        return "arch_desert";
+    }
+
+    private String biomePathAtLow(int blockX, int blockZ) {
+        if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
+            return all.biomeAtBlockLow(blockX, blockZ).unwrapKey()
                 .map(key -> key.identifier().getPath()).orElse("");
         }
         return "arch_desert";

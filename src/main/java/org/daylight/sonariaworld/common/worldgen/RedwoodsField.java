@@ -69,6 +69,7 @@ public final class RedwoodsField {
     private static final long POND_SALT = 0x90A0D5F2L;
     private static final long MOUNTAIN_SALT = 0x4A0A17E5L;
     private static final long BEDROCK_SALT = 0xB3D20C0AL;
+    private static final ConcurrentHashMap<Long, RedwoodsField> COMBINED_HILL_SAMPLERS = new ConcurrentHashMap<>();
 
     static {
         int total = 0;
@@ -85,8 +86,10 @@ public final class RedwoodsField {
         }
     }
 
-    public static final double BORDER_WARP_FLAT = 24.0;
-    public static final double BORDER_BLEND = 48.0;
+    /** Low-frequency climate-space margin: inside this the forest height is flat Arch desert base. */
+    public static final double BORDER_WARP_FLAT = 0.045;
+    /** Additional low-frequency climate-space margin over which forest terrain blends to raw forest hills. */
+    public static final double BORDER_BLEND = 0.12;
     private static final double BORDER_SITE_CLEARANCE = 32.0;
 
     private final long seed;
@@ -120,23 +123,28 @@ public final class RedwoodsField {
     // ---------------------------------------------------------------------------------------------
 
     public double baseHeight(int x, int z) {
-        double raw = this.rawBaseHeight(x, z);
-        if (this.borderDesert == null) {
-            return raw;
+        if (this.borderDesert != null) {
+            double w = BiomeBorderField.lowRedwoodsWeight(x, z, BORDER_WARP_FLAT, BORDER_BLEND);
+            if (w <= 0.0) {
+                return this.borderDesert.baseHeight(x, z);
+            }
+            double raw = this.rawBaseHeight(x, z);
+            if (w >= 1.0) {
+                return raw;
+            }
+            double desert = this.borderDesert.baseHeight(x, z);
+            return desert + (raw - desert) * w;
         }
-        double edge = BiomeBorderField.borderDistanceWarped(x, z, this.borderGrid);
-        if (edge >= BORDER_WARP_FLAT + BORDER_BLEND) {
-            return raw;
-        }
-        double desert = this.borderDesert.baseHeight(x, z);
-        if (edge <= BORDER_WARP_FLAT) {
-            return desert;
-        }
-        double t = smoothstep(0.0, BORDER_BLEND, edge - BORDER_WARP_FLAT);
-        return desert + (raw - desert) * t;
+        return this.rawBaseHeight(x, z);
     }
 
-    private double rawBaseHeight(int x, int z) {
+    /** Raw rolling forest hill height for the combined-world global height blend (cached sampler per seed). */
+    public static double rawCombinedHeight(long seed, int x, int z) {
+        RedwoodsField sampler = COMBINED_HILL_SAMPLERS.computeIfAbsent(seed, s -> new RedwoodsField(s, 0));
+        return sampler.rawBaseHeight(x, z);
+    }
+
+    double rawBaseHeight(int x, int z) {
         double wx = x + 46.0 * fbm2(x * 0.0030 + 11.7, z * 0.0030 - 7.3, 2);
         double wz = z + 46.0 * fbm2(x * 0.0030 - 23.1, z * 0.0030 + 5.4, 2);
         double macro = fbm2(wx * 0.0035, wz * 0.0035, 3);

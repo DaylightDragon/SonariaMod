@@ -140,6 +140,7 @@ public final class ArchDesertField {
     }
 
     private final long seed;
+    private final int borderGrid;
     private final SeedNoise noise;
     private final ConcurrentHashMap<Long, Optional<Formation>> formationCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Formation>> hillCache = new ConcurrentHashMap<>();
@@ -147,7 +148,13 @@ public final class ArchDesertField {
     private final ConcurrentHashMap<Long, Optional<Oasis>> oasisCache = new ConcurrentHashMap<>();
 
     public ArchDesertField(long seed) {
+        this(seed, 0);
+    }
+
+    /** {@code borderGrid > 0} enables the shared combined-world Redwoods-hill height blend near biome borders. */
+    public ArchDesertField(long seed, int borderGrid) {
         this.seed = seed;
+        this.borderGrid = borderGrid;
         this.noise = new SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
     }
 
@@ -161,7 +168,17 @@ public final class ArchDesertField {
 
     /** Smooth rolling dunes and hills. Continuous for all (x, z); range is roughly 50..90. */
     public double baseHeight(int x, int z) {
-        return baseHeightCont(x, z);
+        double arch = baseHeightCont(x, z);
+        if (this.borderGrid <= 0) {
+            return arch;
+        }
+        double w = BiomeBorderField.lowRedwoodsWeight(x, z,
+            RedwoodsField.BORDER_WARP_FLAT, RedwoodsField.BORDER_BLEND);
+        if (w <= 0.0) {
+            return arch;
+        }
+        double forest = RedwoodsField.rawCombinedHeight(this.seed, x, z);
+        return arch + (forest - arch) * w;
     }
 
     /**
