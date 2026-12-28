@@ -62,13 +62,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   carving shallow 1-3 block interior top pits + edge grooves up to 8 blocks deep with a 4-block wall margin via
   height-grid checks. Earlier subtle wall-recess/central-undercut erosion was removed because it did not read clearly.
   Carved blocks are AIR; heightmap plans stay unchanged.
-- Rare short rim-to-basin tunnels (`RIM_TUNNEL_CHANCE=0.35` per site, 1-2 separate radial paths, radius>=55 has 45%
+- Rare short rim-to-basin tunnels (`RIM_TUNNEL_CHANCE=0.55` per site, 1-2 separate radial paths, radius>=50 has 55%
   chance for a 2nd at >0.75 rad separation). `createRimTunnels`/`createOneRimTunnel` starts at the shifted inner-bowl
   centre and goes straight outward (`radius*1.55+12`); samples main-lobe analytic terrain (`baseHeight` max
   `Lobe.terraceYAt`) along the ray to set `centerY = maxLocalInnerFloor + 0.8 + radiusV`, accepting only directions
   with open inner air, a roofed rock band >=8 blocks (`top >= centerY + rvMax*1.22 + roof3 + dryErosion2`), and open
-  outer air (up to 16 candidate directions). Tube radii 2.0-2.5 H / 1.9-2.3 V with noise modulation and outer portal
-  flare (`0.82..1.12 * siteRadius`). `RimTunnel.contains`, `rimTunnelsNear`; carving in
+  outer air (up to 16 candidate directions). Tube radii 2.2-2.7 H / 2.1-2.5 V with noise modulation, outer portal
+  flare (`0.82..1.12 * siteRadius`) and inner portal flare (`0.36..0.62 * siteRadius`). `RimTunnel.contains`, `rimTunnelsNear`; carving in
   `LayeredPlateauChunkGenerator.applyRimTunnels` / `PlateauTurntable` keeps `y < topSolid-1` on plateau/pond columns,
   skips lowland oasis water, carves lowland non-water approach. `getBaseColumn` ignores tunnels. `PlateauPreview`
   reports `rimTunnels=N`. Earlier failed wall recesses and long diameter-chord through-caves were removed.
@@ -80,8 +80,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Periodic flush small ponds on flat benches: grid 28, chance 0.70; validated/shrunk to fit flat patches; water
   level = bench top Y, basin 2-4 blocks deep, sand shore + clay deepest bottom; palms can ring them.
 - `neoforge/worldgen/LayeredPlateauChunkGenerator.java` (codec `sonariaworld:layered_plateau_desert`), biome
-  `layered_plateau_desert.json`, preset `layered_plateau_desert.json`, lang entries, normal preset tag, and command
-  `/sonaria worldgen plateau [cellRadius]`. Both `arch_desert` and `layered_plateau_desert` appear in Create World.
+  `layered_plateau_desert.json`, preset `layered_plateau_desert.json`, lang entries, normal preset tag, and commands
+  `/sonaria worldgen plateau [cellRadius]` and `/sonaria worldgen tunnel [cellRadius]` (jumps to nearest tunneled
+  plateau). Both `arch_desert` and `layered_plateau_desert` appear in Create World.
 - Temp offline preview tools: `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java` (uncommitted).
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

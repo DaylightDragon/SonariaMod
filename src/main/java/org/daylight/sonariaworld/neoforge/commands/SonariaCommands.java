@@ -150,7 +150,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("plateau")
                         .executes(ctx -> gotoPlateau(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoPlateau(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoPlateau(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("tunnel")
+                        .executes(ctx -> gotoRimTunnel(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoRimTunnel(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -159,7 +163,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -460,6 +464,33 @@ public final class SonariaCommands {
         return 1;
     }
 
+    private static int gotoRimTunnel(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        LayeredPlateauField field = new LayeredPlateauField(level.getSeed());
+        LayeredPlateauField.PlateauSite site = field.nearestTunneledPlateau(player.getBlockX(), player.getBlockZ(),
+            Math.max(0, cellRadius));
+        if (site == null) {
+            source.sendFailure(Component.literal("No rim-tunnel plateau found within " + cellRadius + " grid cells"));
+            return 0;
+        }
+        LayeredPlateauField.RimTunnel tunnel = site.rimTunnels[0];
+        double viewX = tunnel.outerMouthX + tunnel.dirX * 11.0;
+        double viewZ = tunnel.outerMouthZ + tunnel.dirZ * 11.0;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        double viewY = Math.max(ground + 1.0, tunnel.centerY + 1.0);
+        float yaw = (float) Math.toDegrees(Math.atan2(tunnel.outerMouthZ - viewZ, tunnel.outerMouthX - viewX)) - 90.0F;
+        float pitch = (float) Math.toDegrees(Math.atan2(tunnel.centerY - viewY,
+            Math.hypot(tunnel.outerMouthX - viewX, tunnel.outerMouthZ - viewZ)));
+        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yaw, pitch, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Plateau (%.0f, %.0f) has %d rim tunnel(s); mouth near (%.0f, y=%.0f, %.0f). Teleported to (%.0f, %.0f).",
+            site.centerX, site.centerZ, site.rimTunnels.length, tunnel.outerMouthX, tunnel.centerY,
+            tunnel.outerMouthZ, viewX, viewZ
+        )), false);
+        return 1;
+    }
     private static int gotoOasis(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();

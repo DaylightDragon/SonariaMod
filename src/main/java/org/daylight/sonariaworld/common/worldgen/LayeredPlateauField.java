@@ -36,7 +36,7 @@ public final class LayeredPlateauField {
     private static final int PLATEAU_QUERY_MARGIN = 260;
 
     /** Rare short separate radial tunnels connecting the outside environment with the central inner basin. */
-    public static final double RIM_TUNNEL_CHANCE = 0.35;
+    public static final double RIM_TUNNEL_CHANCE = 0.55;
     private static final int RIM_TUNNEL_QUERY_MARGIN = 210;
 
     /** Periodic small ponds on flat terrace benches. */
@@ -270,7 +270,7 @@ public final class LayeredPlateauField {
         RimTunnel[] tunnels = new RimTunnel[0];
         if (rng.nextDouble() < RIM_TUNNEL_CHANCE) {
             int tunnelCount = 1;
-            if (radius >= 55.0 && rng.nextDouble() < 0.45) {
+            if (radius >= 50.0 && rng.nextDouble() < 0.55) {
                 tunnelCount = 2;
             }
             tunnels = createRimTunnels(lobes[0], radius, tunnelCount, rng);
@@ -278,6 +278,37 @@ public final class LayeredPlateauField {
         return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
     }
 
+    /** Finds the closest plateau site that actually has at least one rim tunnel. */
+    public PlateauSite nearestTunneledPlateau(int x, int z, int maxCellRadius) {
+        int baseCellX = Math.floorDiv(x, PLATEAU_CELL);
+        int baseCellZ = Math.floorDiv(z, PLATEAU_CELL);
+        PlateauSite best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int radius = 0; radius <= maxCellRadius; radius++) {
+            for (int cx = baseCellX - radius; cx <= baseCellX + radius; cx++) {
+                for (int cz = baseCellZ - radius; cz <= baseCellZ + radius; cz++) {
+                    if (radius > 0 && Math.abs(cx - baseCellX) != radius && Math.abs(cz - baseCellZ) != radius) {
+                        continue;
+                    }
+                    PlateauSite site = siteAt(cx, cz);
+                    if (site == null || site.rimTunnels.length == 0) {
+                        continue;
+                    }
+                    double dx = site.centerX - x;
+                    double dz = site.centerZ - z;
+                    double distance = dx * dx + dz * dz;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = site;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return best;
+    }
     /**
      * Builds 1-2 short separate radial tunnels from the outer rim/terrace cliffs into the open central inner basin.
      * For each candidate direction the main-lobe analytic height is sampled along the radial ray: the tunnel centre
@@ -301,8 +332,8 @@ public final class LayeredPlateauField {
 
     private RimTunnel createOneRimTunnel(Lobe main, double radius, double baseAngle, SiteRandom rng,
                                          List<RimTunnel> existing) {
-        double radiusV = 1.9 + rng.nextDouble() * 0.4;
-        double radiusH = 2.0 + rng.nextDouble() * 0.5;
+        double radiusV = 2.1 + rng.nextDouble() * 0.4;
+        double radiusH = 2.2 + rng.nextDouble() * 0.5;
         double maxLength = radius * 1.55 + 12.0;
         double startAngle = baseAngle + (rng.nextDouble() - 0.5) * 0.5;
         for (int attempt = 0; attempt < 16; attempt++) {
@@ -325,8 +356,17 @@ public final class LayeredPlateauField {
             }
             int innerTop = rimTunnelInnerTop(main, maxLength, dirX, dirZ);
             double centerY = innerTop + 0.8 + radiusV;
+            double mouthS = 0.0;
+            for (double s = 0.0; s <= maxLength; s += 1.0) {
+                int top = rimTunnelTerrainTop(main, main.innerCenterX + dirX * s, main.innerCenterZ + dirZ * s);
+                if (top >= centerY - 0.5) {
+                    mouthS = s;
+                }
+            }
+            double outerMouthX = main.innerCenterX + dirX * (mouthS + 2.0);
+            double outerMouthZ = main.innerCenterZ + dirZ * (mouthS + 2.0);
             return new RimTunnel(main.innerCenterX, main.innerCenterZ, main.centerX, main.centerZ,
-                dirX, dirZ, maxLength, radiusH, radiusV, centerY, radius, rng);
+                dirX, dirZ, maxLength, radiusH, radiusV, centerY, radius, outerMouthX, outerMouthZ, rng);
         }
         return null;
     }
@@ -1314,13 +1354,17 @@ public final class LayeredPlateauField {
         public final double centerY;
         public final double radiusH;
         public final double radiusV;
+        /** Approximate outside cliff mouth centre (for commands / diagnostics). */
+        public final double outerMouthX;
+        public final double outerMouthZ;
         private final double siteRadius;
         private final double offX;
         private final double offY;
         private final double offZ;
 
         RimTunnel(double originX, double originZ, double siteCenterX, double siteCenterZ, double dirX, double dirZ,
-                  double maxLength, double radiusH, double radiusV, double centerY, double siteRadius, SiteRandom rng) {
+                  double maxLength, double radiusH, double radiusV, double centerY, double siteRadius,
+                  double outerMouthX, double outerMouthZ, SiteRandom rng) {
             this.originX = originX;
             this.originZ = originZ;
             this.siteCenterX = siteCenterX;
@@ -1332,6 +1376,8 @@ public final class LayeredPlateauField {
             this.radiusH = radiusH;
             this.radiusV = radiusV;
             this.siteRadius = siteRadius;
+            this.outerMouthX = outerMouthX;
+            this.outerMouthZ = outerMouthZ;
             this.offX = rng.nextDouble() * 200.0 - 100.0;
             this.offY = rng.nextDouble() * 200.0 - 100.0;
             this.offZ = rng.nextDouble() * 200.0 - 100.0;
@@ -1339,22 +1385,22 @@ public final class LayeredPlateauField {
 
         public double minX() {
             double endX = this.originX + this.dirX * this.maxLength;
-            return Math.min(this.originX, endX) - this.radiusH * 1.85 - 2.0;
+            return Math.min(this.originX, endX) - this.radiusH * 2.0 - 2.0;
         }
 
         public double maxX() {
             double endX = this.originX + this.dirX * this.maxLength;
-            return Math.max(this.originX, endX) + this.radiusH * 1.85 + 2.0;
+            return Math.max(this.originX, endX) + this.radiusH * 2.0 + 2.0;
         }
 
         public double minZ() {
             double endZ = this.originZ + this.dirZ * this.maxLength;
-            return Math.min(this.originZ, endZ) - this.radiusH * 1.85 - 2.0;
+            return Math.min(this.originZ, endZ) - this.radiusH * 2.0 - 2.0;
         }
 
         public double maxZ() {
             double endZ = this.originZ + this.dirZ * this.maxLength;
-            return Math.max(this.originZ, endZ) + this.radiusH * 1.85 + 2.0;
+            return Math.max(this.originZ, endZ) + this.radiusH * 2.0 + 2.0;
         }
 
         public double minY() {
@@ -1378,8 +1424,9 @@ public final class LayeredPlateauField {
             double distFromSite = Math.sqrt((px - this.siteCenterX) * (px - this.siteCenterX)
                 + (pz - this.siteCenterZ) * (pz - this.siteCenterZ));
             double outerFlare = smoothstep(this.siteRadius * 0.82, this.siteRadius * 1.12, distFromSite);
-            double localH = this.radiusH * (1.0 + 0.45 * outerFlare);
-            double localV = this.radiusV * (dy >= 0.0 ? 1.0 + 0.85 * outerFlare : 1.0);
+            double innerFlare = smoothstep(this.siteRadius * 0.62, this.siteRadius * 0.36, distFromSite);
+            double localH = this.radiusH * (1.0 + 0.45 * outerFlare + 0.30 * innerFlare);
+            double localV = this.radiusV * (dy >= 0.0 ? 1.0 + 0.85 * outerFlare + 0.55 * innerFlare : 1.0);
             if (Math.abs(perp) > localH * 1.25 || Math.abs(dy) > localV * 1.25) {
                 return false;
             }

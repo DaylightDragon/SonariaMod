@@ -485,8 +485,9 @@ intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] 
   vanilla mob spawning. `getOrigin` tries calm dune
   chunks just outside the nearest plateau complex (`radius*1.55+20`) so spawn looks toward terraces, then falls back
   to scanning rings for non-terrace dry sand.
-- Command: `/sonaria worldgen plateau [cellRadius]` teleports beside the nearest plateau and reports centre,
-  base/top Y, radius, lobes, levels.
+- Commands: `/sonaria worldgen plateau [cellRadius]` teleports beside the nearest plateau and reports centre,
+  base/top Y, radius, lobes, levels; `/sonaria worldgen tunnel [cellRadius]` teleports to the nearest plateau with
+  rim tunnels and frames its outside mouth.
 - Temp preview tools (uncommitted): `PlateauPreview <seed> <outDir> <size>` -> `plateau_map_<seed>.png` + stats
   (plateau counts/sizes, terrace coverage, pond columns/valid sites, Y range); `PlateauTurntable <seed> <outDir>
   <views> <pitch> <targetFrac> <pxPerBlock> <tag> [cellX cellZ]` -> `ptt_<seed>_<tag>.png` raycast turntable around
@@ -526,8 +527,8 @@ The earlier single long straight chord through the whole plateau diameter was re
 1–2 separate short radial tunnels joining the **outside environment** (outer rim/terrace cliffs) with the **central open
 inner basin**:
 
-- `RIM_TUNNEL_CHANCE = 0.35` per site. If selected, a site with radius >= 55 has a 45% chance of getting 2 tunnels at
-  separate angles (separation > 0.75 rad), otherwise 1. Small tubes (radiusH 2.0–2.5, radiusV 1.9–2.3, noise-modulated
+- `RIM_TUNNEL_CHANCE = 0.55` per site. If selected, a site with radius >= 50 has a 55% chance of getting 2 tunnels at
+  separate angles (separation > 0.75 rad), otherwise 1. Small tubes (radiusH 2.2-2.7, radiusV 2.1-2.5, noise-modulated
   cross-section), straight radial paths, no curve.
 - Each tunnel starts near the shifted inner-bowl centre and runs straight outward along its own angle for
   `radius * 1.55 + 12`. For each candidate direction the main-lobe analytic terrain height is sampled every 2 blocks
@@ -539,8 +540,9 @@ inner basin**:
     samples (~8 blocks) with `top >= centerY + rvMax*1.22 + roof3 + dryErosion2`, and open air at the outer end
     (rock band must start beyond 0.35 × inner radius). Up to 16 directions tried, avoiding angles within 0.75 rad of an
     existing tunnel of the same site.
-- Outer portal flare: within distance `0.82..1.12 * siteRadius` from the lobe centre the tube flares (horizontal ×1.45,
-  upward vertical ×1.85), clipped by the roof rule so the outer cliff mouth is an obvious cave opening.
+- Portal flares: within distance `0.82..1.12 * siteRadius` from the lobe centre the outer tube flares (horizontal x1.45,
+  upward vertical x1.85); near the inner basin (`0.36..0.62 * siteRadius`) it also flares (horizontal x1.30, upward
+  vertical x1.55). Both are clipped by the roof rule so outer and inner mouths are visible cave openings.
 - Carving (`LayeredPlateauChunkGenerator.applyRimTunnels`, mirrored in `PlateauTurntable`): loops each tunnel's bounding
   box and removes solid blocks matching `RimTunnel.contains`. On plateau/pond columns only `y < plan.topSolid() - 1` is
   carved (keeps 2 roof blocks and pond floors/water); lowland oasis water columns are skipped; lowland non-water columns
