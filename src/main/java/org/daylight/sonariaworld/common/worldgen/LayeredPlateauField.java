@@ -17,10 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * nested, so lower footprints automatically contain higher ones while each contour has its own organic shape.
  * Quantised floors have deliberately unequal riser heights (6-16 blocks); selected risers spawn partial
  * intermediate shelves in sparse noise-gated patches at random heights, and flat benches get small dry erosion
- * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. Near the top, vertically
- * elongated 3D erosion cuts the ring contour and breaks the flat top surface; rare plateau sites also contain a small
- * through-cave chord piercing the whole massif from one outer cliff to the other. Every column is deterministic for
- * the world seed.</p>
+ * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. Main terrace risers are beveled
+ * with a few rounded micro-steps instead of hard square corners. Near the top, vertically elongated 3D erosion cuts
+ * the ring contour and breaks the flat top surface; rare plateau sites also contain 1-2 short separate radial tunnels
+ * joining the outside rim/terrace cliffs with the open central inner basin. Every column is deterministic for the
+ * world seed.</p>
  */
 public final class LayeredPlateauField {
     public static final int MIN_Y = -64;
@@ -34,9 +35,9 @@ public final class LayeredPlateauField {
     /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
     private static final int PLATEAU_QUERY_MARGIN = 260;
 
-    /** Rare small through-caves piercing a whole plateau massif from one outer cliff to the other. */
-    public static final double THROUGH_CAVE_CHANCE = 0.28;
-    private static final int THROUGH_CAVE_QUERY_MARGIN = 190;
+    /** Rare short separate radial tunnels connecting the outside environment with the central inner basin. */
+    public static final double RIM_TUNNEL_CHANCE = 0.35;
+    private static final int RIM_TUNNEL_QUERY_MARGIN = 210;
 
     /** Periodic small ponds on flat terrace benches. */
     public static final int POND_CELL = 28;
@@ -74,8 +75,8 @@ public final class LayeredPlateauField {
     private static final double SHELF_PEAK = noiseThreshold(SHELF_CORE_DENSITY);
 
     // Near-top 3D erosion (final generator pass): noise is clamped to [0,1], strongly elongated vertically, and
-    // uses the same density-quantile threshold idea as the sparse cave windows. Main through-caves are separate
-    // deterministic chords built per rare plateau site (see ThroughCave).
+    // uses the same density-quantile threshold idea as the sparse cave windows. Short rim-to-basin tunnels are separate
+    // deterministic radial paths built per rare plateau site (see RimTunnel).
     // Near the top rim only: vertically elongated 3D erosion (long vertical wavelength, shorter horizontal) that cuts
     // the ring contour and breaks up the perfectly flat top. Edge grooves stay shallow enough and keep a solid wall
     // margin so the rim is not sliced apart; interior top pits are only 1-3 blocks deep.
@@ -91,6 +92,12 @@ public final class LayeredPlateauField {
     public static final int EROSION_WALL_MARGIN = 4;
     /** Larger than max carve depth + wall margin; used to build a height grid around each chunk. */
     public static final int EROSION_GRID_MARGIN = 18;
+
+    // Terrace stair corner smoothing: around each main level threshold the height transitions over a small potential
+    // band using a smoothstep and a few intermediate micro-levels, turning sheer 90-degree riser corners into rounded
+    // beveled stair corners instead of a hard step.
+    private static final double TERRACE_BEVEL = 0.32;
+    private static final int TERRACE_BEVEL_STEPS = 3;
 
     private static final double WARP_AMPLITUDE = 13.0;
 
@@ -260,74 +267,162 @@ public final class LayeredPlateauField {
         }
         Lobe[] used = new Lobe[1 + satCount];
         System.arraycopy(lobes, 0, used, 0, used.length);
-        ThroughCave cave = null;
-        if (rng.nextDouble() < THROUGH_CAVE_CHANCE) {
-            cave = createThroughCave(centerX, centerZ, radius, lobes[0].levelY[1] - baseY, baseY, rng);
+        RimTunnel[] tunnels = new RimTunnel[0];
+        if (rng.nextDouble() < RIM_TUNNEL_CHANCE) {
+            int tunnelCount = 1;
+            if (radius >= 55.0 && rng.nextDouble() < 0.45) {
+                tunnelCount = 2;
+            }
+            tunnels = createRimTunnels(lobes[0], radius, tunnelCount, rng);
         }
-        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, cave);
+        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
     }
 
     /**
-     * Builds a rare horizontal through-cave chord across the main lobe: it enters one outer cliff, runs under the
-     * inner basin floor and exits the opposite outer cliff. The centre height is low enough to leave a solid roof
-     * of at least {@link #EROSION_ROOF_THICKNESS} under the lowest terrace even after dry erosion; among 24 candidate
-     * directions the one with the lowest outside ground at both ends is chosen so both mouths open to air.
+     * Builds 1-2 short separate radial tunnels from the outer rim/terrace cliffs into the open central inner basin.
+     * For each candidate direction the main-lobe analytic height is sampled along the radial ray: the tunnel centre
+     * is placed just above the local inner-bowl floor, and the direction is accepted only when the ray has open air at
+     * the inner end, a continuous roofed rock band across the rim at least 6 blocks thick, and open air at the outer
+     * end. This guarantees every tunnel really joins the outside environment to the central basin with its own short
+     * straight path (no diameter-long chord, no dead-end under the bowl floor).
      */
-    private ThroughCave createThroughCave(double centerX, double centerZ, double radius, int riser1, int baseY,
-                                          SiteRandom rng) {
-        double radiusV = 1.9 + rng.nextDouble() * 0.4;
-        double radiusH = 2.0 + rng.nextDouble() * 0.5;
-        double bend = (rng.nextDouble() * 2.0 - 1.0) * Math.min(5.0, radius * 0.08);
-        double angleOffset = rng.nextDouble() * Math.PI * 2.0;
-        double rvMax = radiusV * 1.22;
-        int tunnelY = baseY + riser1 - EROSION_MAX_DEPTH - EROSION_ROOF_THICKNESS
-            - (int) Math.ceil(rvMax);
-        double halfLen = radius * 1.42 + 12.0;
-        int tubeTop = (int) Math.floor(tunnelY + rvMax);
-        double bestAngle = angleOffset;
-        int bestOpen = Integer.MIN_VALUE;
-        for (int i = 0; i < 24; i++) {
-            double a = angleOffset + i * (Math.PI * 2.0 / 24.0);
-            double dx = Math.cos(a);
-            double dz = Math.sin(a);
-            int ha = (int) Math.floor(baseHeight(centerX + dx * halfLen, centerZ + dz * halfLen));
-            int hb = (int) Math.floor(baseHeight(centerX - dx * halfLen, centerZ - dz * halfLen));
-            int open = tubeTop - Math.max(ha, hb);
-            if (open > bestOpen) {
-                bestOpen = open;
-                bestAngle = a;
+    private RimTunnel[] createRimTunnels(Lobe main, double radius, int count, SiteRandom rng) {
+        List<RimTunnel> found = new ArrayList<>();
+        double offset = rng.nextDouble() * Math.PI * 2.0;
+        for (int idx = 0; idx < count; idx++) {
+            double baseAngle = offset + idx * Math.PI * (0.70 + rng.nextDouble() * 0.60);
+            RimTunnel tunnel = createOneRimTunnel(main, radius, baseAngle, rng, found);
+            if (tunnel != null) {
+                found.add(tunnel);
             }
         }
-        if (bestOpen < 2) {
-            return null;
-        }
-        return new ThroughCave(centerX, centerZ, Math.cos(bestAngle), Math.sin(bestAngle), halfLen, bend,
-            radiusH, radiusV, tunnelY, rng);
+        return found.toArray(new RimTunnel[0]);
     }
 
-    /** Through-caves whose horizontal bounds intersect the box (rare; usually 0-1 per chunk neighbourhood). */
-    public List<ThroughCave> throughCavesNear(int minX, int minZ, int maxX, int maxZ) {
-        List<ThroughCave> out = new ArrayList<>();
-        int cellMinX = Math.floorDiv(minX - THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
-        int cellMaxX = Math.floorDiv(maxX + THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
-        int cellMinZ = Math.floorDiv(minZ - THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
-        int cellMaxZ = Math.floorDiv(maxZ + THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
+    private RimTunnel createOneRimTunnel(Lobe main, double radius, double baseAngle, SiteRandom rng,
+                                         List<RimTunnel> existing) {
+        double radiusV = 1.9 + rng.nextDouble() * 0.4;
+        double radiusH = 2.0 + rng.nextDouble() * 0.5;
+        double maxLength = radius * 1.55 + 12.0;
+        double startAngle = baseAngle + (rng.nextDouble() - 0.5) * 0.5;
+        for (int attempt = 0; attempt < 16; attempt++) {
+            double angle = startAngle + attempt * (Math.PI * 2.0 / 16.0);
+            boolean tooClose = false;
+            for (RimTunnel other : existing) {
+                double dot = Math.cos(angle) * other.dirX + Math.sin(angle) * other.dirZ;
+                if (dot > Math.cos(0.75)) {
+                    tooClose = true;
+                    break;
+                }
+            }
+            if (tooClose) {
+                continue;
+            }
+            double dirX = Math.cos(angle);
+            double dirZ = Math.sin(angle);
+            if (!rimTunnelRayIsValid(main, radius, dirX, dirZ, maxLength, radiusV)) {
+                continue;
+            }
+            int innerTop = rimTunnelInnerTop(main, maxLength, dirX, dirZ);
+            double centerY = innerTop + 0.8 + radiusV;
+            return new RimTunnel(main.innerCenterX, main.innerCenterZ, main.centerX, main.centerZ,
+                dirX, dirZ, maxLength, radiusH, radiusV, centerY, radius, rng);
+        }
+        return null;
+    }
+
+    private int rimTunnelInnerTop(Lobe main, double maxLength, double dirX, double dirZ) {
+        double innerLen = Math.min(maxLength * 0.25, main.innerRadius * 0.55);
+        int top = Integer.MIN_VALUE;
+        for (double s = 0.0; s <= innerLen; s += 1.5) {
+            top = Math.max(top, rimTunnelTerrainTop(main, main.innerCenterX + dirX * s,
+                main.innerCenterZ + dirZ * s));
+        }
+        return top;
+    }
+
+    private int rimTunnelTerrainTop(Lobe main, double px, double pz) {
+        int bx = (int) Math.floor(px);
+        int bz = (int) Math.floor(pz);
+        int ground = (int) Math.floor(baseHeight(bx, bz));
+        double rawX = bx + 0.5;
+        double rawZ = bz + 0.5;
+        int terrace = main.terraceYAt(warpX(rawX, rawZ), warpZ(rawX, rawZ), rawX, rawZ, this.noise);
+        return Math.max(ground, terrace == Integer.MIN_VALUE ? ground : terrace);
+    }
+
+    private boolean rimTunnelRayIsValid(Lobe main, double radius, double dirX, double dirZ, double maxLength,
+                                        double radiusV) {
+        int innerTop = rimTunnelInnerTop(main, maxLength, dirX, dirZ);
+        double centerY = innerTop + 0.8 + radiusV;
+        double rvMax = radiusV * 1.22;
+        double requiredTop = centerY + rvMax + EROSION_ROOF_THICKNESS + EROSION_MAX_DEPTH;
+        double innerOpen = centerY - 0.5;
+        double outerOpen = centerY - 0.5;
+        boolean innerIsOpen = rimTunnelTerrainTop(main, main.innerCenterX, main.innerCenterZ) < innerOpen;
+        if (!innerIsOpen) {
+            return false;
+        }
+        int runSamples = 0;
+        int bestRun = 0;
+        double firstRunStart = -1.0;
+        double bestRunStart = -1.0;
+        boolean outerIsOpen = false;
+        int samples = (int) Math.ceil(maxLength / 2.0);
+        for (int i = 0; i <= samples; i++) {
+            double s = i * 2.0;
+            int top = rimTunnelTerrainTop(main, main.innerCenterX + dirX * s, main.innerCenterZ + dirZ * s);
+            if (top >= requiredTop) {
+                if (runSamples == 0) {
+                    firstRunStart = s;
+                }
+                runSamples++;
+                if (runSamples > bestRun) {
+                    bestRun = runSamples;
+                    bestRunStart = firstRunStart;
+                }
+            } else {
+                runSamples = 0;
+            }
+            if (s > maxLength - 6.0 && top < outerOpen) {
+                outerIsOpen = true;
+            }
+        }
+        if (bestRun < 4) { // at least ~8 blocks of roofed rim rock
+            return false;
+        }
+        if (!outerIsOpen) {
+            return false;
+        }
+        // Require the roofed rock band to start inside the rim and the outer endpoint actually leaves rock.
+        double rockStartRadius = Math.hypot(
+            main.innerCenterX + dirX * bestRunStart - main.centerX,
+            main.innerCenterZ + dirZ * bestRunStart - main.centerZ);
+        return rockStartRadius > main.innerRadius * 0.35;
+    }
+    /** Rim tunnels whose horizontal bounds intersect the box. */
+    public List<RimTunnel> rimTunnelsNear(int minX, int minZ, int maxX, int maxZ) {
+        List<RimTunnel> out = new ArrayList<>();
+        int cellMinX = Math.floorDiv(minX - RIM_TUNNEL_QUERY_MARGIN, PLATEAU_CELL);
+        int cellMaxX = Math.floorDiv(maxX + RIM_TUNNEL_QUERY_MARGIN, PLATEAU_CELL);
+        int cellMinZ = Math.floorDiv(minZ - RIM_TUNNEL_QUERY_MARGIN, PLATEAU_CELL);
+        int cellMaxZ = Math.floorDiv(maxZ + RIM_TUNNEL_QUERY_MARGIN, PLATEAU_CELL);
         for (int cx = cellMinX; cx <= cellMaxX; cx++) {
             for (int cz = cellMinZ; cz <= cellMaxZ; cz++) {
                 PlateauSite site = siteAt(cx, cz);
-                if (site == null || site.throughCave == null) {
+                if (site == null) {
                     continue;
                 }
-                ThroughCave cave = site.throughCave;
-                if (cave.maxX() >= minX && cave.minX() <= maxX + 1.0
-                    && cave.maxZ() >= minZ && cave.minZ() <= maxZ + 1.0) {
-                    out.add(cave);
+                for (RimTunnel tunnel : site.rimTunnels) {
+                    if (tunnel.maxX() >= minX && tunnel.minX() <= maxX + 1.0
+                        && tunnel.maxZ() >= minZ && tunnel.minZ() <= maxZ + 1.0) {
+                        out.add(tunnel);
+                    }
                 }
             }
         }
         return out;
     }
-
     /** Finds the closest plateau complex centre, searching at most maxCellRadius grid cells. */
     public PlateauSite nearestPlateau(int x, int z, int maxCellRadius) {
         int baseCellX = Math.floorDiv(x, PLATEAU_CELL);
@@ -812,8 +907,8 @@ public final class LayeredPlateauField {
     /**
      * Near-top 3D carve test for a terrace rock voxel. Vertically elongated erosion cuts the ring contour and makes
      * the top surface uneven: shallow 1-3 block pits interior, deeper edge grooves near open cliff/contour air,
-     * always keeping a solid wall margin behind the opening so the rim is not sliced apart. Whole-mountain
-     * through-caves are handled separately by {@link ThroughCave}.
+     * always keeping a solid wall margin behind the opening so the rim is not sliced apart. Short radial
+     * rim-to-basin tunnels are handled separately by {@link RimTunnel}.
      */
     public boolean carvesAt(int x, int y, int z, ColumnPlan plan, boolean topZone, CarveGrid grid) {
         if (!plan.terrace() || plan.pond() || plan.pondShore()) {
@@ -953,8 +1048,8 @@ public final class LayeredPlateauField {
         public final long cellZ;
         public final double centerX;
         public final double centerZ;
-        /** Rare small cave chord piercing the whole plateau massif, or null. */
-        public final ThroughCave throughCave;
+        /** Rare short radial tunnels from the outside rim into the central inner basin. */
+        public final RimTunnel[] rimTunnels;
         /** Main lobe nominal radius; satellite lobes may extend the footprint beyond this. */
         public final double radius;
         final double aspect;
@@ -967,12 +1062,12 @@ public final class LayeredPlateauField {
         final double reach;
 
         PlateauSite(long cellX, long cellZ, double centerX, double centerZ, double radius, double aspect, double yaw,
-                    int levels, int step, int baseY, Lobe[] lobes, ThroughCave throughCave) {
+                    int levels, int step, int baseY, Lobe[] lobes, RimTunnel[] rimTunnels) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.centerX = centerX;
             this.centerZ = centerZ;
-            this.throughCave = throughCave;
+            this.rimTunnels = rimTunnels;
             this.radius = radius;
             this.aspect = aspect;
             this.yaw = yaw;
@@ -999,8 +1094,8 @@ public final class LayeredPlateauField {
             return this.lobes.length;
         }
 
-        public boolean hasThroughCave() {
-            return this.throughCave != null;
+        public boolean hasRimTunnel() {
+            return this.rimTunnels.length > 0;
         }
 
         /** Highest quantised terrace Y contributed by any lobe at this warped point, or MIN_VALUE. */
@@ -1160,60 +1255,106 @@ public final class LayeredPlateauField {
                     return this.midY[upperK];
                 }
             }
-            if (k < 1) {
-                return Integer.MIN_VALUE;
+            return this.beveledTerraceY(potential);
+        }
+
+        /**
+         * Maps the continuous terrace potential to an integer height using beveled stair corners. Far from a main
+         * threshold it returns the flat level; within TERRACE_BEVEL potential units of a boundary between level n-1
+         * and n it blends with smoothstep and quantises to TERRACE_BEVEL_STEPS micro-steps, so each riser is broken
+         * into smaller rounded corner steps instead of one sharp 90-degree step.
+         */
+        private int beveledTerraceY(double potential) {
+            double x = potential + 0.5;
+            int nearestBoundary = (int) Math.round(x);
+            if (nearestBoundary < 1) {
+                nearestBoundary = 1;
             }
-            return this.levelY[k];
+            if (nearestBoundary > this.levels) {
+                nearestBoundary = this.levels;
+            }
+            double distance = Math.abs(x - nearestBoundary);
+            if (distance >= TERRACE_BEVEL) {
+                int k = (int) Math.floor(x);
+                if (k < 1) {
+                    return Integer.MIN_VALUE;
+                }
+                if (k > this.levels) {
+                    k = this.levels;
+                }
+                return this.levelY[k];
+            }
+            double t = (x - (nearestBoundary - TERRACE_BEVEL)) / (2.0 * TERRACE_BEVEL);
+            double u = smoothstep(0.0, 1.0, clamp(t, 0.0, 1.0));
+            int low = this.levelY[nearestBoundary - 1];
+            int high = this.levelY[nearestBoundary];
+            int step = (int) Math.round(u * TERRACE_BEVEL_STEPS);
+            if (step <= 0) {
+                return low;
+            }
+            if (step >= TERRACE_BEVEL_STEPS) {
+                return high;
+            }
+            return low + (int) Math.round((high - low) * (step / (double) TERRACE_BEVEL_STEPS));
         }
     }
     /**
-     * Rare small through-cave: a gently bent horizontal tube crossing the whole main plateau massif from one outer
-     * cliff to the other. Uses block-center coordinates and a noise-modulated elliptical cross-section.
+     * Rare short radial tunnel connecting the outside rim/terrace cliffs into the central inner basin. Starts near
+     * the shifted inner-bowl centre and runs straight outward along a chosen angle; only solid rim rock is carved,
+     * so the inner end opens into the bowl and the outer end opens on the outer rim/terrace cliff.
      */
-    public final class ThroughCave {
-        public final double centerX;
-        public final double centerZ;
+    public final class RimTunnel {
+        public final double originX;
+        public final double originZ;
+        private final double siteCenterX;
+        private final double siteCenterZ;
         public final double dirX;
         public final double dirZ;
-        public final double halfLength;
+        public final double maxLength;
         public final double centerY;
         public final double radiusH;
         public final double radiusV;
-        public final double bend;
+        private final double siteRadius;
         private final double offX;
         private final double offY;
         private final double offZ;
 
-        ThroughCave(double centerX, double centerZ, double dirX, double dirZ, double halfLength, double bend,
-                    double radiusH, double radiusV, double centerY, SiteRandom rng) {
-            this.centerX = centerX;
-            this.centerZ = centerZ;
+        RimTunnel(double originX, double originZ, double siteCenterX, double siteCenterZ, double dirX, double dirZ,
+                  double maxLength, double radiusH, double radiusV, double centerY, double siteRadius, SiteRandom rng) {
+            this.originX = originX;
+            this.originZ = originZ;
+            this.siteCenterX = siteCenterX;
+            this.siteCenterZ = siteCenterZ;
             this.dirX = dirX;
             this.dirZ = dirZ;
-            this.halfLength = halfLength;
+            this.maxLength = maxLength;
             this.centerY = centerY;
             this.radiusH = radiusH;
             this.radiusV = radiusV;
-            this.bend = bend;
+            this.siteRadius = siteRadius;
             this.offX = rng.nextDouble() * 200.0 - 100.0;
             this.offY = rng.nextDouble() * 200.0 - 100.0;
             this.offZ = rng.nextDouble() * 200.0 - 100.0;
         }
 
         public double minX() {
-            return this.centerX - this.halfLength - Math.abs(this.bend) - this.radiusH * 1.85 - 1.0;
+            double endX = this.originX + this.dirX * this.maxLength;
+            return Math.min(this.originX, endX) - this.radiusH * 1.85 - 2.0;
         }
 
         public double maxX() {
-            return this.centerX + this.halfLength + Math.abs(this.bend) + this.radiusH * 1.85 + 1.0;
+            double endX = this.originX + this.dirX * this.maxLength;
+            return Math.max(this.originX, endX) + this.radiusH * 1.85 + 2.0;
         }
 
         public double minZ() {
-            return this.centerZ - this.halfLength - Math.abs(this.bend) - this.radiusH * 1.85 - 1.0;
+            double endZ = this.originZ + this.dirZ * this.maxLength;
+            return Math.min(this.originZ, endZ) - this.radiusH * 1.85 - 2.0;
         }
 
         public double maxZ() {
-            return this.centerZ + this.halfLength + Math.abs(this.bend) + this.radiusH * 1.85 + 1.0;
+            double endZ = this.originZ + this.dirZ * this.maxLength;
+            return Math.max(this.originZ, endZ) + this.radiusH * 1.85 + 2.0;
         }
 
         public double minY() {
@@ -1221,37 +1362,34 @@ public final class LayeredPlateauField {
         }
 
         public double maxY() {
-            return this.centerY + this.radiusV * 2.90;
+            return this.centerY + this.radiusV * 2.30;
         }
 
-        /** True if the world point lies inside this through-cave tube. */
+        /** True if the world point lies inside this tunnel tube. */
         public boolean contains(double px, double py, double pz) {
-            double rx = px - this.centerX;
-            double rz = pz - this.centerZ;
+            double rx = px - this.originX;
+            double rz = pz - this.originZ;
             double along = rx * this.dirX + rz * this.dirZ;
-            if (Math.abs(along) > this.halfLength) {
+            if (along < 0.0 || along > this.maxLength) {
                 return false;
             }
             double perp = -rx * this.dirZ + rz * this.dirX;
-            double t = along / this.halfLength;
-            double bendOffset = this.bend * Math.sin(Math.PI * t);
-            double pd = perp - bendOffset;
             double dy = py - this.centerY;
-            // Flared arch-like portals near the outer cliff mouths; the tube stays small under the mountain.
-            double flare = smoothstep(0.50, 0.78, Math.abs(t));
-            double localH = this.radiusH * (1.0 + 0.45 * flare);
-            double localV = this.radiusV * (dy >= 0.0 ? 1.0 + 1.25 * flare : 1.0);
-            if (Math.abs(pd) > localH * 1.25 || Math.abs(dy) > localV * 1.25) {
+            double distFromSite = Math.sqrt((px - this.siteCenterX) * (px - this.siteCenterX)
+                + (pz - this.siteCenterZ) * (pz - this.siteCenterZ));
+            double outerFlare = smoothstep(this.siteRadius * 0.82, this.siteRadius * 1.12, distFromSite);
+            double localH = this.radiusH * (1.0 + 0.45 * outerFlare);
+            double localV = this.radiusV * (dy >= 0.0 ? 1.0 + 0.85 * outerFlare : 1.0);
+            if (Math.abs(perp) > localH * 1.25 || Math.abs(dy) > localV * 1.25) {
                 return false;
             }
             double n = noise.noise3(px * 0.13 + this.offX, py * 0.11 + this.offY, pz * 0.13 + this.offZ);
             double mod = 1.0 + 0.18 * n;
-            double qx = pd / (localH * mod);
+            double qx = perp / (localH * mod);
             double qy = dy / (localV * mod);
             return qx * qx + qy * qy < 1.0;
         }
     }
-
     public final class Pond {
         public final double centerX;
         public final double centerZ;

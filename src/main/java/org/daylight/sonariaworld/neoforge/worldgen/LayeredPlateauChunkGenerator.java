@@ -43,7 +43,7 @@ import java.util.stream.Stream;
  *
  * <p>Uses {@link LayeredPlateauField}: dunes plus stair-stepped sandstone plateaus with inner terrace descents,
  * small flush ponds on flat benches, ordinary Arch Desert lowland relief/oases, near-top vertical erosion and rare
- * small through-caves. Vanilla structures and carvers are disabled; terrain columns are analytic and
+ * short radial tunnels from the outer rim into the central inner basin. Vanilla structures and carvers are disabled; terrain columns are analytic and
  * chunk-boundary safe.</p>
  */
 public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
@@ -190,8 +190,8 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // Rare small through-caves piercing the whole plateau massif from one outer cliff to the other.
-            applyThroughCaves(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
+            // Rare short radial tunnels connecting outside rim cliffs with the central inner basin.
+            applyRimTunnels(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
@@ -200,13 +200,13 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         return chunk;
     }
 
-    /** Carves rare small through-cave tubes across plateaus (and their short lowland mouths). */
-    private static void applyThroughCaves(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
+    /** Carves rare short radial tunnels from outer cliffs into the inner basin (and clipped lowland mouths). */
+    private static void applyRimTunnels(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
                                           LayeredPlateauField.ColumnPlan[][] plans, int minX, int minZ,
                                           int maxX, int maxZ) {
-        List<LayeredPlateauField.ThroughCave> caves = field.throughCavesNear(minX, minZ, maxX, maxZ);
+        List<LayeredPlateauField.RimTunnel> caves = field.rimTunnelsNear(minX, minZ, maxX, maxZ);
         for (int c = 0; c < caves.size(); c++) {
-            LayeredPlateauField.ThroughCave cave = caves.get(c);
+            LayeredPlateauField.RimTunnel cave = caves.get(c);
             int fromX = Math.max(minX, (int) Math.floor(cave.minX()));
             int toX = Math.min(maxX, (int) Math.ceil(cave.maxX()));
             int fromZ = Math.max(minZ, (int) Math.floor(cave.minZ()));
@@ -386,6 +386,6 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     @Override
     public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos,
                                    SamplerContext samplerContext) {
-        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + through-caves + bench ponds + Arch lowland relief/oases)");
+        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + rim-to-basin tunnels + bench ponds + Arch lowland relief/oases)");
     }
 }

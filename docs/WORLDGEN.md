@@ -424,6 +424,10 @@ Instead of scaling one ellipse, each lobe computes a continuous potential `P` in
    ones, yet each contour is a different noisy level set, so lower tiers have genuinely different shapes under the
    upper plateau. Multiple lobes merge by `max(terraceY)`. No high-frequency wobble is added to P (no 1-block spires);
    quick radius is `1.52 * radius * max(1, aspect)` and query margin is 260 blocks.
+5. **Stair-corner bevel:** `Lobe.beveledTerraceY` maps potential to heights. Away from thresholds it returns the flat
+   level; within `TERRACE_BEVEL = 0.32` potential units of each boundary n-1/n it blends with smoothstep and quantises
+   to `TERRACE_BEVEL_STEPS = 3` micro-steps (heights `low + round((high-low)*step/3)`), turning each sheer 90-degree
+   riser corner into a few smaller rounded corner steps instead of one sharp vertical jump.
 
 ### 14.3 Partial intermediate shelves (rare, density-gated noise)
 
@@ -490,7 +494,7 @@ intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] 
 
 ### 14.7 Near-top vertically elongated 3D erosion (density-gated [0,1] noise)
 
-After terrain and lowland relief are placed, the generator runs a small 3D carve pass on terrace columns near the top only (`LayeredPlateauField.carvesAt` + `CarveGrid`). Earlier attempts at subtle wall recesses/central undercuts did not read clearly in-game and were removed; whole-mountain caves are handled by the separate through-cave system in section 14.9.
+After terrain and lowland relief are placed, the generator runs a small 3D carve pass on terrace columns near the top only (`LayeredPlateauField.carvesAt` + `CarveGrid`). Earlier attempts at subtle wall recesses/central undercuts did not read clearly in-game and were removed; short rim-to-basin tunnels are handled by the separate system in section 14.9.
 
 - Only columns in `inTopZone` (top two main terrace levels of a lobe) are affected. `topErosionNoise01` is clamped to [0,1] and strongly elongated vertically: horizontal wavelengths ~12 blocks (second octave ~6) versus vertical wavelengths ~62 blocks (second octave ~25). `TOP_EROSION_DENSITY = 0.10` (quantile threshold from 3D noise distribution, mean ~0.502, sigma ~0.133).
 - Interior top columns: `depthFromTop < TOP_EROSION_INTERIOR_DEPTH = 3` carves shallow 1–3 block pits/gullies so the top surface is never perfectly flat.
@@ -516,30 +520,34 @@ To keep open desert around the layered plateaus as lively as the previous biome,
 - `ArchDesertField.oasisAt` now caches oasis cells (`oasisCache`), so repeated lowland column queries stay cheap.
   `PlateauPreview`/`PlateauTurntable` apply the same lowland relief pass and print lowland formation counts for QA.
 
-### 14.9 Rare small through-caves (piercing the whole plateau structure)
+### 14.9 Rare short rim-to-basin tunnels (separate paths, not a diameter chord)
 
-Instead of subtle wall recesses, a rare plateau site now gets a deterministic small cave chord that passes through the entire
-main massif from one outer cliff to the opposite outer cliff:
+The earlier single long straight chord through the whole plateau diameter was removed. Instead a rare plateau site gets
+1–2 separate short radial tunnels joining the **outside environment** (outer rim/terrace cliffs) with the **central open
+inner basin**:
 
-- `THROUGH_CAVE_CHANCE = 0.28` per plateau site; `createThroughCave` builds the chord at site creation (rejected if no
-  direction has open mouths). The horizontal line runs through the site centre with a gentle `bend * sin(pi*t)`
-  sideways curve (`bend` up to 5 blocks), radius ~4–5 blocks across (`radiusH 2.0–2.5`, `radiusV 1.9–2.3`, noise-modulated
-  cross-section).
-- Height: `tunnelY = baseY + riser1 - EROSION_MAX_DEPTH - EROSION_ROOF_THICKNESS - ceil(rvMax)`, staying under the
-  lowest terrace/inner-basin floor with at least `EROSION_ROOF_THICKNESS = 3` solid blocks of roof. Among 24 candidate
-  directions it picks the one with the lowest outside ground at both endpoints (`radius * 1.42 + 12` away) and requires
-  at least a 2-block-high opening at both mouths. The path also crosses under the inner basin floor, so it is a true
-  continuous tube across the whole plateau rather than just a rim window.
-- Portal flare: within `|t| = 0.50..0.78` of the chord ends the tube flares into an arch-like outer mouth (horizontal
-  `×1.45`, upward vertical `×2.25`), clipped by the column roof rule so portals are visible cave mouths in the outer cliffs.
-- Carving (`LayeredPlateauChunkGenerator.applyThroughCaves`, mirrored in `PlateauTurntable`): loops the cave bounding box
-  and removes solid blocks matching `ThroughCave.contains`. On plateau/pond columns `y >= plan.topSolid() - 1` is kept
-  solid (preserves at least 2 roof blocks and pond water floors); lowland oasis water columns are skipped entirely; lowland
-  non-water columns are carved as needed for the short approach to open air. `getBaseColumn` ignores the tunnel so the
-  surface heightmap stays stable.
-- `ThroughCave` bounds expose `minX/maxX/minY/maxY/minZ/maxZ`; `throughCavesNear` collects intersecting tunnels;
-  `PlateauPreview` reports `throughCaves=N`, `PlateauTurntable` reports carve counts and can highlight tunnel air with
-  `debugTunnel=1` (optional 11th CLI arg after cellX/cellZ/yawOffset).
+- `RIM_TUNNEL_CHANCE = 0.35` per site. If selected, a site with radius >= 55 has a 45% chance of getting 2 tunnels at
+  separate angles (separation > 0.75 rad), otherwise 1. Small tubes (radiusH 2.0–2.5, radiusV 1.9–2.3, noise-modulated
+  cross-section), straight radial paths, no curve.
+- Each tunnel starts near the shifted inner-bowl centre and runs straight outward along its own angle for
+  `radius * 1.55 + 12`. For each candidate direction the main-lobe analytic terrain height is sampled every 2 blocks
+  (`max(baseHeight, Lobe.terraceYAt)`):
+  - `innerTop` = highest local terrain top in the central `min(0.25*maxLen, 0.55*innerRadius)` ray part;
+  - tunnel centre `centerY = innerTop + 0.8 + radiusV`, sitting just above the local inner bowl floor so the inner mouth
+    opens into the bowl air at floor level;
+  - direction accepted only when the ray has open air at the inner end, a continuous roofed rock band of at least 4
+    samples (~8 blocks) with `top >= centerY + rvMax*1.22 + roof3 + dryErosion2`, and open air at the outer end
+    (rock band must start beyond 0.35 × inner radius). Up to 16 directions tried, avoiding angles within 0.75 rad of an
+    existing tunnel of the same site.
+- Outer portal flare: within distance `0.82..1.12 * siteRadius` from the lobe centre the tube flares (horizontal ×1.45,
+  upward vertical ×1.85), clipped by the roof rule so the outer cliff mouth is an obvious cave opening.
+- Carving (`LayeredPlateauChunkGenerator.applyRimTunnels`, mirrored in `PlateauTurntable`): loops each tunnel's bounding
+  box and removes solid blocks matching `RimTunnel.contains`. On plateau/pond columns only `y < plan.topSolid() - 1` is
+  carved (keeps 2 roof blocks and pond floors/water); lowland oasis water columns are skipped; lowland non-water columns
+  are carved on the short approach. `getBaseColumn` ignores tunnels so heightmaps stay stable.
+- `RimTunnel` bounds expose `minX/maxX/minY/maxY/minZ/maxZ`; `rimTunnelsNear` collects tunnels intersecting a chunk;
+  `PlateauPreview` reports `rimTunnels=N`; `PlateauTurntable` reports tunnel counts and can highlight tunnel air with
+  `debugTunnel=1` (optional CLI arg after cellX/cellZ/yawOffset).
 ## 15. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -554,5 +562,5 @@ main massif from one outer cliff to the opposite outer cliff:
   heights (3–5 levels, 6–16 block risers), nested noisy plateau shapes (different shape per level, lower contains
   upper), density-gated rare intermediate shelves, density-gated 1–2 block bench erosion using [0,1] noise, and
   periodic flat-bench pond network; documented in section 14 above. Later added near-top vertically elongated
-  density-gated 3D erosion, rare small through-caves piercing whole plateau massifs, and reused Arch Desert ordinary
+  density-gated 3D erosion, rare short rim-to-basin tunnels, and reused Arch Desert ordinary
   lowlands (dunes, simple hills/knobs, oases).

@@ -50,7 +50,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - `common/worldgen/LayeredPlateauField.java` (pure Java): smooth dunes; plateau complexes on a 170-block grid
   (chance 0.68) with 0-2 satellite lobes and arbitrary sizes R=30..108; continuous noisy terrace potential
   (`outerLevel`, `innerValue`, `P = min`) whose nested level sets guarantee lower tiers contain upper tiers while
-  each contour has a different organic shape; 3-5 main levels with unequal risers 6-16 blocks.
+  each contour has a different organic shape; 3-5 main levels with unequal risers 6-16 blocks. Main riser corners
+  are beveled via TERRACE_BEVEL=0.32 + TERRACE_BEVEL_STEPS=3 in Lobe.beveledTerraceY (small rounded
+  micro-steps instead of sheer 90-degree jumps).
 - Partial intermediate shelves between floors exist on selected risers at random heights, gated by a separate
   fixed-scale noise with density control (`SHELF_DENSITY=0.16`, `SHELF_CORE_DENSITY=0.04`, quantile thresholds).
 - Flat terrace benches have small dry erosion from a clamped [0,1] noise (`erosionNoise01`), density-controlled
@@ -60,15 +62,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   carving shallow 1-3 block interior top pits + edge grooves up to 8 blocks deep with a 4-block wall margin via
   height-grid checks. Earlier subtle wall-recess/central-undercut erosion was removed because it did not read clearly.
   Carved blocks are AIR; heightmap plans stay unchanged.
-- Rare small through-caves (`THROUGH_CAVE_CHANCE=0.28` per site): `createThroughCave` picks a horizontal, gently bent
-  chord through the main lobe from outer cliff to opposite outer cliff, near the base under the inner basin floor
-  (`tunnelY = baseY + riser1 - dryErosion - roof - ceil(rvMax)`), choosing among 24 directions the one with low outside
-  ground at both mouth ends (requires 2-block-high openings). `ThroughCave.contains` defines noise-modulated elliptical
-  tube (radiusH 2.0-2.5, radiusV 1.9-2.3) with flared upward arch portals near ends (|t| 0.50-0.78).
-  `LayeredPlateauChunkGenerator.applyThroughCaves` / `PlateauTurntable` carve the tube: plateau columns keep the top two
-  blocks (`y < topSolid-1`) and ponds keep their floor/2-block roof; lowland oasis water columns skipped; lowland
-  non-water columns carved for short approaches. `getBaseColumn` ignores tunnels. `throughCavesNear`/`PlateauPreview`
-  report counts. Earlier failed wall recesses were removed.
+- Rare short rim-to-basin tunnels (`RIM_TUNNEL_CHANCE=0.35` per site, 1-2 separate radial paths, radius>=55 has 45%
+  chance for a 2nd at >0.75 rad separation). `createRimTunnels`/`createOneRimTunnel` starts at the shifted inner-bowl
+  centre and goes straight outward (`radius*1.55+12`); samples main-lobe analytic terrain (`baseHeight` max
+  `Lobe.terraceYAt`) along the ray to set `centerY = maxLocalInnerFloor + 0.8 + radiusV`, accepting only directions
+  with open inner air, a roofed rock band >=8 blocks (`top >= centerY + rvMax*1.22 + roof3 + dryErosion2`), and open
+  outer air (up to 16 candidate directions). Tube radii 2.0-2.5 H / 1.9-2.3 V with noise modulation and outer portal
+  flare (`0.82..1.12 * siteRadius`). `RimTunnel.contains`, `rimTunnelsNear`; carving in
+  `LayeredPlateauChunkGenerator.applyRimTunnels` / `PlateauTurntable` keeps `y < topSolid-1` on plateau/pond columns,
+  skips lowland oasis water, carves lowland non-water approach. `getBaseColumn` ignores tunnels. `PlateauPreview`
+  reports `rimTunnels=N`. Earlier failed wall recesses and long diameter-chord through-caves were removed.
 - In open mountain-free lowlands, ordinary Arch Desert terrain is reused: `ArchDesertField` base dunes/plan
   (including oases + water/materials) for non-plateau columns, plus Arch's `simpleReliefNear` sandstone hills/knobs
   and aprons overlaid only where `plan.archPlan()!=null`; none of Arch's large `ARCH` formations are used.
