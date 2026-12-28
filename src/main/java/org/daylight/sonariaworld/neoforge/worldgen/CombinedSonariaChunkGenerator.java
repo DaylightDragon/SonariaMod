@@ -31,6 +31,7 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
 import org.jspecify.annotations.Nullable;
@@ -57,6 +58,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ArchDesertChunkGenerator archDelegate;
     private final LayeredPlateauChunkGenerator layeredDelegate;
     private final RedwoodsChunkGenerator redwoodsDelegate;
+    private static final double SURFACE_TRANSITION_WIDTH = 28.0;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
@@ -117,10 +119,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 ChunkAccess built = redwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
                     : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                         : this.archDelegate.buildOwnChunk(chunk, seed));
-                this.applyBorderSurfaceOverride(built, biomePath);
                 RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 RiverCarver.carveChunk(built, rivers,
                     redwoods ? RiverCarver.BankStyle.FOREST : RiverCarver.BankStyle.DESERT);
+                this.applyBorderSurfaceOverride(built, biomePath);
                 return built;
             },
             Util.backgroundExecutor().forName("sonariaCombined")
@@ -159,7 +161,16 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 for (int lz = 0; lz < 16; lz++) {
                     int z = minZ + lz;
                     boolean colForest = this.biomePathAtBlock(x, z).equals("redwoods");
-                    if (colForest == chunkForest) {
+                    boolean targetForest = colForest;
+                    double borderDistance = BiomeBorderField.borderDistanceWarped(x, z,
+                        AllModBiomesBiomeSource.REGION_BLOCKS);
+                    if (borderDistance < SURFACE_TRANSITION_WIDTH) {
+                        double p = Math.max(0.0, Math.min(1.0, borderDistance / SURFACE_TRANSITION_WIDTH));
+                        if (BiomeBorderField.patchNoise(x, z) > p * p) {
+                            targetForest = !targetForest;
+                        }
+                    }
+                    if (targetForest == chunkForest) {
                         continue;
                     }
                     int top = -1;
@@ -175,7 +186,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     }
                     BlockState topState = getSectionState(chunk, sections, lx, top, lz);
                     int h = Math.floorMod((x * 73856093) ^ (z * 19349663), 100);
-                    if (colForest) {
+                    if (targetForest) {
                         if (!(topState.is(Blocks.SAND) || topState.is(Blocks.RED_SAND)
                             || topState.is(Blocks.SANDSTONE) || topState.is(Blocks.RED_SANDSTONE))) {
                             continue;

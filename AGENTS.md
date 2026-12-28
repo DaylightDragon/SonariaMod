@@ -159,9 +159,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (d2-d1)/(2|centres|) climate margin divided by analytic climate gradient. Combined border corridors: Arch
   formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32; Redwoods baseHeight equals Arch
   base for first 24 blocks actual border then blends 48. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
-  converts soil/sand surface caps column-by-column in mixed chunks to the continuous local biome palette (grass/
-  podzol/moss vs sand/red-sand/sandstone), while continuous quart biome lookup drives grass tint/features; border is
-  organic and not chunk-aligned. Commands `/sonaria worldgen redwood|redwoodpond [cellRadius]` teleport to mountain/pond.
+  converts soil/sand surface caps column-by-column to the continuous local biome palette (grass/podzol/moss vs
+  sand/red-sand/sandstone), and within `SURFACE_TRANSITION_WIDTH=28` blocks dithers with clumpy multi-scale
+  `BiomeBorderField.patchNoise` (flip when `patchNoise > (d/28)^2`: ~15-20 block tongues, ~6-8 block lobes) so the
+  border is ragged and interlocking, not chunk-aligned; runs after `RiverCarver` so banks match the dither.
+  continuous quart biome lookup drives grass tint/features. Commands `/sonaria worldgen redwood|redwoodpond [cellRadius]`
+  teleport to mountain/pond. Water banks use `shoreY = waterY` (river/lake carver) and pond/oasis bank minima
+  `waterLevel` so shores are often flush with water surface.
   Combined routing still includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512, applyRivers=false)`;
   `normal.json` preset order: `all_biomes`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile

@@ -151,8 +151,8 @@ Potential affects:
 - Water level: `floor(min baseHeight on 32 rim points at 1.48*radius) - 1`; floor height
   `min(waterLevel - 2.4, centerHeight - 0.6)`.
 - Basin profile: inside `s < 0.86` the bottom slopes from `floorY` toward a shallow water rim (`waterLevel - 0.9`);
-  `0.86..1.04` rises to a low sandy bank clamped to `waterLevel+1..waterLevel+2.6`; `1.04..1.6` never drops below
-  `max(base, waterLevel+1)` (no leaks down dunes); `1.6..OASIS_HEIGHT_INFLUENCE=2.0` blends smoothly back to the
+  `0.86..1.04` rises to a low sandy bank clamped to `waterLevel..waterLevel+2.6` (flush shore); `1.04..1.6` never drops below
+  `max(base, waterLevel)` (no leaks down dunes); `1.6..OASIS_HEIGHT_INFLUENCE=2.0` blends smoothly back to the
   original dune. Water is placed only for `s < OASIS_INFLUENCE = 1.6` when the solid top is below `waterLevel`.
 - Oasis materials (`s < 1.12`): top 2 blocks sand, clay at depth >=1 inside `s < 0.75`, sandstone depth 3..4,
   strata below. Outer shore (`1.12 <= s < 1.6`): sand cap depth <=2, sandstone depth 3..4, then strata.
@@ -654,11 +654,14 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   and oases within `reach+24` of a real border, Layered omits plateaus/tunnels within `BORDER_CLEARANCE = 32`,
   Redwoods rejects ponds/mountains within ~32+reach of a border and sets `baseHeight` to Arch's desert base for
   the first `BORDER_WARP_FLAT = 24` blocks of border, blending to raw Redwoods height over the next 48
-  (`BORDER_BLEND`). `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` also converts ground soil/sand caps
-  column-by-column to the continuous biome palette whenever a mixed chunk's generator biome differs from the local
-  biome (grass/podzol/moss patch vs sand/red-sand/sandstone), so ground materials, grass tint and feature placement
-  follow the organic quart-level contour rather than chunk edges. `getBaseColumn` mirrors all filters. Rivers cross
-  all borders continuously. Standalone presets keep `borderGrid = 0`.
+  (`BORDER_BLEND`). `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` converts ground soil/sand caps
+  column-by-column to the continuous biome palette (grass/podzol/moss patch vs sand/red-sand/sandstone), and within
+  `SURFACE_TRANSITION_WIDTH = 28` blocks of a border dithers the palette with clumpy multi-scale `patchNoise`
+  (~15-20 block tongues + ~6-8 block lobes + slight ~3 block roughness; flip when `patchNoise > (d/28)^2`, so ~50%
+  mixed right at the border, ~20% patches a third of the way in, and clean biome by 28 blocks). The override runs
+  after river carving so river/lake banks also follow the dithered contour.
+  Thus ground materials, grass tint and feature placement form a ragged organic transition not tied to chunk edges;
+  `getBaseColumn` mirrors clearance filters. Rivers cross borders continuously. Standalone presets keep `borderGrid=0`.
 
 - `WorldgenRegistry` now registers `BIOMES_SOURCES` (`Registries.BIOME_SOURCE`) alongside chunk generators; both
   `ArchDesertChunkGenerator.buildChunk` and `LayeredPlateauChunkGenerator.buildChunk` were made package-private static
@@ -694,8 +697,8 @@ uses Minecraft's biome tint path and can follow its palette.
 - Rolling base hills: `75 + 14*macro + 4.6*medium + 2.2*(ridge-0.55) + 1.1*detail` (~55..95).
 - Forest ponds/lakes: `POND_CELL=144`, `POND_CHANCE=0.26`, larger lake-like sizes (45% radius 9..14, 35% 14..20,
   20% 20..27; aspect 0.55..0.97), arbitrary noise+3-lobe shoreline (`1 + 0.18*n1 + 0.09*n2 + 0.07*sin(3θ+phase)`,
-  clamped 0.78..1.30), deeper basin `water-2.2-min(2,radius*0.08)`, bank clamped to `water+1..water+2.5`, no-leak outer
-  blend up to 2.0; material mud/sand/clay/gravel; generator adds `SEAGRASS` and `LILY_PAD` after river carving.
+  clamped 0.78..1.30), deeper basin `water-2.2-min(2,radius*0.08)`, bank clamped to `water..water+2.5` (flush shore),
+  no-leak outer blend up to 2.0; material mud/sand/clay/gravel; generator adds `SEAGRASS` and `LILY_PAD` after rivers.
 - Mountains: `MOUNTAIN_CELL=220`, `MOUNTAIN_CHANCE=0.46`. Each mountain is assembled from tilted primitives:
   - 1-3 tall vertical **cylinders** (radius 18..40, height ~28..65, each with an independent lean/tilt up to ±8 blocks);
   - 2-3 horizontal **rounded boxes** (slab layers, half-extents ~0.5-1.2x main radius, thickness ~2-4, rotated by
@@ -716,8 +719,10 @@ uses Minecraft's biome tint path and can follow its palette.
   Crowns are not flat disks: each tier has a small shaped core plus 4-8 radial drooping leaf boughs (giant: 6-8,
   wider radius `8.6..10.2`; normal `4.5..5.7`), with per-bough random length, width, angle jitter and quadratic
   droop (1-2.6 blocks at tips), stepped leaf thickness and visible horizontal branch logs only in the lower/middle
-  crown (`frac < 0.66`). Giant 2x2 crowns use true centre `origin+1.0`; a tiny pointed leaf spire finishes the top.
-  `sonariaworld:redwood_bush` places small persistent plain/flowering azalea leaf domes. Biome vegetation also
+  crown (`frac < 0.66`). Upper tiers shrink sharply (0.66x above frac 0.76, 0.42x above 0.88). Giant 2x2 crowns use
+  true centre `origin+1.0` and finish in an irregular multi-peaked fork (main leaf spire + 2-3 extra spires at random
+  offsets and heights); normal trees get one pointed spire. `sonariaworld:redwood_bush` places small persistent
+  plain/flowering azalea leaf domes. Biome vegetation also
   includes vanilla tall grass (`patch_tall_grass_2`), taiga grass, large fern, flowers, mushrooms, pumpkin,
   sugar cane, berry and firefly bush.
 - Combined biomes: `AllModBiomesBiomeSource` automatically includes `sonariaworld:redwoods`; `CombinedSonariaChunkGenerator`

@@ -161,6 +161,17 @@ public final class BiomeBorderField {
         return distClimate / grad;
     }
 
+    /**
+     * Clumpy multi-scale transition patch noise in roughly [-1, 1]: broad ~15-20 block tongues with ~6-8 block
+     * lobes and a little ~3 block roughness. Used to dither surface materials across a soft border belt so the
+     * biome ground colour changes through interlocking ragged patches like vanilla biome borders.
+     */
+    public static double patchNoise(double x, double z) {
+        return 0.57 * valueNoise(x * 0.045 + 7.3, z * 0.045 - 3.9)
+            + 0.33 * valueNoise(x * 0.11 - 12.1, z * 0.11 + 6.4)
+            + 0.10 * valueNoise(x * 0.32 + 2.2, z * 0.32 - 9.8);
+    }
+
     public static boolean withinBorderClearance(double x, double z, int regionBlocks, double clearanceBlocks) {
         if (regionBlocks <= 0) {
             return false;
