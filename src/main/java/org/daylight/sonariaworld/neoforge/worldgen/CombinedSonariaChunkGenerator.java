@@ -31,7 +31,6 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
-import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
 import org.jspecify.annotations.Nullable;
@@ -58,7 +57,6 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ArchDesertChunkGenerator archDelegate;
     private final LayeredPlateauChunkGenerator layeredDelegate;
     private final RedwoodsChunkGenerator redwoodsDelegate;
-    private static final double SURFACE_TRANSITION_WIDTH = 28.0;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
@@ -142,9 +140,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     }
 
     /**
-     * Continuous biome borders cut through chunks; when a chunk was terrain-generated with the neighbouring biome's
-     * palette (desert sand vs Redwoods soil), convert the surface cap column-by-column to the continuous biome at
-     * that column. This makes the ground-material / grass-tint border organic instead of following chunk edges.
+     * Biome borders cut through chunks at quart resolution; when a chunk was terrain-generated with the neighbouring
+     * biome's palette (desert sand vs Redwoods soil), convert the surface cap column-by-column to the actual local
+     * biome palette. Every material patch is therefore a real biome patch with its own vegetation and features;
+     * there is no material-only dithering that would create bare featureless islands.
      */
     private void applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath) {
         boolean chunkForest = chunkBiomePath.equals("redwoods");
@@ -161,16 +160,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 for (int lz = 0; lz < 16; lz++) {
                     int z = minZ + lz;
                     boolean colForest = this.biomePathAtBlock(x, z).equals("redwoods");
-                    boolean targetForest = colForest;
-                    double borderDistance = BiomeBorderField.borderDistanceWarped(x, z,
-                        AllModBiomesBiomeSource.REGION_BLOCKS);
-                    if (borderDistance < SURFACE_TRANSITION_WIDTH) {
-                        double p = Math.max(0.0, Math.min(1.0, borderDistance / SURFACE_TRANSITION_WIDTH));
-                        if (BiomeBorderField.patchNoise(x, z) > p * p) {
-                            targetForest = !targetForest;
-                        }
-                    }
-                    if (targetForest == chunkForest) {
+                    if (colForest == chunkForest) {
                         continue;
                     }
                     int top = -1;
@@ -186,7 +176,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     }
                     BlockState topState = getSectionState(chunk, sections, lx, top, lz);
                     int h = Math.floorMod((x * 73856093) ^ (z * 19349663), 100);
-                    if (targetForest) {
+                    if (colForest) {
                         if (!(topState.is(Blocks.SAND) || topState.is(Blocks.RED_SAND)
                             || topState.is(Blocks.SANDSTONE) || topState.is(Blocks.RED_SANDSTONE))) {
                             continue;

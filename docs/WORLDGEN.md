@@ -645,8 +645,9 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   stay disabled via the same empty flat structure state. Spawn origin delegates to the Arch calm-spawn search when
   region (0,0) is Arch, otherwise uses chunk (8,8) inside that region.
 - **Organic biome layout and seamless borders:** `BiomeBorderField` replaces the old grid entirely with a
-  vanilla-like climate-space layout: two smooth climate noises (`FREQ1=1/680`, `FREQ2=1/230`, weights 0.72/0.28)
-  map every column to 2D climate space; deterministic biome centres are placed around a circle (radius 0.58) for
+  vanilla-like climate-space layout: three smooth climate noises (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
+  weights 0.6336/0.2464/0.12; the 64-block octave forms ragged interlocking border fingers/lobes, while the sample
+  area had no tiny sub-8-block biome pockets) map every column to 2D climate space; deterministic biome centres are placed around a circle (radius 0.58) for
   each currently loaded mod biome and the nearest centre wins. This gives irregular organic regions/islands with no
   grid and no chunk alignment (continuous quart resolution in `AllModBiomesBiomeSource`). Nearest-vs-second-nearest
   climate distance divided by the analytic climate gradient gives approximate real-space border distance; feature
@@ -655,12 +656,10 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   Redwoods rejects ponds/mountains within ~32+reach of a border and sets `baseHeight` to Arch's desert base for
   the first `BORDER_WARP_FLAT = 24` blocks of border, blending to raw Redwoods height over the next 48
   (`BORDER_BLEND`). `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` converts ground soil/sand caps
-  column-by-column to the continuous biome palette (grass/podzol/moss patch vs sand/red-sand/sandstone), and within
-  `SURFACE_TRANSITION_WIDTH = 28` blocks of a border dithers the palette with clumpy multi-scale `patchNoise`
-  (~15-20 block tongues + ~6-8 block lobes + slight ~3 block roughness; flip when `patchNoise > (d/28)^2`, so ~50%
-  mixed right at the border, ~20% patches a third of the way in, and clean biome by 28 blocks). The override runs
-  after river carving so river/lake banks also follow the dithered contour.
-  Thus ground materials, grass tint and feature placement form a ragged organic transition not tied to chunk edges;
+  column-by-column to the actual local biome palette (grass/podzol/moss vs sand/red-sand/sandstone) in mixed chunks,
+  and runs after river carving so river/lake banks also match the local biome. There is deliberately **no**
+  material-only dithering across borders: every vegetation patch is a real biome patch (from the ragged climate
+  contour) with its own grass/plants/bushes/trees/palms, avoiding bare featureless green islands in desert.
   `getBaseColumn` mirrors clearance filters. Rivers cross borders continuously. Standalone presets keep `borderGrid=0`.
 
 - `WorldgenRegistry` now registers `BIOMES_SOURCES` (`Registries.BIOME_SOURCE`) alongside chunk generators; both
