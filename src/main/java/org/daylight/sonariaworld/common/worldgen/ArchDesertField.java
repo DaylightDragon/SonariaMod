@@ -1613,7 +1613,7 @@ public final class ArchDesertField {
                     if (adjust > -0.006 && adjust < 0.006) {
                         adjust = fraction > TARGET_SOLID_FRACTION ? 0.006 : -0.006;
                     }
-                    this.network.shift = clamp(this.network.shift + adjust, -0.14, 0.24);
+                    this.network.shift = clamp(this.network.shift + adjust, -0.14, 0.42);
                 }
                 this.network.shift = bestShift;
                 double fraction = field.sampleSolidFraction(this);
@@ -1697,15 +1697,15 @@ public final class ArchDesertField {
         double keepStep;
 
         NetworkLayers(SiteRandom rng, double size) {
-            this.families = rng.nextDouble() < 0.35 ? 3 : 2;
+            this.families = rng.nextDouble() < 0.30 ? 3 : 2;
             for (int i = 0; i < this.families; i++) {
-                double horiz = clamp(size * (0.80 + rng.nextDouble() * 0.55), 18.0, 40.0);
+                double horiz = clamp(size * (1.45 + rng.nextDouble() * 0.85), 34.0, 74.0);
                 this.freq[i] = 1.0 / horiz;
-                this.yScale[i] = 1.95 + rng.nextDouble() * 0.70;
+                this.yScale[i] = 1.90 + rng.nextDouble() * 0.55;
                 double angle = rng.nextDouble() * Math.PI * 2.0;
                 this.cos[i] = Math.cos(angle);
                 this.sin[i] = Math.sin(angle);
-                this.width[i] = 0.115 + rng.nextDouble() * 0.055;
+                this.width[i] = 0.125 + rng.nextDouble() * 0.055;
             }
             double addHoriz = clamp(size * (0.55 + rng.nextDouble() * 0.30), 12.0, 26.0);
             this.addFreq = 1.0 / addHoriz;
@@ -1715,15 +1715,15 @@ public final class ArchDesertField {
             this.addSin = Math.sin(addAngle);
             this.addWidth = 0.055 + rng.nextDouble() * 0.045;
 
-            double carveHoriz = clamp(size * (0.50 + rng.nextDouble() * 0.35), 10.0, 24.0);
+            double carveHoriz = clamp(size * (0.80 + rng.nextDouble() * 0.45), 22.0, 44.0);
             this.carveFreq = 1.0 / carveHoriz;
-            this.carveY = 1.30 + rng.nextDouble() * 0.50;
+            this.carveY = 1.40 + rng.nextDouble() * 0.30;
             double carveAngle = rng.nextDouble() * Math.PI * 2.0;
             this.carveCos = Math.cos(carveAngle);
             this.carveSin = Math.sin(carveAngle);
-            this.carveWidth = 0.050 + rng.nextDouble() * 0.040;
-            this.carveMaskFreq = 1.0 / clamp(size * (0.90 + rng.nextDouble() * 0.50), 20.0, 40.0);
-            this.carveMaskThreshold = 0.08 + rng.nextDouble() * 0.12;
+            this.carveWidth = 0.065 + rng.nextDouble() * 0.045;
+            this.carveMaskFreq = 1.0 / clamp(size * (1.30 + rng.nextDouble() * 0.80), 30.0, 70.0);
+            this.carveMaskThreshold = 0.06 + rng.nextDouble() * 0.10;
 
             this.fineFreq = 1.0 / (6.0 + rng.nextDouble() * 4.0);
             this.fineY = 1.20 + rng.nextDouble() * 0.40;
@@ -1806,7 +1806,7 @@ public final class ArchDesertField {
         }
 
         boolean isRock(SeedNoise noise, double g, double x, double y, double z) {
-            // 1. Large scaffold: union of horizontally stretched, vertically compressed rock sheets.
+            // 1. Large scaffold: union of a few big horizontally stretched, vertically compressed rock sheets.
             double base = -1.0e9;
             for (int i = 0; i < this.families; i++) {
                 double f = this.freq[i];
@@ -1818,15 +1818,9 @@ public final class ArchDesertField {
                     base = s;
                 }
             }
-            // 2. Fine ragged edge perturbation.
-            double fn = noise.noise3(
-                (x + this.fineOff[0]) * this.fineFreq,
-                (y + this.fineOff[1]) * this.fineFreq * this.fineY,
-                (z + this.fineOff[2]) * this.fineFreq);
-            double score = base + this.fineAmp * fn;
+            double score = base;
 
-            // Irregular allowed-space gate: the cup envelope only loosely bounds the formation; a low-frequency
-            // noise pushes the boundary in and out so rock pokes out or stops early instead of tracing a clean cup.
+            // Low-frequency mask drives both the irregular allowed-space gate and the sparse carving windows.
             double mask = noise.noise3(
                 (x + this.carveMaskOff[0]) * this.carveMaskFreq,
                 (y + this.carveMaskOff[1]) * this.carveMaskFreq * 1.2,
@@ -1835,18 +1829,8 @@ public final class ArchDesertField {
                 return false;
             }
 
-            // 3. Medium additive layer: knobs / struts attached to existing sheet edges.
-            double attach = smoothstep(-0.12, -0.01, base);
-            if (attach > 0.01) {
-                double ax = (x * this.addCos + z * this.addSin + this.addOff[0]) * this.addFreq;
-                double az = (-x * this.addSin + z * this.addCos + this.addOff[2]) * this.addFreq;
-                double an = noise.noise3(ax, (y + this.addOff[1]) * this.addFreq * this.addY, az);
-                double add = this.addWidth - Math.abs(an);
-                if (add > 0.0) {
-                    score += attach * add;
-                }
-            }
-            // 4. Medium subtractive layer in sparse zones: channels / windows cut through sheets.
+            // 2. Large sparse subtractive windows cut through the scaffold (medium layers and fine ragged noise
+            // were removed to keep the forms broad and clean).
             if (mask > this.carveMaskThreshold) {
                 double cx = (x * this.carveCos + z * this.carveSin + this.carveOff[0]) * this.carveFreq;
                 double cz = (-x * this.carveSin + z * this.carveCos + this.carveOff[2]) * this.carveFreq;
@@ -1907,7 +1891,7 @@ public final class ArchDesertField {
                 (x + this.offX * 0.23 + 13.3) * this.freqSmall,
                 (y + this.offY * 0.31 + 7.9) * this.freqSmall,
                 (z + this.offZ * 0.27 + 3.1) * this.freqSmall), -1.0, 1.0);
-            return large + 0.38 * mid + 0.14 * small;
+            return large + 0.28 * mid + 0.05 * small;
         }
     }
     // ---------------------------------------------------------------------------------------------
