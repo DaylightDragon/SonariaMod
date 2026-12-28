@@ -152,7 +152,11 @@ public final class LayeredPlateauField {
     }
 
     public List<ArchDesertField.OasisArch> oasisArchesNear(int minX, int minZ, int maxX, int maxZ) {
-        return this.landscape.oasisArchesNear(minX, minZ, maxX, maxZ);
+        List<ArchDesertField.OasisArch> arches = this.landscape.oasisArchesNear(minX, minZ, maxX, maxZ);
+        if (this.borderGrid > 0) {
+            arches.removeIf(arch -> arch.oasis.nearBorder(this.borderGrid, ArchDesertField.OASIS_BORDER_CLEARANCE));
+        }
+        return arches;
     }
 
     public long seed() {
@@ -1190,6 +1194,9 @@ public final class LayeredPlateauField {
             // hummocks, exposed strata and rare oases), without any large Arch mountain formations. Sandstone
             // hills and knobs are added on top in a separate relief pass (see landscapeReliefNear).
             List<ArchDesertField.Oasis> oases = this.landscape.oasesNear(x, z, x, z);
+            if (this.borderGrid > 0) {
+                oases.removeIf(oasis -> oasis.nearBorder(this.borderGrid, ArchDesertField.OASIS_BORDER_CLEARANCE));
+            }
             ArchDesertField.ColumnPlan archPlan = this.landscape.planColumn(x, z, oases);
             return new ColumnPlan(surface.groundY(), archPlan.topSolid(), archPlan.waterLevel(),
                 false, false, false, archPlan.sandMaterial(), 0, archPlan.exposedRock(), archPlan);

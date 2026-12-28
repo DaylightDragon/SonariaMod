@@ -34,21 +34,32 @@ how the pieces fit together, which numbers are tuned, and what to watch out for 
 | `src/main/java/org/daylight/sonariaworld/common/worldgen/LayeredPlateauField.java` | Pure-Java analytic model for the **Layered Plateau Desert** variation: dunes, nested noisy terrace potential, unequal risers, rare intermediate shelves, density-controlled dry erosion, flush bench ponds. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/LayeredPlateauChunkGenerator.java` | Chunk generator for the plateau variation (`sonariaworld:layered_plateau_desert`); shared palette/states, empty structures, no carvers. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/AllModBiomesBiomeSource.java` | Dynamic biome source (`sonariaworld:all_mod_biomes`) that automatically includes every `sonariaworld:*` datapack biome in chunk-aligned 512x512-block regions. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/CombinedSonariaChunkGenerator.java` | Combined world generator (`sonariaworld:all_biomes`) routing each chunk/column to the matching biome terrain generator. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codec (`sonariaworld:arch_desert`) and feature type (`sonariaworld:palm_tree`). |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/CombinedSonariaChunkGenerator.java` | Combined world generator (`sonariaworld:all_biomes`) routing each chunk/column to the matching biome terrain generator and applying global rivers. |
+| `src/main/java/org/daylight/sonariaworld/common/worldgen/RedwoodsField.java` | Pure-Java Redwoods model: rolling brown-green forest hills, organic ponds, tilted primitive mountains (cylinders + rounded slab boxes, smooth union/rounded edges), spacious through-caves + chambers + cave pools, border height blending. |
+| `src/main/java/org/daylight/sonariaworld/common/worldgen/RiverField.java` | Pure-Java unbounded river network: warped noise level-set rivers, thin/wide width variation, small noise islands, sparse bridge sites. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodsChunkGenerator.java` | Chunk generator for `sonariaworld:redwoods`; fills forest/mountain/cave materials, calls shared `RiverCarver`, adds seagrass/lily pads to forest ponds. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RiverCarver.java` | Applies `RiverField` to a terrain-filled chunk (channel bed/water, banks with smooth cut/fill, islands, bridges, forest riparian plants); used by Redwoods standalone and combined all-biomes generator. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodTreeFeature.java` | Vanilla-block redwood/conifer feature: single-trunk conifers + giant 2x2 redwoods with layered persistent spruce-leaf cones. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodBushFeature.java` | Vanilla-block persistent azalea/flowering-azalea understory bush feature. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codecs (`arch_desert`, `layered_plateau_desert`, `redwoods`, `all_biomes`), biome source, and feature types (`palm_tree`, `redwood_tree`, `redwood_bush`). |
 | `src/main/java/org/daylight/sonariaworld/SonariaWorldNeoForge.java` | Mod entry point; calls `WorldgenRegistry.register(modEventBus)`. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis|plateau [cellRadius]` teleports for in-game inspection. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond [cellRadius]` teleports for in-game inspection. |
 | `src/main/resources/data/sonariaworld/worldgen/biome/arch_desert.json` | Biome attributes, empty carvers, ore + desert vegetation features including `sonariaworld:palm_tree`. |
 | `src/main/resources/data/sonariaworld/worldgen/biome/layered_plateau_desert.json` | Biome JSON for the plateau variation (same desert ores/vegetation + palm feature, empty carvers). |
+| `src/main/resources/data/sonariaworld/worldgen/biome/redwoods.json` | Redwoods biome JSON: forest/tundra mobs, brown-green grass/foliage color overrides, no carvers, ores, redwood tree/bush features, vanilla tall grass/ferns/flowers/berry bushes/sugar cane. |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/arch_desert.json` | Isolated test preset `sonariaworld:arch_desert` (Overworld fixed biome + custom generator; Nether/End vanilla). |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/layered_plateau_desert.json` | Isolated test preset `sonariaworld:layered_plateau_desert` (Overworld fixed biome + plateau generator; Nether/End vanilla). |
-| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Adds the preset to the Create World list. |
+| `src/main/resources/data/sonariaworld/worldgen/world_preset/redwoods.json` | Isolated test preset `sonariaworld:redwoods` (Overworld fixed biome + redwoods generator; Nether/End vanilla). |
+| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Ordered Create World presets: `all_biomes`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. |
 | `src/main/resources/data/sonariaworld/worldgen/feature/palm_tree.json`, `.../placed_feature/palm_tree.json` | Palm feature + placement: 4 attempts, in-square, `OCEAN_FLOOR_WG` heightmap, biome filter. |
+| `src/main/resources/data/sonariaworld/worldgen/feature/redwood_tree.json`, `redwood_bush.json`, placed counterparts | Redwood tree/bush feature + placement JSON (tree count 3, bush count 5, in-square, `OCEAN_FLOOR_WG`). |
 
-Registries: chunk generator codec ids `sonariaworld:arch_desert` and `sonariaworld:layered_plateau_desert`;
-feature type id `sonariaworld:palm_tree`; biomes `sonariaworld:arch_desert` and
-`sonariaworld:layered_plateau_desert`; world presets `sonariaworld:arch_desert` and
-`sonariaworld:layered_plateau_desert` (both in the normal world-preset tag, lang keys in `en_us.json`).
+Registries: chunk generator codec ids `sonariaworld:arch_desert`, `sonariaworld:layered_plateau_desert`,
+`sonariaworld:redwoods`, `sonariaworld:all_biomes`; feature type ids `sonariaworld:palm_tree`,
+`sonariaworld:redwood_tree`, `sonariaworld:redwood_bush`; biomes `sonariaworld:arch_desert`,
+`sonariaworld:layered_plateau_desert`, `sonariaworld:redwoods`; world presets `sonariaworld:arch_desert`,
+`sonariaworld:layered_plateau_desert`, `sonariaworld:redwoods`, `sonariaworld:all_biomes` (all in the normal
+world-preset tag, lang keys in `en_us.json`).
 
 ## 3. Coordinate system and material IDs
 
@@ -633,15 +644,15 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   Each chunk is fully generated by one delegate because biome borders are chunk-aligned; vanilla structures/carvers
   stay disabled via the same empty flat structure state. Spawn origin delegates to the Arch calm-spawn search when
   region (0,0) is Arch, otherwise uses chunk (8,8) inside that region.
-- **Seamless biome borders:** both terrain fields share the exact ordinary lowland (dunes, strata, simple hills/knobs,
-  oases + oasis arches). To prevent hard vertical cuts where a large Arch formation or layered plateau/tunnel would
-  be sliced by the 512-block region border, the combined generator configures both delegates with `borderGrid = 512`:
-  `ArchDesertChunkGenerator` drops non-ordinary formations (`!Formation.ordinaryRelief`) whose bounds (including
-  aprons) come within `BORDER_FORMATION_CLEARANCE = 12` blocks of a region border; `LayeredPlateauField(seed, 512)`
-  omits plateau sites whose terrain reach or rim-tunnel bounds come within `BORDER_CLEARANCE = 32` blocks of a border.
-  All remaining border columns are generated identically by both sides (`getBaseColumn` uses the same filters), so
-  the region boundary itself is an invisible lowland corridor. Standalone presets keep `borderGrid = 0` and full
-  formations/plateaus everywhere.
+- **Seamless biome borders:** combined delegates get `borderGrid = 512`. Arch/Layered border corridors are kept clear
+  of formations, oases and lowland relief: `ArchDesertChunkGenerator` drops any formation whose bounds (including
+  aprons) come within `BORDER_FORMATION_CLEARANCE = 12` blocks of a region border and drops oases whose horizontal
+  reach+24 blocks approaches a border; `LayeredPlateauField(seed, 512)` omits plateau sites whose terrain reach or
+  rim-tunnel bounds come within `BORDER_CLEARANCE = 32` blocks of a border, filters the same oases/arches, and
+  `LayeredPlateauChunkGenerator` filters the same lowland relief; `RedwoodsField(seed, 512)` rejects ponds/mountains
+  near borders and blends its terrain height into `ArchDesertField.baseHeight` across a 48-block smoothstep band.
+  `getBaseColumn` mirrors all filters. Rivers (`RiverCarver`) cross all regions and borders continuously. Standalone
+  presets keep `borderGrid = 0` and full formations/plateaus/forests everywhere.
 - `WorldgenRegistry` now registers `BIOMES_SOURCES` (`Registries.BIOME_SOURCE`) alongside chunk generators; both
   `ArchDesertChunkGenerator.buildChunk` and `LayeredPlateauChunkGenerator.buildChunk` were made package-private static
   so the combined generator reuses them without duplicating terrain logic.
@@ -662,7 +673,66 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   appear if the query margin were smaller than formation/reach extension; the border logic above additionally
   removes whole formations near combined-world borders instead of clipping their columns.
 
-## 16. Change history highlights (worldgen)
+## 16. Redwoods forest biome and shared rivers
+
+### 16.1 Palette and seasonal note
+Redwoods is built only from vanilla blocks in brown-green forest tones: grass block / podzol / moss block / coarse dirt /
+rooted dirt surface patches, dirt and gravel shores, grey/tuff/deepslate/mossy-cobblestone rock strata, muddy/sandy/clay
+pond beds, mangrove-log trunks and persistent spruce/azalea leaves. Biome `effects` set fixed brown-green
+`grass_color` (#7e9650), `foliage_color` (#567d52), `dry_foliage_color` (#8a7a54), water/fog colors. Future seasonal
+tinting can layer a season-dependent material/colormap swap on top of these fixed brown-green defaults; foliage already
+uses Minecraft's biome tint path and can follow its palette.
+
+### 16.2 Redwoods generation (`RedwoodsField` / `RedwoodsChunkGenerator`)
+- Rolling base hills: `75 + 14*macro + 4.6*medium + 2.2*(ridge-0.55) + 1.1*detail` (~55..95).
+- Forest ponds: `POND_CELL=104`, `POND_CHANCE=0.32`, organic noise-warped shoreline like oases, radius 5..16, water
+  table from min rim at 32 points *1.48, bank clamped to `water+1..water+2.5`, no-leak outer blend up to 2.0; pond
+  material is mud/sand/clay/gravel; generator adds `SEAGRASS` and `LILY_PAD` in pond water after river carving.
+- Mountains: `MOUNTAIN_CELL=220`, `MOUNTAIN_CHANCE=0.46`. Each mountain is assembled from tilted primitives:
+  - 1-3 tall vertical **cylinders** (radius 18..40, height ~28..65, each with an independent lean/tilt up to ±8 blocks);
+  - 2-3 horizontal **rounded boxes** (slab layers, half-extents ~0.5-1.2x main radius, thickness ~2-4, rotated by
+    yaw + pitched/rolled ±0.12-0.25 rad) embedded at stepped levels, echoing the layered plateau shelves;
+  - primitive SDFs are combined with a polynomial smooth-min (`smoothK=5..7`), boxes have rounded-edge SDF
+    (`rounding=1.7`) and a subtle 3D surface undulation (`0.85*noise3`) so silhouettes are softened, not sharp blocks.
+  - Caves: every massif gets one spacious **through-tunnel** across the whole footprint (elliptical cross-section
+    `radH 5..7.2`, `radV 4.1..5.2`, centreline `baseY + 8.0 + 16*t^2`, so floors rise quickly toward the mouths) and a central
+    chamber (`rx ~ 0.36-0.46*radius`, `ry 5.6..7.0`). Cave walls get ±20% 3D-noise irregularity. The chamber/tunnel
+    floor sits below `poolY = baseY + 4.9`, filling a contained cave pool; mouths stay above pool level so water cannot
+    spill. Material function returns `AIR` inside carved cave voids or `WATER` below pool level; top surface rock gets
+    moss/grass/podzol patches; cliff/side strata are horizontally banded stone/tuff/deepslate/mossy cobblestone/andesite.
+- Structures empty, no vanilla carvers. Spawn origin searches for dry calm forest within 6 chunk rings.
+- Features: `sonariaworld:redwood_tree` places single-trunk conifers (15-25 high) and giant 2x2-trunk redwoods
+  (24-35 high) from mangrove logs + layered persistent spruce-leaf cones; `sonariaworld:redwood_bush` places small
+  persistent plain/flowering azalea leaf domes. Biome vegetation list also includes vanilla tall grass
+  (`patch_tall_grass_2`), taiga grass, large fern, flowers, flowers/mushrooms/pumpkin/sugar cane/berry/firefly bush.
+- Combined biomes: `AllModBiomesBiomeSource` automatically includes `sonariaworld:redwoods`; `CombinedSonariaChunkGenerator`
+  routes the `redwoods` path to `RedwoodsChunkGenerator` (configured with `borderGrid=512`, rivers disabled locally
+  because combined applies `RiverCarver` globally). To keep new Redwoods/desert borders seamless, combined mode also:
+  clears all Arch/Layered formations and oases within the border corridor (`filterBorderFormations` + oasis
+  `nearBorder`), clears Layered lowland relief similarly, rejects Redwoods ponds/mountains near borders, and blends
+  Redwoods `baseHeight` into `ArchDesertField.baseHeight` over a 48-block smoothstep band at region borders.
+
+### 16.3 Shared rivers (`RiverField` / `RiverCarver`)
+- Unbounded level-set network: warped 2D noise (`value=0.78*noise(warp*0.00125)+0.22*noise(warp*0.0031)`, warp ±72)
+  around `RIVER_LEVEL=0`; gradient magnitude converts value to approximate block distance to centreline, so chunks and
+  biome borders agree analytically. River water surface is fixed at `WATER_Y=66`.
+- Width noise makes mostly thin creeks (half-width ~1.65 -> ~3 blocks wide) that swell locally to wide rivers
+  (half-width up to ~9.5 -> ~19 blocks wide). Channel depth `2 + floor(halfWidth*0.34)`.
+- Islands: wide channels (`halfWidth>=4`) with island noise above 0.58 and `dist < 0.72*halfWidth` become raised
+  grass/sand islands (`WATER_Y+1..+4`), giving small islands inside broader rivers.
+- Banks: `bankWidth = halfWidth + 3 + 4*widthVar`; `RiverCarver` smoothly blends banks between the water edge and the
+  existing terrain (cutting/filling to a smooth slope, preserving style-appropriate surface), clearing channels through
+  any overhangs/formations and filling water/air; forest style uses grass/podzol/moss/coarse dirt, desert style uses
+  sand/sandstone; beds mix sand/gravel/clay/mud. Forest channels get sparse seagrass/lily pads.
+- Natural rock bridges: deterministic grid candidates (`BRIDGE_CELL=192`, chance 0.34) are Newton-projected onto the
+  river centreline; accepted only if the projected point lies in the cell interior, residual small, width <= 5.4
+  half-width (narrow stretches), giving sparse natural rounded stone arches across the river. Bridges use stone/
+  mossy-cobblestone/andesite in forest and sandstone/smooth-sandstone/stone in desert. No bridge blocks overwrite
+  existing solid terrain.
+- Applied to every chunk of `all_biomes` (across all biome borders and inside deserts/forest) and to standalone
+  `redwoods`; standalone desert presets intentionally remain river-free.
+
+## 17. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
 - `ebe975c`, `56a9709`, `9a4f356`, `7b1aa56`, `806dcb8`, `f8158a7`: iterative cup tiers, carving, connectivity,

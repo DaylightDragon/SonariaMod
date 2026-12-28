@@ -32,6 +32,7 @@ import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -175,6 +176,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         int maxZ = minZ + 15;
 
         List<ArchDesertField.Oasis> oases = field.oasesNear(minX - 4, minZ - 4, maxX + 4, maxZ + 4);
+        filterBorderOases(oases, borderGrid);
         List<ArchDesertField.Formation> formations = field.formationsNear(minX, minZ, maxX, maxZ);
         filterBorderFormations(formations, minX, minZ, borderGrid);
 
@@ -267,7 +269,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
             }
 
             // 4. Occasional low oasis rock arches bridging the water between two banks.
-            List<ArchDesertField.OasisArch> arches = field.oasisArchesNear(minX, minZ, maxX, maxZ);
+            List<ArchDesertField.OasisArch> arches = archesNear(oases, minX, minZ, maxX, maxZ);
             applyOasisArches(chunk, sections, arches, minX, minZ, maxX, maxZ, null);
         } finally {
             for (LevelChunkSection section : sections) {
@@ -315,9 +317,28 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         }
     }
 
-    /** Drops non-ordinary (large/mountain) formations that would be sliced by a combined-world biome border. */
-    private static void filterBorderFormations(List<ArchDesertField.Formation> formations, int blockX, int blockZ,
-                                               int borderGrid) {
+    private static List<ArchDesertField.OasisArch> archesNear(List<ArchDesertField.Oasis> oases,
+                                                               int minX, int minZ, int maxX, int maxZ) {
+        List<ArchDesertField.OasisArch> out = new ArrayList<>();
+        for (int i = 0; i < oases.size(); i++) {
+            ArchDesertField.OasisArch arch = oases.get(i).arch;
+            if (arch != null && arch.intersects(minX, minZ, maxX, maxZ)) {
+                out.add(arch);
+            }
+        }
+        return out;
+    }
+
+    private static void filterBorderOases(List<ArchDesertField.Oasis> oases, int borderGrid) {
+        if (borderGrid <= 0) {
+            return;
+        }
+        oases.removeIf(o -> o.nearBorder(borderGrid, ArchDesertField.OASIS_BORDER_CLEARANCE));
+    }
+
+    /** Drops formations that would be sliced by a combined-world biome border (keeps standalone worlds intact). */
+    static void filterBorderFormations(List<ArchDesertField.Formation> formations, int blockX, int blockZ,
+                                       int borderGrid) {
         if (borderGrid <= 0) {
             return;
         }
@@ -329,8 +350,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         double minZ = regionMinZ + BORDER_FORMATION_CLEARANCE;
         double maxX = regionMaxX - BORDER_FORMATION_CLEARANCE;
         double maxZ = regionMaxZ - BORDER_FORMATION_CLEARANCE;
-        formations.removeIf(f -> !f.ordinaryRelief
-            && (f.minX < minX || f.maxX > maxX || f.minZ < minZ || f.maxZ > maxZ));
+        formations.removeIf(f -> f.minX < minX || f.maxX > maxX || f.minZ < minZ || f.maxZ > maxZ);
     }
 
     private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int localX, int y, int localZ,
@@ -351,9 +371,10 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
         ArchDesertField field = new ArchDesertField(randomState.seed());
         List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
+        filterBorderOases(oases, this.borderGrid);
         List<ArchDesertField.Formation> formations = field.formationsNear(x, z, x, z);
         filterBorderFormations(formations, x, z, this.borderGrid);
-        List<ArchDesertField.OasisArch> arches = field.oasisArchesNear(x, z, x, z);
+        List<ArchDesertField.OasisArch> arches = archesNear(oases, x, z, x, z);
         ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
         int surface = plan.topSolid();
         boolean waterColumn = plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface;

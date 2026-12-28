@@ -49,12 +49,14 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     private final ArchDesertChunkGenerator archDelegate;
     private final LayeredPlateauChunkGenerator layeredDelegate;
+    private final RedwoodsChunkGenerator redwoodsDelegate;
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
         int borderGrid = AllModBiomesBiomeSource.REGION_BLOCKS;
         this.archDelegate = new ArchDesertChunkGenerator(biomeSource, borderGrid);
         this.layeredDelegate = new LayeredPlateauChunkGenerator(biomeSource, borderGrid);
+        this.redwoodsDelegate = new RedwoodsChunkGenerator(biomeSource, borderGrid, false);
     }
 
     @Override
@@ -94,17 +96,28 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int centerZ = pos.getMinBlockZ() + 8;
         String biomePath = biomePathAt(centerX, centerZ, randomState);
         boolean layered = biomePath.equals("layered_plateau_desert");
+        boolean redwoods = biomePath.equals("redwoods");
         return CompletableFuture.supplyAsync(
-            () -> layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
-                : this.archDelegate.buildOwnChunk(chunk, seed),
+            () -> {
+                ChunkAccess built = redwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
+                    : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
+                        : this.archDelegate.buildOwnChunk(chunk, seed));
+                RiverCarver.carveChunk(built, seed,
+                    redwoods ? RiverCarver.BankStyle.FOREST : RiverCarver.BankStyle.DESERT);
+                return built;
+            },
             Util.backgroundExecutor().forName("sonariaCombined")
         );
     }
 
     @Override
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
-        if (biomePathAt(x, z, randomState).equals("layered_plateau_desert")) {
+        String biomePath = biomePathAt(x, z, randomState);
+        if (biomePath.equals("layered_plateau_desert")) {
             return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (biomePath.equals("redwoods")) {
+            return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
     }

@@ -36,6 +36,7 @@ import org.daylight.sonariaworld.common.player.SpawnService;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
+import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
 import java.util.List;
@@ -158,7 +159,15 @@ public final class SonariaCommands {
                     .then(Commands.literal("waterfall")
                         .executes(ctx -> gotoWaterfall(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoWaterfall(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoWaterfall(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("redwood")
+                        .executes(ctx -> gotoRedwoodMountain(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoRedwoodMountain(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("redwoodpond")
+                        .executes(ctx -> gotoRedwoodPond(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoRedwoodPond(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -167,7 +176,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -559,6 +568,59 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest oasis at (%.0f, water y=%d, %.0f), pond radius=%.1f%s. Teleported to the shore.",
             oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius, archInfo
+        )), false);
+        return 1;
+    }
+
+    private static int gotoRedwoodMountain(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        RedwoodsField field = new RedwoodsField(level.getSeed());
+        RedwoodsField.Mountain m = field.nearestMountain(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        if (m == null) {
+            source.sendFailure(Component.literal("No Redwoods mountain found within " + cellRadius + " grid cells"));
+            return 0;
+        }
+        double angle = 0.72;
+        double distance = m.mainRadius * 1.9 + 26.0;
+        double viewX = m.centerX + Math.cos(angle) * distance;
+        double viewZ = m.centerZ + Math.sin(angle) * distance;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        double viewY = Math.max(ground + 2.0, m.baseY + m.mainHeight * 0.55);
+        float yaw = (float) Math.toDegrees(Math.atan2(m.centerZ - viewZ, m.centerX - viewX)) - 90.0F;
+        float pitch = (float) Math.toDegrees(Math.atan2(m.baseY + m.mainHeight * 0.35 - viewY,
+            Math.hypot(m.centerX - viewX, m.centerZ - viewZ)));
+        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yaw, pitch, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Redwoods mountain at (%.0f, base y=%.0f, %.0f), radius=%.0f, height=%.0f, primitives=%d. Teleported to (%.0f, %.0f).",
+            m.centerX, m.baseY, m.centerZ, m.mainRadius, m.mainHeight, m.primitivesCount(), viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoRedwoodPond(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        RedwoodsField field = new RedwoodsField(level.getSeed());
+        RedwoodsField.ForestPond pond = field.nearestPond(player.getBlockX(), player.getBlockZ(),
+            Math.max(0, cellRadius));
+        if (pond == null) {
+            source.sendFailure(Component.literal("No Redwoods pond found within " + cellRadius + " pond cells"));
+            return 0;
+        }
+        double distance = Math.max(pond.radius, pond.radius * pond.aspect) * 1.8 + 5.0;
+        double viewX = pond.centerX + distance;
+        double viewZ = pond.centerZ;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yaw = (float) Math.toDegrees(Math.atan2(pond.centerZ - viewZ, pond.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, ground + 1.0, viewZ, java.util.Set.of(), yaw, 18.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Redwoods pond at (%.0f, water y=%d, %.0f), radius=%.1f. Teleported to the shore.",
+            pond.centerX, pond.waterLevel, pond.centerZ, pond.radius
         )), false);
         return 1;
     }

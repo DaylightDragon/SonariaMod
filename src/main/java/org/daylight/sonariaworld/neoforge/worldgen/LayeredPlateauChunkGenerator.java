@@ -182,7 +182,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
             }
 
             // Ordinary mountain-free landscape in open lowlands: Arch Desert sandstone hills, knobs and aprons.
-            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
+            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ, borderGrid);
 
             // Near-top vertically elongated erosion that cuts the ring contour and breaks up the flat top.
             if (hasTerrace) {
@@ -358,8 +358,9 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     /** Adds the previous biome's simple sandstone hills/knobs + aprons only on open lowland columns. */
     private static void applyLowlandRelief(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
                                            LayeredPlateauField.ColumnPlan[][] plans, int minX, int minZ,
-                                           int maxX, int maxZ) {
+                                           int maxX, int maxZ, int borderGrid) {
         List<ArchDesertField.Formation> relief = field.landscapeReliefNear(minX, minZ, maxX, maxZ);
+        ArchDesertChunkGenerator.filterBorderFormations(relief, minX, minZ, borderGrid);
         if (relief.isEmpty()) {
             return;
         }
@@ -450,6 +451,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         int reliefTop = plan.topSolid();
         if (plan.archPlan() != null) {
             List<ArchDesertField.Formation> relief = field.landscapeReliefNear(x, z, x, z);
+            ArchDesertChunkGenerator.filterBorderFormations(relief, x, z, this.borderGrid);
             reliefTop = field.lowlandReliefTop(plan, x, z, relief);
         }
         int fromY = Math.max(minY, LayeredPlateauField.MIN_Y);

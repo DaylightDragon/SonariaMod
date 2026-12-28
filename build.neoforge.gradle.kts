@@ -64,6 +64,7 @@ neoForge {
         register("server") {
             gameDirectory = file("../../run/")
             server()
+            programArgument("nogui")
         }
     }
 }

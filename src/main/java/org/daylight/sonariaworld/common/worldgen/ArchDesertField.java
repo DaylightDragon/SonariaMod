@@ -51,6 +51,8 @@ public final class ArchDesertField {
     public static final double OASIS_INFLUENCE = 1.6;
     /** Wider outer height blend so raised low-side banks return smoothly to the surrounding dune. */
     public static final double OASIS_HEIGHT_INFLUENCE = 2.0;
+    /** Combined-world biome-border corridor kept free of oases/oasis arches. */
+    public static final double OASIS_BORDER_CLEARANCE = 24.0;
     private static final double ROCK_SLOPE_THRESHOLD = 0.66;
     private static final int STRATA_MIN_Y = 28;
 
@@ -1211,6 +1213,29 @@ public final class ArchDesertField {
 
         public double avoidanceRadius() {
             return Math.max(this.radius, this.radius * this.aspect) * 1.7 + 4.0 + (this.arch != null ? 10.0 : 0.0);
+        }
+
+        /** Conservative horizontal footprint radius including outer bank and optional rockwork. */
+        public double horizontalReach() {
+            double reach = Math.max(this.radius, this.radius * this.aspect) * OASIS_HEIGHT_INFLUENCE + 8.0;
+            if (this.arch != null) {
+                reach = Math.max(reach, Math.max(
+                    Math.max(Math.abs(this.arch.minX - this.centerX), Math.abs(this.arch.maxX - this.centerX)),
+                    Math.max(Math.abs(this.arch.minZ - this.centerZ), Math.abs(this.arch.maxZ - this.centerZ))));
+            }
+            return reach;
+        }
+
+        /** True if this oasis or its rockwork would intersect a combined-world biome-border corridor. */
+        public boolean nearBorder(int borderGrid, double clearance) {
+            if (borderGrid <= 0) {
+                return false;
+            }
+            double cellX = Math.floor(this.centerX / borderGrid);
+            double cellZ = Math.floor(this.centerZ / borderGrid);
+            double dx = Math.min(this.centerX - cellX * borderGrid, (cellX + 1.0) * borderGrid - this.centerX);
+            double dz = Math.min(this.centerZ - cellZ * borderGrid, (cellZ + 1.0) * borderGrid - this.centerZ);
+            return Math.min(dx, dz) < this.horizontalReach() + clearance;
         }
 
         boolean mayAffect(int minX, int minZ, int maxX, int maxZ) {
