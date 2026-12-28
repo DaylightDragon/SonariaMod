@@ -165,13 +165,16 @@ public final class ArchDesertField {
         double v1 = -x * 0.51 + z * 0.86;
         double u2 = x * 0.42 - z * 0.91;
         double v2 = x * 0.91 + z * 0.42;
-        double a = noise.noise2(u1 * 0.0021 + 13.7, v1 * 0.0021 - 8.3);
-        double b = noise.noise2(u2 * 0.0048 - 21.1, v2 * 0.0048 + 5.7);
+        // Main amplitude wave is stretched along the u1 direction (longer ridge wave along u1, shorter across it).
+        double a = noise.noise2(u1 * 0.0014 + 13.7, v1 * 0.0030 - 8.3);
+        double b = noise.noise2(u2 * 0.0040 - 21.1, v2 * 0.0058 + 5.7);
         double c = noise.noise2(x * 0.0105 + 31.3, z * 0.0105 - 17.9);
-        double d = noise.noise2(u1 * 0.0012 - 3.1, v1 * 0.0060 + 7.7);
-        return 0.40 * a + 0.24 * b + 0.12 * c + 0.24 * d + 0.05;
+        // Stretched ridge component: very long along u1, shorter across, giving elongated mountain ranges.
+        double d = noise.noise2(u1 * 0.0008 - 3.1, v1 * 0.0052 + 7.7);
+        // Spatial amplitude envelope: along one and the same wave layer some stretches swell higher while others fade.
+        double envelope = clamp(0.72 + 0.55 * noise.noise2(x * 0.0016 + 41.7, z * 0.0016 - 12.3), 0.35, 1.25);
+        return envelope * (0.42 * a + 0.22 * b + 0.10 * c + 0.26 * d) + 0.05;
     }
-
     /** Mountain potential in [0, 1]; ~0 means gentle hill country, 1 means full mountain-zone core. */
     public double mountainPotential(double x, double z) {
         return smoothstep(-0.10, 0.20, mountainWave(x, z));
@@ -190,7 +193,8 @@ public final class ArchDesertField {
         double hum2 = noise.noise2(wx * 0.091 - 3.1, wz * 0.091 + 14.2);
         // Broad foothill swell under mountain zones: raises the terrain smoothly so mountains grow out of highlands.
         double p = mountainPotential(x, z);
-        double foothill = p * p * (8.5 + 4.5 * noise.noise2(x * 0.006 + 9.4, z * 0.006 - 3.6));
+        double foothill = p * (11.0 + 5.5 * noise.noise2(x * 0.006 + 9.4, z * 0.006 - 3.6))
+            + p * 2.5 * noise.noise2(x * 0.018 - 14.2, z * 0.018 + 8.7) + p * p * 3.0;
         return 70.0 + 15.0 * macro + 4.2 * hills + 2.6 * (ridge - 0.55)
             + 2.3 * (humRidge * humRidge - 0.38) + 1.15 * hum2 + foothill;
     }
@@ -502,7 +506,7 @@ public final class ArchDesertField {
         double centerX = cellX * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
         double centerZ = cellZ * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
         double potential = mountainPotential(centerX, centerZ);
-        if (potential < 0.38) {
+        if (potential < 0.28) {
             return null;
         }
 
@@ -532,7 +536,8 @@ public final class ArchDesertField {
             topExp = 3.8 + rng.nextDouble() * 1.6;
         }
         // Global size variation: small outcrops next to broad massifs.
-        double sizeScale = (0.80 + rng.nextDouble() * 0.40) * (0.45 + 1.0 * potential);
+        double ramp = 0.22 + 1.20 * Math.pow(potential, 1.35);
+        double sizeScale = (0.80 + rng.nextDouble() * 0.40) * ramp;
         radiusU *= sizeScale;
         radiusV *= sizeScale;
         height *= sizeScale * 1.5;
@@ -542,6 +547,12 @@ public final class ArchDesertField {
 
         double baseY = baseHeightCont(centerX, centerZ);
         Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
+        if (potential < 0.52) {
+            // Transition-zone "proto mountain": a smooth plain-sandstone hill that gradually grows into a full
+            // cave-network mountain as the mountain-wave amplitude rises.
+            Formation proto = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, new Cup[0], rng, true, potential);
+            return overlapsOasis(proto) ? null : proto;
+        }
 
         // 0-3 smaller sibling cups around the main one. They are merged with the main cup BEFORE noise carving,
         // so they form shoulders / attached lobes of one continuous rock volume.
@@ -626,7 +637,7 @@ public final class ArchDesertField {
         // Small terracotta-free rock cups: most are 2.6-5 tall, some 5-7.2, a few 7.2-9; slightly taller on highlands.
         double roll = rng.nextDouble();
         double height = (roll < 0.70 ? 2.6 + rng.nextDouble() * 2.4
-            : (roll < 0.92 ? 5.0 + rng.nextDouble() * 2.2 : 7.2 + rng.nextDouble() * 1.8)) * (0.78 + 0.35 * potential);
+            : (roll < 0.92 ? 5.0 + rng.nextDouble() * 2.2 : 7.2 + rng.nextDouble() * 1.8)) * (0.78 + 0.40 * potential);
         double radiusU = height * (1.35 + rng.nextDouble() * 0.85);
         double radiusV = height * (1.25 + rng.nextDouble() * 0.85);
         double topExp = 2.0 + rng.nextDouble() * 1.1;
@@ -643,12 +654,12 @@ public final class ArchDesertField {
         double centerX = cellX * HILL_CELL + HILL_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
         double centerZ = cellZ * HILL_CELL + HILL_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
         double potential = mountainPotential(centerX, centerZ);
-        if (skipRoll > HILL_CHANCE * (0.70 + 0.65 * potential)) {
+        if (skipRoll > Math.min(0.95, HILL_CHANCE * (0.66 + 0.78 * potential))) {
             return null;
         }
         // Medium sandstone hills / rock clusters: 5.5-9.5 tall mostly, sometimes 9.5-12.5; bigger on highlands.
         double height = (rng.nextDouble() < 0.65 ? 5.5 + rng.nextDouble() * 4.0 : 9.5 + rng.nextDouble() * 3.0)
-            * (0.72 + 0.65 * potential);
+            * (0.68 + 0.85 * potential);
         double radiusU = height * (1.25 + rng.nextDouble() * 0.75);
         double radiusV = height * (1.10 + rng.nextDouble() * 0.75);
         double topExp = 2.2 + rng.nextDouble() * 1.4;
@@ -1428,17 +1439,21 @@ public final class ArchDesertField {
             }
             // Smooth apron that spreads the base into the surrounding terrain. Larger for main massifs, smaller for
             // relief hills and tiny rock cups; always terracotta-free sandstone material.
+            double pot = clamp(potential, 0.0, 1.0);
             if (style == FormationStyle.HILL) {
-                this.apronWidth = 8.0 + rng.nextDouble() * 8.0;
-                this.apronHeight = 2.5 + rng.nextDouble() * 3.0;
+                double apronScale = 0.75 + 0.65 * pot;
+                this.apronWidth = (8.0 + rng.nextDouble() * 8.0) * apronScale;
+                this.apronHeight = (2.5 + rng.nextDouble() * 3.0) * apronScale;
                 this.apronFreq = 1.0 / (6.0 + rng.nextDouble() * 6.0);
             } else if (style == FormationStyle.KNOB) {
-                this.apronWidth = 4.0 + rng.nextDouble() * 4.0;
-                this.apronHeight = 1.2 + rng.nextDouble() * 1.5;
+                double apronScale = 0.85 + 0.35 * pot;
+                this.apronWidth = (4.0 + rng.nextDouble() * 4.0) * apronScale;
+                this.apronHeight = (1.2 + rng.nextDouble() * 1.5) * apronScale;
                 this.apronFreq = 1.0 / (4.0 + rng.nextDouble() * 4.0);
             } else {
-                this.apronWidth = 16.0 + rng.nextDouble() * 12.0;
-                this.apronHeight = 4.5 + rng.nextDouble() * 4.5;
+                double apronScale = 0.82 + 0.36 * pot;
+                this.apronWidth = (16.0 + rng.nextDouble() * 12.0) * apronScale;
+                this.apronHeight = (4.5 + rng.nextDouble() * 4.5) * apronScale;
                 this.apronFreq = 1.0 / (10.0 + rng.nextDouble() * 10.0);
             }
             this.apronOffX = rng.nextDouble() * 200.0 - 100.0;
