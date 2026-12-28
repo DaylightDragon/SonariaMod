@@ -34,6 +34,7 @@ import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
+import org.daylight.sonariaworld.common.worldgen.TundraField;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -59,10 +60,12 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ArchDesertChunkGenerator archDelegate;
     private final LayeredPlateauChunkGenerator layeredDelegate;
     private final RedwoodsChunkGenerator redwoodsDelegate;
+    private final TundraChunkGenerator tundraDelegate;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
 
-    private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods) {
+    private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods,
+                                 TundraField tundra) {
     }
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
@@ -71,6 +74,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         this.archDelegate = new ArchDesertChunkGenerator(biomeSource, borderGrid);
         this.layeredDelegate = new LayeredPlateauChunkGenerator(biomeSource, borderGrid);
         this.redwoodsDelegate = new RedwoodsChunkGenerator(biomeSource, borderGrid, false);
+        this.tundraDelegate = new TundraChunkGenerator(biomeSource, borderGrid, false);
     }
 
     @Override
@@ -99,6 +103,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (spawnBiome.equals("redwoods")) {
             return this.redwoodsDelegate.getOrigin(randomState);
         }
+        if (spawnBiome.equals("tundra")) {
+            return this.tundraDelegate.getOrigin(randomState);
+        }
         return new ChunkPos(8, 8);
     }
 
@@ -118,14 +125,17 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         String biomePath = biomePathAtLow(centerX, centerZ);
         boolean layered = biomePath.equals("layered_plateau_desert");
         boolean redwoods = biomePath.equals("redwoods");
+        boolean tundra = biomePath.equals("tundra");
         return CompletableFuture.supplyAsync(
             () -> {
                 ChunkAccess built = redwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
-                    : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
-                        : this.archDelegate.buildOwnChunk(chunk, seed));
+                    : (tundra ? this.tundraDelegate.buildOwnChunk(chunk, seed)
+                        : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
+                            : this.archDelegate.buildOwnChunk(chunk, seed)));
                 RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 RiverCarver.carveChunk(built, rivers,
-                    redwoods ? RiverCarver.BankStyle.FOREST : RiverCarver.BankStyle.DESERT);
+                    redwoods ? RiverCarver.BankStyle.FOREST
+                        : (tundra ? RiverCarver.BankStyle.TUNDRA : RiverCarver.BankStyle.DESERT));
                 this.applyBorderSurfaceOverride(built, biomePath, seed);
                 return built;
             },
@@ -141,6 +151,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         }
         if (biomePath.equals("redwoods")) {
             return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (biomePath.equals("tundra")) {
+            return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
     }
@@ -217,6 +230,12 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     ArchDesertChunkGenerator.blockState(fields.arch().terrainMaterial(plan, x, y + shift, z)));
             }
+            case "tundra" -> {
+                TundraField.ColumnPlan plan = fields.tundra().planColumn(x, z, List.of(), List.of());
+                int shift = plan.topSolid() - top;
+                this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
+                    TundraChunkGenerator.blockState(fields.tundra().terrainMaterial(plan, x, y + shift, z)));
+            }
             default -> {
             }
         }
@@ -250,11 +269,13 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return new SurfaceFields(
             new ArchDesertField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new LayeredPlateauField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
-            new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS));
+            new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
+            new TundraField(seed, AllModBiomesBiomeSource.REGION_BLOCKS));
     }
 
     private static boolean isKnownBiomePath(String path) {
-        return path.equals("redwoods") || path.equals("layered_plateau_desert") || path.equals("arch_desert");
+        return path.equals("redwoods") || path.equals("layered_plateau_desert")
+            || path.equals("arch_desert") || path.equals("tundra");
     }
 
     private static boolean isSurfaceBlock(BlockState state) {
@@ -267,7 +288,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     private static boolean isSoilBlock(BlockState state) {
         return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.MOSS_BLOCK)
-            || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.DIRT);
+            || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.DIRT)
+            || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.SNOW);
     }
 
     private static boolean isSandFamily(BlockState state) {
@@ -299,11 +321,27 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private RiverField createRiverField(long seed) {
         ArchDesertField arch = new ArchDesertField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
         RedwoodsField forest = new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
+        TundraField tundra = new TundraField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
         RiverField.TerrainHeight terrain = (x, z) -> {
             String path = this.biomePathAtBlock(x, z);
-            return path.equals("redwoods") ? forest.baseHeight(x, z) : arch.baseHeight(x, z);
+            if (path.equals("redwoods")) {
+                return forest.baseHeight(x, z);
+            }
+            if (path.equals("tundra")) {
+                return tundra.baseHeight(x, z);
+            }
+            return arch.baseHeight(x, z);
         };
-        RiverField.Density density = (x, z) -> this.biomePathAtBlock(x, z).equals("redwoods") ? 1.0 : 0.25;
+        RiverField.Density density = (x, z) -> {
+            String path = this.biomePathAtBlock(x, z);
+            if (path.equals("redwoods")) {
+                return 1.0;
+            }
+            if (path.equals("tundra")) {
+                return 0.65;
+            }
+            return 0.25;
+        };
         return new RiverField(seed, terrain, density);
     }
 

@@ -168,17 +168,10 @@ public final class ArchDesertField {
 
     /** Smooth rolling dunes and hills. Continuous for all (x, z); range is roughly 50..90. */
     public double baseHeight(int x, int z) {
-        double arch = baseHeightCont(x, z);
         if (this.borderGrid <= 0) {
-            return arch;
+            return baseHeightCont(x, z);
         }
-        double w = BiomeBorderField.lowRedwoodsWeight(x, z,
-            RedwoodsField.BORDER_WARP_FLAT, RedwoodsField.BORDER_BLEND);
-        if (w <= 0.0) {
-            return arch;
-        }
-        double forest = RedwoodsField.rawCombinedHeight(this.seed, x, z);
-        return arch + (forest - arch) * w;
+        return CombinedTerrainHeight.height(this.seed, x, z);
     }
 
     /**

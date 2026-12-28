@@ -32,6 +32,7 @@ public final class BiomeBorderField {
 
     private static volatile int biomeCount = 1;
     private static volatile int redwoodsIndex = -1;
+    private static volatile int tundraIndex = -1;
 
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[28]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
@@ -54,6 +55,75 @@ public final class BiomeBorderField {
 
     public static int redwoodsIndex() {
         return redwoodsIndex;
+    }
+
+    public static void setTundraIndex(int index) {
+        tundraIndex = index;
+    }
+
+    public static int tundraIndex() {
+        return tundraIndex;
+    }
+
+    /**
+     * Smooth 0..1 combined terrain blend weights in one low-frequency climate evaluation:
+     * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}. At most one is nonzero (the low-frequency
+     * biome must be that biome and the point must be at least flatMargin inside its smooth border); both are 0 near
+     * any smooth border (shared Arch desert base floor).
+     */
+    public static void lowSpecialWeights(double x, double z, double flatMargin, double blendMargin, double[] out) {
+        out[0] = 0.0;
+        out[1] = 0.0;
+        int count = biomeCount;
+        if (count <= 1) {
+            return;
+        }
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int first = -1;
+        int second = -1;
+        double d1 = Double.MAX_VALUE;
+        double d2 = Double.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            double dx = a - centerX(i, count);
+            double dz = b - centerZ(i, count);
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d2 = d1;
+                second = first;
+                d1 = d;
+                first = i;
+            } else if (d < d2) {
+                d2 = d;
+                second = i;
+            }
+        }
+        if (second < 0) {
+            return;
+        }
+        int group = first == redwoodsIndex && redwoodsIndex >= 0 ? 0
+            : (first == tundraIndex && tundraIndex >= 0 ? 1 : -1);
+        if (group < 0) {
+            return;
+        }
+        double vx = centerX(first, count) - centerX(second, count);
+        double vz = centerZ(first, count) - centerZ(second, count);
+        double len = Math.sqrt(vx * vx + vz * vz);
+        if (len < 1.0e-9) {
+            return;
+        }
+        double margin = Math.max(0.0, (d2 - d1) / (2.0 * len));
+        if (margin <= flatMargin) {
+            return;
+        }
+        if (margin >= flatMargin + blendMargin) {
+            out[group] = 1.0;
+            return;
+        }
+        double t = (margin - flatMargin) / blendMargin;
+        out[group] = t * t * (3.0 - 2.0 * t);
     }
 
     /**

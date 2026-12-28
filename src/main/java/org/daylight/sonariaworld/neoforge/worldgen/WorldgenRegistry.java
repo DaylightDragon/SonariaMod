@@ -24,11 +24,13 @@ public final class WorldgenRegistry {
         CHUNK_GENERATORS.register("arch_desert", () -> ArchDesertChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("layered_plateau_desert", () -> LayeredPlateauChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("redwoods", () -> RedwoodsChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("tundra", () -> TundraChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("all_biomes", () -> CombinedSonariaChunkGenerator.CODEC);
         BIOME_SOURCES.register("all_mod_biomes", () -> AllModBiomesBiomeSource.CODEC);
         FEATURE_TYPES.register("palm_tree", () -> PalmTreeFeature.CODEC);
         FEATURE_TYPES.register("redwood_tree", () -> RedwoodTreeFeature.CODEC);
         FEATURE_TYPES.register("redwood_bush", () -> RedwoodBushFeature.CODEC);
+        FEATURE_TYPES.register("tundra_tree", () -> TundraTreeFeature.CODEC);
     }
 
     private WorldgenRegistry() {

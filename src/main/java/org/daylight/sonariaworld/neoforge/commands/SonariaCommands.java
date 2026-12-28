@@ -37,6 +37,7 @@ import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
+import org.daylight.sonariaworld.common.worldgen.TundraField;
 import org.daylight.sonariaworld.neoforge.debug.DebugHitboxService;
 
 import java.util.List;
@@ -167,7 +168,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("redwoodpond")
                         .executes(ctx -> gotoRedwoodPond(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoRedwoodPond(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoRedwoodPond(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("tundra")
+                        .executes(ctx -> gotoTundra(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoTundra(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -176,7 +181,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -596,6 +601,28 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest Redwoods mountain at (%.0f, base y=%.0f, %.0f), radius=%.0f, height=%.0f, primitives=%d. Teleported to (%.0f, %.0f).",
             m.centerX, m.baseY, m.centerZ, m.mainRadius, m.mainHeight, m.primitivesCount(), viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoTundra(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        TundraField field = new TundraField(level.getSeed());
+        TundraField.LayeredRidge ridge = field.nearestRidge(player.getBlockX(), player.getBlockZ(),
+            Math.max(0, cellRadius));
+        if (ridge == null) {
+            source.sendFailure(Component.literal("No Tundra ridge found within " + cellRadius + " ridge cells"));
+            return 0;
+        }
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(ridge.centerX), (int) Math.floor(ridge.centerZ));
+        double viewY = Math.max(ground + 8.0, ridge.maxY + 8.0);
+        player.teleportTo(level, ridge.centerX, viewY, ridge.centerZ, java.util.Set.of(), 0.0F, 25.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Tundra layered ridge at (%.0f, top y~%d, %.0f), layers=%d. Teleported above it.",
+            ridge.centerX, ridge.topMax, ridge.centerZ, ridge.layers.length
         )), false);
         return 1;
     }

@@ -41,7 +41,7 @@ how the pieces fit together, which numbers are tuned, and what to watch out for 
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RiverCarver.java` | Applies `RiverField` to a terrain-filled chunk (channel bed/water, banks with smooth cut/fill, islands, bridges, forest riparian plants); used by Redwoods standalone and combined all-biomes generator. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodTreeFeature.java` | Vanilla-block redwood/conifer feature: single-trunk conifers + giant 2x2 redwoods with layered persistent spruce-leaf cones. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/RedwoodBushFeature.java` | Vanilla-block persistent azalea/flowering-azalea understory bush feature. |
-| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codecs (`arch_desert`, `layered_plateau_desert`, `redwoods`, `all_biomes`), biome source, and feature types (`palm_tree`, `redwood_tree`, `redwood_bush`). |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codecs (`arch_desert`, `layered_plateau_desert`, `redwoods`, `tundra`, `all_biomes`), biome source, and feature types (`palm_tree`, `redwood_tree`, `redwood_bush`, `tundra_tree`). |
 | `src/main/java/org/daylight/sonariaworld/SonariaWorldNeoForge.java` | Mod entry point; calls `WorldgenRegistry.register(modEventBus)`. |
 | `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond [cellRadius]` teleports for in-game inspection. |
 | `src/main/resources/data/sonariaworld/worldgen/biome/arch_desert.json` | Biome attributes, empty carvers, ore + desert vegetation features including `sonariaworld:palm_tree`. |
@@ -50,7 +50,7 @@ how the pieces fit together, which numbers are tuned, and what to watch out for 
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/arch_desert.json` | Isolated test preset `sonariaworld:arch_desert` (Overworld fixed biome + custom generator; Nether/End vanilla). |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/layered_plateau_desert.json` | Isolated test preset `sonariaworld:layered_plateau_desert` (Overworld fixed biome + plateau generator; Nether/End vanilla). |
 | `src/main/resources/data/sonariaworld/worldgen/world_preset/redwoods.json` | Isolated test preset `sonariaworld:redwoods` (Overworld fixed biome + redwoods generator; Nether/End vanilla). |
-| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Ordered Create World presets: `all_biomes`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. |
+| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Ordered Create World presets: `all_biomes`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. |
 | `src/main/resources/data/sonariaworld/worldgen/feature/palm_tree.json`, `.../placed_feature/palm_tree.json` | Palm feature + placement: 4 attempts, in-square, `OCEAN_FLOOR_WG` heightmap, biome filter. |
 | `src/main/resources/data/sonariaworld/worldgen/feature/redwood_tree.json`, `redwood_bush.json`, placed counterparts | Redwood tree/bush feature + placement JSON (tree count 3, bush count 5, in-square, `OCEAN_FLOOR_WG`). |
 
@@ -662,17 +662,18 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   corridors use that distance: Arch drops formations within `BORDER_FORMATION_CLEARANCE = 12`
   and oases within `reach+24` of a real border, Layered omits plateaus/tunnels within `BORDER_CLEARANCE = 32`,
   Redwoods rejects ponds/mountains within ~32+reach of a border. **Terrain height** no longer follows the jagged
-  distance: `BiomeBorderField.lowRedwoodsWeight` uses only the low-frequency climate margin (octaves 680/230/64/34;
+  distance: `BiomeBorderField.lowSpecialWeights` uses only the low-frequency climate margin (octaves 680/230/64/34;
   flat climate margin `BORDER_WARP_FLAT = 0.045`, blend margin `BORDER_BLEND = 0.12`; flat band safely covers fine
-  jitter amplitude). Both `ArchDesertField` and `RedwoodsField` in combined mode apply the same global height field
-  `archBase + (rawRedwoods - archBase) * lowRedwoodsWeight` (cached raw Redwoods sampler per seed), and chunk
-  delegate selection (`biomePathAtLow`) uses the low-frequency biome, so all chunks share one continuous height
-  field regardless of which jagged local biomes appear inside them — no border height cliffs/churn. LowRedwoodsWeight
-  multiplies by low-frequency biome == Redwoods. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` fills
-  mixed-chunk columns (where the smooth local block biome differs from the chunk-centre delegate biome) from the
-  exact terrain-material formulas of that local biome's cached field (`RedwoodsField`/`ArchDesertField`/
-  `LayeredPlateauField`), top 6 layers, matching palettes seamlessly instead of hash-random sand/soil; runs after
-  river carving so river/lake banks also match the local biome. No material-only dithering: biome patches are real
+  jitter amplitude) and returns weights for Redwoods and Tundra groups. `CombinedTerrainHeight.height(seed,x,z)`
+  computes the single global field `archBase + (rawRedwoods-archBase)*wRed + (rawTundra-archBase)*wTundra`; both
+  `ArchDesertField`, `RedwoodsField` and `TundraField` in combined mode return it (cached raw samplers per seed), and
+  chunk delegate selection (`biomePathAtLow`) uses the low-frequency biome, so all chunks share one continuous height
+  field regardless of which jagged local biomes appear inside them — no border height cliffs/churn.
+  `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` fills mixed-chunk columns (where the smooth local block
+  biome differs from the chunk-centre delegate biome, including Tundra) from the exact terrain-material formulas of
+  that local biome's cached field (`RedwoodsField`/`ArchDesertField`/`TundraField`), top 6 layers, matching
+  palettes seamlessly instead of hash-random sand/soil; runs after river carving so river/lake banks also match the
+  local biome. No material-only dithering: biome patches are real
   biome cells with their own vegetation/features. `getBaseColumn` uses the low-frequency delegate path. Rivers cross
   borders continuously. Standalone presets keep `borderGrid=0`.
 
@@ -776,8 +777,11 @@ uses Minecraft's biome tint path and can follow its palette.
     first ~58% of the outlet toward local terrain-based river level. Independent river-lake connections; lakes/rivers
     otherwise remain separate features.
   - `Density` is 1.0 in Redwoods/standalone Redwoods, but only 0.25 in Arch/Layered desert regions of `all_biomes`,
-    so hydrology is common in forest and present but rarer in deserts. `TerrainHeight` in combined mode uses Redwoods base height
-    inside Redwoods regions and Arch desert base height elsewhere, so water levels follow real terrain and avoid fixed-Y
+    so hydrology is common in forest and present but rarer in deserts (Tundra density 0.65; river terrain callback
+    uses Redwoods/Arch/Tundra `baseHeight` appropriately; Tundra rivers use `BankStyle.TUNDRA` with
+    gravel/stone/coarse/moss/podzol/snow shores and no sand/mud). `TerrainHeight` in combined mode uses the shared
+    global `CombinedTerrainHeight` field through each biome's baseHeight, so water levels follow real terrain and
+    avoid fixed-Y
     abysses; river banks use tapered `bankExtra = 4.5 + min(hw,4.2)*1.4 + max(0,hw-4.2)*0.5` and `RiverCarver`
     cuts/fills smooth slopes preserving
     style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone) with shoreY = waterY so banks are often flush
@@ -810,7 +814,40 @@ uses Minecraft's biome tint path and can follow its palette.
     thread-safe), so features are computed once across chunks. Applied to every chunk of `all_biomes` and standalone
     `redwoods`; standalone desert presets remain river-free.
 
-## 17. Change history highlights (worldgen)
+## 17. Tundra biome (`sonariaworld:tundra`, preset `sonariaworld:tundra`)
+
+Cold olive-green tundra with long layered mountains, snow patches, flat-floored overhang shelters and flat ponds.
+- **Terrain:** `TundraField` (`common/worldgen`) rolling base hills `76 + 11*macro + 4.2*medium + 1.4*detail`
+  (roughly 60..92); in combined mode `baseHeight` delegates to `CombinedTerrainHeight` (shared global field with
+  Redwoods/Arch, Tundra low-frequency weight in `BiomeBorderField.lowSpecialWeights`; flat margin 0.045 / blend 0.12).
+- **Layered shelf mountains (elongated ranges):** `RIDGE_CELL = 384`, chance 0.66, center jitter ±26, half-length
+  85..140, half-width 22..38 (~3-5:1 elongated ridge), 5..8 layers; each layer is a tilted rounded-ellipse rock shelf
+  (`step 5.5..8.5`, thickness `step + 2.6`, independent tilt ±0.10/±0.08, small offsets). Upper layers shrink by
+  0.77..0.88; 36% chance per layer of a **caprock flare** ×1.06..1.18 wider than the layer below → true
+  overhang/shelf gaps and flat sheltered spaces under the shelf (cave-like with flat terrain/rock floor). Sites within
+  border clearance are omitted in combined mode. Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with
+  occasional extra mossy bands; top surfaces are moss/grass/podzol/coarse dirt/gravel or snow block; overhang
+  gaps/ceilings get sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard in
+  `TundraChunkGenerator.placeOverhangLights`).
+- **Ponds:** `POND_CELL = 176`, chance 0.26, radius 9..27, aspect 0.55..0.97, organic noise+3-lobe outline, flat
+  water level = min rim baseHeight − 1, basin floor `min(water-2.4, centerHeight-0.7)`, gravel/clay shore/bed (no
+  mud), flush banks. Border clearance applied in combined mode.
+- **Snow:** broad mask `0.68*n(0.018) + 0.27*n(0.045) + 0.05*n(0.12) + 0.55*clamp((top-78)/20) > 0.34`; light snow
+  patches on lowlands, heavy snow caps on shelf tops/peaks (current single biome is the light/moderate summer look;
+  winter-heavy seasonal overlay is a future layer). Snow-block tops are accepted tree ground.
+- **Trees/features:** `TundraTreeFeature` (codec `tundra_tree`, placed feature count 4, heightmap OCEAN_FLOOR_WG)
+  + reused `redwood_bush`: 52% snow-dusted layered spruce (8..14 high, persistent spruce leaves, 22% snow layers on
+  upper exposed leaves), 34% birch/aspen (6..10 high, birch/oak leaf rounded crown, snow layers), 14% low wind-bent
+  spruce (4..6 high). No giant trees.
+- **Biome/preset/commands:** `biome/tundra.json` (olive grass #6d7a46, foliage #4f6a48, cold fog/sky/water colors,
+  temp 0.25, taiga music, wolves/foxes/rabbits/sheep/etc., ores + vanilla taiga vegetation + `tundra_tree` +
+  `redwood_bush`), `world_preset/tundra.json` (`sonariaworld:tundra` generator fixed biome), `normal.json` order
+  `all_biomes`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla; en_us lang entries;
+  `/sonaria worldgen tundra [cellRadius]` teleports above nearest layered ridge. Combined world automatically
+  includes `tundra` via dynamic biome source, routes it to `TundraChunkGenerator`, includes Tundra in surface
+  override and river terrain/density.
+
+## 18. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
 - `ebe975c`, `56a9709`, `9a4f356`, `7b1aa56`, `806dcb8`, `f8158a7`: iterative cup tiers, carving, connectivity,

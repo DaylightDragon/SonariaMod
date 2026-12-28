@@ -124,16 +124,7 @@ public final class RedwoodsField {
 
     public double baseHeight(int x, int z) {
         if (this.borderDesert != null) {
-            double w = BiomeBorderField.lowRedwoodsWeight(x, z, BORDER_WARP_FLAT, BORDER_BLEND);
-            if (w <= 0.0) {
-                return this.borderDesert.baseHeight(x, z);
-            }
-            double raw = this.rawBaseHeight(x, z);
-            if (w >= 1.0) {
-                return raw;
-            }
-            double desert = this.borderDesert.baseHeight(x, z);
-            return desert + (raw - desert) * w;
+            return CombinedTerrainHeight.height(this.borderDesert.seed(), x, z);
         }
         return this.rawBaseHeight(x, z);
     }

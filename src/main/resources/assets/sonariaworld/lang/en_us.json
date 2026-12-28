@@ -5,6 +5,8 @@
   "generator.sonariaworld.layered_plateau_desert": "Layered Plateau Desert",
   "biome.sonariaworld.layered_plateau_desert": "Layered Plateau Desert",
   "generator.sonariaworld.redwoods": "Redwoods",
+  "generator.sonariaworld.tundra": "Tundra",
+  "biome.sonariaworld.tundra": "Tundra",
   "biome.sonariaworld.redwoods": "Redwoods",
   "generator.sonariaworld.all_biomes": "All Sonaria Biomes"
 }

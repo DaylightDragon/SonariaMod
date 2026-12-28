@@ -20,7 +20,8 @@ import java.util.ArrayDeque;
 public final class RiverCarver {
     public enum BankStyle {
         FOREST,
-        DESERT
+        DESERT,
+        TUNDRA
     }
 
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -38,6 +39,7 @@ public final class RiverCarver {
     private static final BlockState CLAY = Blocks.CLAY.defaultBlockState();
     private static final BlockState SANDSTONE = Blocks.SANDSTONE.defaultBlockState();
     private static final BlockState MUD = Blocks.MUD.defaultBlockState();
+    private static final BlockState SNOW_BLOCK = Blocks.SNOW_BLOCK.defaultBlockState();
     private static final BlockState STONE_BRIDGE = Blocks.STONE.defaultBlockState();
     private static final BlockState MOSSY_BRIDGE = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
     private static final BlockState ANDESITE_BRIDGE = Blocks.ANDESITE.defaultBlockState();
@@ -84,7 +86,7 @@ public final class RiverCarver {
                 }
             }
             applyHeightTransitionStates(chunk, sections, grid, minX, minZ);
-            if (style == BankStyle.FOREST) {
+            if (style == BankStyle.FOREST || style == BankStyle.TUNDRA) {
                 placeRiparianPlants(chunk, sections, rivers, minX, minZ, maxX, maxZ);
             }
             for (RiverField.RiverBridge bridge : rivers.bridgesNear(minX, minZ, maxX, maxZ)) {
@@ -232,7 +234,7 @@ public final class RiverCarver {
                 }
                 if (solidTop < bedY - 2) {
                     for (int y = solidTop + 1; y <= bedY - 1; y++) {
-                        set(chunk, sections, lx, y, lz, style == BankStyle.FOREST ? DIRT : SANDSTONE);
+                        set(chunk, sections, lx, y, lz, style == BankStyle.DESERT ? SANDSTONE : DIRT);
                     }
                 }
                 set(chunk, sections, lx, bedY - 1, lz, bedSubBlock(seed, x, z, bedY - 1, style));
@@ -252,7 +254,7 @@ public final class RiverCarver {
                     set(chunk, sections, lx, y, lz, AIR);
                 }
                 for (int y = Math.max(MIN_Y, solidTop + 1); y < bedY; y++) {
-                    set(chunk, sections, lx, y, lz, style == BankStyle.FOREST ? DIRT : SANDSTONE);
+                    set(chunk, sections, lx, y, lz, style == BankStyle.DESERT ? SANDSTONE : DIRT);
                 }
                 for (int y = bedY; y <= islandTop; y++) {
                     set(chunk, sections, lx, y, lz, islandFillBlock(style, x, y, z, islandTop));
@@ -335,6 +337,21 @@ public final class RiverCarver {
             }
             return SAND;
         }
+        if (style == BankStyle.TUNDRA) {
+            if (roll < 0.42) {
+                return GRAVEL;
+            }
+            if (roll < 0.60) {
+                return STONE_BRIDGE;
+            }
+            if (roll < 0.72) {
+                return CLAY;
+            }
+            if (roll < 0.90) {
+                return COARSE_DIRT;
+            }
+            return DIRT;
+        }
         if (roll < 0.68) {
             return SAND;
         }
@@ -346,7 +363,7 @@ public final class RiverCarver {
 
     private static BlockState bedSubBlock(long seed, int x, int z, int y, BankStyle style) {
         long h = mix(seed ^ 0x51A7EEDL, x, z, y);
-        return ((h >>> 11) & 1L) == 0L ? GRAVEL : (style == BankStyle.FOREST ? DIRT : SANDSTONE);
+        return ((h >>> 11) & 1L) == 0L ? GRAVEL : (style == BankStyle.DESERT ? SANDSTONE : DIRT);
     }
 
     private static BlockState islandFillBlock(BankStyle style, int x, int y, int z, int topY) {
@@ -354,9 +371,9 @@ public final class RiverCarver {
             return topSurfaceBlock(style, x, z);
         }
         if (y >= topY - 2) {
-            return style == BankStyle.FOREST ? DIRT : SAND;
+            return style == BankStyle.DESERT ? SAND : DIRT;
         }
-        return style == BankStyle.FOREST ? STONE : SANDSTONE;
+        return style == BankStyle.DESERT ? SANDSTONE : STONE;
     }
 
     private static BlockState bankFillBlock(BankStyle style, int x, int y, int z) {
@@ -368,6 +385,18 @@ public final class RiverCarver {
             }
             if (roll < 0.12) {
                 return MOSSY_BRIDGE;
+            }
+            return DIRT;
+        }
+        if (style == BankStyle.TUNDRA) {
+            if (roll < 0.18) {
+                return GRAVEL;
+            }
+            if (roll < 0.26) {
+                return STONE_BRIDGE;
+            }
+            if (roll < 0.56) {
+                return COARSE_DIRT;
             }
             return DIRT;
         }
@@ -404,6 +433,24 @@ public final class RiverCarver {
             }
             return SAND;
         }
+        if (style == BankStyle.TUNDRA) {
+            if (roll < 0.36) {
+                return GRAVEL;
+            }
+            if (roll < 0.46) {
+                return STONE_BRIDGE;
+            }
+            if (roll < 0.70) {
+                return COARSE_DIRT;
+            }
+            if (roll < 0.86) {
+                return MOSS;
+            }
+            if (roll < 0.94) {
+                return PODZOL;
+            }
+            return SNOW_BLOCK;
+        }
         if (roll < 0.62) {
             return SAND;
         }
@@ -419,6 +466,21 @@ public final class RiverCarver {
         }
         long h = mix(0x7EED5L, x, z, 0L);
         double roll = (h >>> 11) * 0x1.0p-53;
+        if (style == BankStyle.TUNDRA) {
+            if (roll < 0.26) {
+                return GRASS;
+            }
+            if (roll < 0.54) {
+                return MOSS;
+            }
+            if (roll < 0.76) {
+                return PODZOL;
+            }
+            if (roll < 0.90) {
+                return COARSE_DIRT;
+            }
+            return SNOW_BLOCK;
+        }
         if (roll < 0.48) {
             return GRASS;
         }
@@ -517,6 +579,27 @@ public final class RiverCarver {
                 return MOSSY_BRIDGE;
             }
             return STONE_BRIDGE;
+        }
+        if (style == BankStyle.TUNDRA) {
+            if (roll < 0.20) {
+                return GRASS;
+            }
+            if (roll < 0.42) {
+                return MOSS;
+            }
+            if (roll < 0.58) {
+                return PODZOL;
+            }
+            if (roll < 0.72) {
+                return COARSE_DIRT;
+            }
+            if (roll < 0.84) {
+                return GRAVEL;
+            }
+            if (roll < 0.92) {
+                return STONE_BRIDGE;
+            }
+            return SNOW_BLOCK;
         }
         if (roll < 0.38) {
             return SAND;
