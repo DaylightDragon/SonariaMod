@@ -4,11 +4,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
+
+import java.util.ArrayDeque;
 
 /**
  * Applies the shared analytic {@link RiverField} to an already terrain-filled chunk. Used by the Redwoods generator
@@ -22,6 +25,7 @@ public final class RiverCarver {
 
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
+    private static final BlockState WATER_FLOW_1 = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 1);
     private static final BlockState STONE = Blocks.STONE.defaultBlockState();
     private static final BlockState DIRT = Blocks.DIRT.defaultBlockState();
     private static final BlockState GRASS = Blocks.GRASS_BLOCK.defaultBlockState();
@@ -42,6 +46,8 @@ public final class RiverCarver {
     private RiverCarver() {
     }
 
+    private static final int SAMPLE_MARGIN = 2;
+
     public static void carveChunk(ChunkAccess chunk, RiverField rivers, BankStyle style) {
         long seed = rivers.seed();
         ChunkPos pos = chunk.getPos();
@@ -49,6 +55,15 @@ public final class RiverCarver {
         int minZ = pos.getMinBlockZ();
         int maxX = minX + 15;
         int maxZ = minZ + 15;
+        int dim = 16 + SAMPLE_MARGIN * 2;
+        RiverField.ColumnSample[][] grid = new RiverField.ColumnSample[dim][dim];
+        for (int gx = 0; gx < dim; gx++) {
+            int x = minX + gx - SAMPLE_MARGIN;
+            for (int gz = 0; gz < dim; gz++) {
+                int z = minZ + gz - SAMPLE_MARGIN;
+                grid[gx][gz] = rivers.sample(x, z);
+            }
+        }
         LevelChunkSection[] sections = chunk.getSections();
         for (LevelChunkSection section : sections) {
             section.acquire();
@@ -58,13 +73,16 @@ public final class RiverCarver {
                 int x = minX + lx;
                 for (int lz = 0; lz < 16; lz++) {
                     int z = minZ + lz;
-                    RiverField.ColumnSample sample = rivers.sample(x, z);
+                    RiverField.ColumnSample sample = grid[lx + SAMPLE_MARGIN][lz + SAMPLE_MARGIN];
                     if (sample == null) {
                         continue;
                     }
-                    applyColumn(chunk, sections, lx, lz, x, z, sample, seed, style);
+                    int nearWater = sample.mode() == RiverField.Mode.BANK
+                        ? maxNearWaterY(grid, lx + SAMPLE_MARGIN, lz + SAMPLE_MARGIN, 2) : Integer.MIN_VALUE;
+                    applyColumn(chunk, sections, lx, lz, x, z, sample, seed, style, nearWater);
                 }
             }
+            applyHeightTransitionStates(chunk, sections, grid, minX, minZ);
             if (style == BankStyle.FOREST) {
                 placeRiparianPlants(chunk, sections, rivers, minX, minZ, maxX, maxZ);
             }
@@ -78,8 +96,129 @@ public final class RiverCarver {
         }
     }
 
+    /** Highest neighbouring water-surface Y around a bank column (so banks contain adjacent higher water). */
+    private static int maxNearWaterY(RiverField.ColumnSample[][] grid, int gx, int gz, int radius) {
+        int max = Integer.MIN_VALUE;
+        int dim = grid.length;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int nx = gx + dx;
+                int nz = gz + dz;
+                if (nx < 0 || nz < 0 || nx >= dim || nz >= dim) {
+                    continue;
+                }
+                RiverField.ColumnSample s = grid[nx][nz];
+                if (s != null && s.mode() == RiverField.Mode.CHANNEL) {
+                    max = Math.max(max, s.waterY());
+                }
+            }
+        }
+        return max;
+    }
+
+    /**
+     * Rivers follow terrain, so adjacent water columns can step down by 1 block (waterY high -> low). A source block
+     * at the higher level must not see air at the same Y above the lower column; otherwise the game updates water
+     * later. This pass pre-bakes the vanilla post-update states for every transition layer, including corners:
+     * cells touched by exactly one higher source become flowing water (block LEVEL 1, fluid amount 7); cells touched
+     * by two or more higher sources become sources (vanilla source conversion) and cascade to their neighbours.
+     * Banks next to higher water are raised by applyColumn/bank containment, so no lip water hangs over land.
+     */
+    private static void applyHeightTransitionStates(ChunkAccess chunk, LevelChunkSection[] sections,
+                                                    RiverField.ColumnSample[][] grid, int minX, int minZ) {
+        int dim = grid.length;
+        int minWaterY = Integer.MAX_VALUE;
+        int maxWaterY = Integer.MIN_VALUE;
+        for (int gx = 0; gx < dim; gx++) {
+            for (int gz = 0; gz < dim; gz++) {
+                RiverField.ColumnSample s = grid[gx][gz];
+                if (s != null && s.mode() == RiverField.Mode.CHANNEL) {
+                    minWaterY = Math.min(minWaterY, s.waterY());
+                    maxWaterY = Math.max(maxWaterY, s.waterY());
+                }
+            }
+        }
+        if (minWaterY == Integer.MAX_VALUE) {
+            return;
+        }
+        for (int y = minWaterY + 1; y <= maxWaterY; y++) {
+            boolean[][] source = new boolean[dim][dim];
+            boolean[][] candidate = new boolean[dim][dim];
+            for (int gx = 0; gx < dim; gx++) {
+                for (int gz = 0; gz < dim; gz++) {
+                    RiverField.ColumnSample s = grid[gx][gz];
+                    if (s == null || s.mode() != RiverField.Mode.CHANNEL) {
+                        continue;
+                    }
+                    if (s.waterY() >= y) {
+                        source[gx][gz] = true;
+                    } else {
+                        candidate[gx][gz] = true;
+                    }
+                }
+            }
+            int[][] sourceNeighbors = new int[dim][dim];
+            boolean[][] converted = new boolean[dim][dim];
+            ArrayDeque<Integer> queue = new ArrayDeque<>();
+            for (int gx = 0; gx < dim; gx++) {
+                for (int gz = 0; gz < dim; gz++) {
+                    if (!candidate[gx][gz]) {
+                        continue;
+                    }
+                    int count = 0;
+                    if (gx > 0 && source[gx - 1][gz]) count++;
+                    if (gx + 1 < dim && source[gx + 1][gz]) count++;
+                    if (gz > 0 && source[gx][gz - 1]) count++;
+                    if (gz + 1 < dim && source[gx][gz + 1]) count++;
+                    sourceNeighbors[gx][gz] = count;
+                    if (count >= 2) {
+                        converted[gx][gz] = true;
+                        queue.add(gz * dim + gx);
+                    }
+                }
+            }
+            while (!queue.isEmpty()) {
+                int cur = queue.poll();
+                int gx = cur % dim;
+                int gz = cur / dim;
+                int[] dxs = {1, -1, 0, 0};
+                int[] dzs = {0, 0, 1, -1};
+                for (int d = 0; d < 4; d++) {
+                    int nx = gx + dxs[d];
+                    int nz = gz + dzs[d];
+                    if (nx < 0 || nz < 0 || nx >= dim || nz >= dim || !candidate[nx][nz]) {
+                        continue;
+                    }
+                    sourceNeighbors[nx][nz]++;
+                    if (sourceNeighbors[nx][nz] >= 2 && !converted[nx][nz]) {
+                        converted[nx][nz] = true;
+                        queue.add(nz * dim + nx);
+                    }
+                }
+            }
+            for (int lx = 0; lx < 16; lx++) {
+                int gx = lx + SAMPLE_MARGIN;
+                for (int lz = 0; lz < 16; lz++) {
+                    int gz = lz + SAMPLE_MARGIN;
+                    if (sourceNeighbors[gx][gz] <= 0) {
+                        continue;
+                    }
+                    RiverField.ColumnSample s = grid[gx][gz];
+                    if (s == null || s.mode() != RiverField.Mode.CHANNEL || s.waterY() >= y) {
+                        continue;
+                    }
+                    if (!get(chunk, sections, lx, y - 1, lz).is(Blocks.WATER)
+                        || !get(chunk, sections, lx, y, lz).isAir()) {
+                        continue;
+                    }
+                    set(chunk, sections, lx, y, lz, converted[gx][gz] ? WATER : WATER_FLOW_1);
+                }
+            }
+        }
+    }
     private static void applyColumn(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz,
-                                    int x, int z, RiverField.ColumnSample sample, long seed, BankStyle style) {
+                                    int x, int z, RiverField.ColumnSample sample, long seed, BankStyle style,
+                                    int maxNearWaterY) {
         int highest = highestNonAir(chunk, sections, lx, lz);
         int solidTop = highestSolid(chunk, sections, lx, lz, highest);
         switch (sample.mode()) {
@@ -127,6 +266,9 @@ public final class RiverCarver {
                     targetTop = shoreY + (int) Math.round(factor * 1.5);
                 } else {
                     targetTop = shoreY + (int) Math.round((solidTop - shoreY) * factor);
+                }
+                if (maxNearWaterY > targetTop) {
+                    targetTop = maxNearWaterY;
                 }
                 if (targetTop > solidTop) {
                     for (int y = solidTop + 1; y <= targetTop; y++) {

@@ -284,11 +284,22 @@ public final class RiverField {
             surface[i] = lake.waterY + (raw - lake.waterY) * w;
         }
         double baseWidth = 1.65 + rng.nextDouble() * 1.55;
+        limitSurfaceSlope(surface, length);
         double[] widths = this.buildRiverWidths(rng, n, baseWidth, length, false, null);
         return new River(-1L, -1L, xs, zs, surface, widths, lake.waterY, null);
     }
 
     /** Builds a smoothly meandering polyline with several random heading oscillations and resamples it evenly. */
+    /**
+     * Limits vertical change along the water profile to <1 block per block of course, so adjacent columns differ by
+     * at most one water level (allows clean pre-baked lip water states without fluid updates).
+     */
+    private static void limitSurfaceSlope(double[] surface, double length) {
+        double maxStep = 0.85 * length / Math.max(1, surface.length - 1);
+        for (int i = 1; i < surface.length; i++) {
+            surface[i] = clamp(surface[i], surface[i - 1] - maxStep, surface[i - 1] + maxStep);
+        }
+    }
     private static double[][] meanderPath(SiteRandom rng, double baseAngle, double length, double wanderScale,
                                           int samples) {
         double amp1 = (0.30 + 0.42 * rng.nextDouble()) * wanderScale;
@@ -486,6 +497,7 @@ public final class RiverField {
                 surface[i] = surface[i] * (1.0 - m) + lakeLevel * m;
             }
         }
+        limitSurfaceSlope(surface, length);
         River river = new River(cellX, cellZ, xs, zs, surface, width, -1, null);
         if (rng.nextDouble() < BRIDGE_CHANCE) {
             river.bridge = this.createBridge(river, rng);

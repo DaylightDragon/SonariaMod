@@ -765,7 +765,14 @@ uses Minecraft's biome tint path and can follow its palette.
     abysses; river banks use tapered `bankExtra = 4.5 + min(hw,4.2)*1.4 + max(0,hw-4.2)*0.5` and `RiverCarver`
     cuts/fills smooth slopes preserving
     style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone) with shoreY = waterY so banks are often flush
-    with the water instead of one block higher. Bank fill uses scattered hash-based gravel/mossy/stone inclusions
+    with the water instead of one block higher. River water profiles are slope-capped (`limitSurfaceSlope`, 0.85
+    blocks/block) so neighbouring water columns differ by at most one water level. `RiverCarver` builds a 20x20
+    sample grid per chunk (margin 2) and pre-bakes terrain-following height transitions without relying on fluid
+    updates: every source-adjacent air cell at the same Y above lower water becomes the vanilla post-update state —
+    flowing water block `LEVEL=1` (fluid amount 7) when touched by one higher source, or a source block when touched
+    by >=2 higher sources (bootstrap cascade around corners). Banks are raised to at least the highest nearby water
+    level (5x5 sample window) so lip water never hangs over land. Bank fill uses scattered hash-based
+    gravel/mossy/stone inclusions
     (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay/mud, forest
     lakes/rivers get sparse seagrass/lily pads.
   - **Bridges**: each standalone river has chance 0.16 to place one natural rounded rock bridge at a narrow vertex

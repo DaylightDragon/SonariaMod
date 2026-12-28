@@ -155,7 +155,12 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   connections; transitions in narrow channel). `RiverField(seed, TerrainHeight, Density)` gets density 1.0 in
   Redwoods and 0.25 in desert regions of
   combined world, terrain = Redwoods base in forest / Arch base in desert; RiverField instances cached per seed in
-  generators. RiverCarver cuts/fills smooth banks (tapered `bankExtra`), forest/desert surfaces; sparse rock
+  generators. River water profiles are slope-capped (0.85 blocks/block) so adjacent water columns differ <=1 water
+  level; `RiverCarver` builds a 20x20 sample grid (margin 2) and pre-bakes height transitions without fluid updates:
+  source-adjacent air at the same Y above lower water becomes flowing block `LEVEL=1` (one higher source) or a
+  source block (>=2 higher sources, iterative bootstrap for corner variants); banks are raised to at least the
+  highest nearby water level within 5x5 so lip water never hangs over land. `RiverCarver` cuts/fills smooth banks
+  (tapered `bankExtra`), forest/desert surfaces; sparse rock
   bridges per standalone river (chance 0.14, narrow vertices only). Standalone desert presets stay river-free.
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses six climate-noise
   octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, weights
