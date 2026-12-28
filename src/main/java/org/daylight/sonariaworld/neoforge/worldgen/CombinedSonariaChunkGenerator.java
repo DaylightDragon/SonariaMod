@@ -70,6 +70,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ConcurrentHashMap<Long, TundraField> tundraFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> tundraRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> volcanoRouteCache = new ConcurrentHashMap<>();
 
     private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods,
                                  TundraField tundra, SwampField swamp, VolcanoField volcano) {
@@ -138,27 +139,26 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int centerX = pos.getMinBlockX() + 8;
         int centerZ = pos.getMinBlockZ() + 8;
         String biomePath = biomePathAtLow(centerX, centerZ);
+        // Combined volcano cores (hollow, crater lava, entrance tunnels, flank spires) keep exact raw terrain height
+        // even where they cross into a neighbouring low-frequency biome chunk; those chunks must use the Volcano
+        // delegate so cores/tunnels are never sliced at biome borders.
+        boolean volcanoCore = this.intersectsVolcanoCore(seed, pos.getMinBlockX(), pos.getMinBlockZ(),
+            pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15);
         // Tundra ridge mountains can legally straddle biome borders and are much larger than other features: any
         // chunk intersecting a ridge bbox MUST use the Tundra delegate, regardless of its low-frequency biome
         // (including redwoods and layered plateau). Otherwise the neighbour chunks continue with another delegate
-        // and slice the mountain along chunk walls.
-        boolean tundra = this.useTundraDelegate(seed, pos.getMinBlockX(), pos.getMinBlockZ(), biomePath);
-        boolean layered = !tundra && biomePath.equals("layered_plateau_desert");
-        boolean redwoods = !tundra && biomePath.equals("redwoods");
-        boolean swamp = !tundra && biomePath.equals("swamp");
-        boolean volcano = !tundra && biomePath.equals("extinct_volcano");
-        if (tundra) {
-            layered = false;
-            redwoods = false;
-            swamp = false;
-            volcano = false;
-        }
+        // and slice the mountain along chunk walls. Volcano cores take priority when both overlap.
+        boolean tundra = !volcanoCore && this.useTundraDelegate(seed, pos.getMinBlockX(), pos.getMinBlockZ(), biomePath);
+        boolean volcano = !tundra && (volcanoCore || biomePath.equals("extinct_volcano"));
+        boolean layered = !tundra && !volcano && biomePath.equals("layered_plateau_desert");
+        boolean redwoods = !tundra && !volcano && biomePath.equals("redwoods");
+        boolean swamp = !tundra && !volcano && biomePath.equals("swamp");
         final boolean useTundra = tundra;
         final boolean useRedwoods = redwoods;
         final boolean useLayered = layered;
         final boolean useSwamp = swamp;
         final boolean useVolcano = volcano;
-        final String delegatePath = useTundra ? "tundra" : biomePath;
+        final String delegatePath = useTundra ? "tundra" : (useVolcano ? "extinct_volcano" : biomePath);
         return CompletableFuture.supplyAsync(
             () -> {
                 ChunkAccess built = useRedwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
@@ -190,8 +190,12 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int chunkMinZ = Math.floorDiv(z, 16) * 16;
         long seed = randomState.seed();
         String chunkBiomePath = biomePathAtLow(chunkMinX + 8, chunkMinZ + 8);
-        if (this.useTundraDelegate(seed, chunkMinX, chunkMinZ, chunkBiomePath)) {
+        boolean volcanoCore = this.intersectsVolcanoCore(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
+        if (!volcanoCore && this.useTundraDelegate(seed, chunkMinX, chunkMinZ, chunkBiomePath)) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (volcanoCore || chunkBiomePath.equals("extinct_volcano")) {
+            return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         if (chunkBiomePath.equals("layered_plateau_desert")) {
             return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
@@ -202,10 +206,19 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (chunkBiomePath.equals("swamp")) {
             return this.swampDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
-        if (chunkBiomePath.equals("extinct_volcano")) {
-            return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
-        }
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+    }
+
+    /** Cached chunk-level test for accepted combined volcano cores overlapping this chunk. */
+    private boolean intersectsVolcanoCore(long seed, int minX, int minZ, int maxX, int maxZ) {
+        long key = (((long) (minX >> 4)) << 32) ^ ((minZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.volcanoRouteCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        boolean result = VolcanoField.combinedCoreIntersects(seed, minX, minZ, maxX, maxZ);
+        this.volcanoRouteCache.put(key, result);
+        return result;
     }
 
     /**
@@ -249,6 +262,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     String colPath = this.biomePathAtBlockSmooth(x, z);
                     if (colPath.equals(chunkBiomePath) || !isKnownBiomePath(colPath)) {
                         continue;
+                    }
+                    if (VolcanoField.combinedCoreMask(seed, x, z) >= 0.99) {
+                        continue; // keep dense volcano cone/hollow/core rock materials intact at biome borders
                     }
                     int top = -1;
                     for (int y = RedwoodsField.MAX_Y; y > RedwoodsField.MIN_Y; y--) {

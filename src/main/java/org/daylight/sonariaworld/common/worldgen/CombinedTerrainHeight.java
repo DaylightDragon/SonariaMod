@@ -33,10 +33,16 @@ public final class CombinedTerrainHeight {
             double ws = 1.0 - Math.pow(1.0 - w[2], 8.0);
             height += (SwampField.rawCombinedHeight(seed, x, z) - arch) * ws;
         }
-        if (w.length > 3 && w[3] > 0.0) {
-            // Volcano rises quickly to its dark lowlands/volcano cone base inside its smooth region.
-            double wv = 1.0 - Math.pow(1.0 - w[3], 6.0);
-            height += (VolcanoField.rawCombinedHeight(seed, x, z) - arch) * wv;
+        if (w.length > 3) {
+            // Volcano cones get their own dense raw-height core mask so accepted combined sites keep exact hollow,
+            // crater lava, water and entrance geometry even near smooth biome borders; outer slopes/lowlands use the
+            // smooth weight blend. combinedRawHeight uses combined-accepted sites only (no rejected raw-site mounds).
+            double wv = w[3] > 0.0 ? 1.0 - Math.pow(1.0 - w[3], 6.0) : 0.0;
+            double coreMask = VolcanoField.combinedCoreMask(seed, x, z);
+            double eff = Math.max(wv, coreMask);
+            if (eff > 0.0) {
+                height += (VolcanoField.combinedRawHeight(seed, x, z) - arch) * eff;
+            }
         }
         return height;
     }

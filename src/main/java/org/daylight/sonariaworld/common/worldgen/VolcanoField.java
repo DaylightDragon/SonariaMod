@@ -53,10 +53,10 @@ public final class VolcanoField {
     public static final int FLUID_LAVA = 2;
 
     private static final int VOLCANO_CELL = 380;
-    private static final int RIDGE_CELL = 140;
-    private static final int POND_CELL = 64;
-    private static final int FLOW_CELL = 112;
-    private static final int SPIRE_CELL = 38;
+    private static final int RIDGE_CELL = 124;
+    private static final int POND_CELL = 56;
+    private static final int FLOW_CELL = 96;
+    private static final int SPIRE_CELL = 30;
     private static final int CACHE_LIMIT = 4096;
 
     private static final long VOLCANO_SALT = 0x7A1C0A5EL;
@@ -66,6 +66,13 @@ public final class VolcanoField {
     private static final long SPIRE_SALT = 0x6C2D9F15L;
 
     private static final ConcurrentHashMap<Long, VolcanoField> RAW_SAMPLERS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, VolcanoField> COMBINED_SAMPLERS = new ConcurrentHashMap<>();
+    /** Matches AllModBiomesBiomeSource.REGION_BLOCKS used by the combined world generator. */
+    private static final int COMBINED_REGION_BLOCKS = 512;
+    /** Core raw-weight footprint around a volcano site (hollow, roof, entrances, flank spires): 1 inside, fades out. */
+    private static final double CORE_FULL_RADIUS_FACTOR = 1.30;
+    private static final double CORE_FADE_EXTRA_FACTOR = 0.35;
+    private static final double CORE_MARGIN = 8.0;
 
     private final long seed;
     private final int borderGrid;
@@ -95,6 +102,93 @@ public final class VolcanoField {
         return field.rawExteriorHeight(x, z);
     }
 
+    private static VolcanoField combinedSampler(long seed) {
+        return COMBINED_SAMPLERS.computeIfAbsent(seed, s -> new VolcanoField(s, COMBINED_REGION_BLOCKS));
+    }
+
+    /** Raw combined-world volcano/ridge exterior height using combined-accepted sites only (no phantom mounds). */
+    public static double combinedRawHeight(long seed, int x, int z) {
+        return combinedSampler(seed).rawExteriorHeight(x, z);
+    }
+
+    /**
+     * 1.0 across the whole dense volcano core (hollow, roof seal, crater, entrance tunnels and flank spires) and a
+     * smooth fade to 0 outside it. Combined terrain height uses max(smooth blend weight, core mask) so accepted
+     * combined volcano cores always keep exact raw analytic heights even near the smooth biome border.
+     */
+    public static double combinedCoreMask(long seed, int x, int z) {
+        return combinedSampler(seed).coreMaskAt(x, z);
+    }
+
+    /** True if any accepted combined volcano core overlaps the given inclusive block box. */
+    public static boolean combinedCoreIntersects(long seed, int minX, int minZ, int maxX, int maxZ) {
+        return combinedSampler(seed).coreIntersects(minX, minZ, maxX, maxZ);
+    }
+
+    private double coreMaskAt(int x, int z) {
+        if (this.borderGrid <= 0) {
+            return 0.0;
+        }
+        double px = x + 0.5;
+        double pz = z + 0.5;
+        double best = 0.0;
+        long cx0 = Math.floorDiv((long) x, VOLCANO_CELL);
+        long cz0 = Math.floorDiv((long) z, VOLCANO_CELL);
+        for (long cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+            for (long cz = cz0 - 1; cz <= cz0 + 1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                double full = s.radius * CORE_FULL_RADIUS_FACTOR + CORE_MARGIN;
+                double outer = full + s.radius * CORE_FADE_EXTRA_FACTOR + CORE_MARGIN;
+                double dx = px - s.centerX;
+                double dz = pz - s.centerZ;
+                double dist2 = dx * dx + dz * dz;
+                if (dist2 >= outer * outer) {
+                    continue;
+                }
+                double dist = Math.sqrt(dist2);
+                double mask = dist <= full ? 1.0 : 1.0 - smoothstep(full, outer, dist);
+                if (mask > best) {
+                    best = mask;
+                    if (best >= 1.0) {
+                        return 1.0;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean coreIntersects(int minX, int minZ, int maxX, int maxZ) {
+        if (this.borderGrid <= 0) {
+            return false;
+        }
+        double maxPad = 110.0 * CORE_FULL_RADIUS_FACTOR + CORE_MARGIN + 4.0;
+        long cx0 = Math.floorDiv((long) Math.floor(minX - maxPad), VOLCANO_CELL);
+        long cx1 = Math.floorDiv((long) Math.ceil(maxX + maxPad), VOLCANO_CELL);
+        long cz0 = Math.floorDiv((long) Math.floor(minZ - maxPad), VOLCANO_CELL);
+        long cz1 = Math.floorDiv((long) Math.ceil(maxZ + maxPad), VOLCANO_CELL);
+        for (long cx = cx0; cx <= cx1; cx++) {
+            for (long cz = cz0; cz <= cz1; cz++) {
+                VolcanoSite s = this.volcanoSiteAt(cx, cz);
+                if (s == null) {
+                    continue;
+                }
+                double full = s.radius * CORE_FULL_RADIUS_FACTOR + CORE_MARGIN;
+                double nx = clamp(s.centerX, minX, maxX + 1.0);
+                double nz = clamp(s.centerZ, minZ, maxZ + 1.0);
+                double dx = nx - s.centerX;
+                double dz = nz - s.centerZ;
+                if (dx * dx + dz * dz < full * full) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public double baseHeight(int x, int z) {
         if (this.borderGrid > 0) {
             return CombinedTerrainHeight.height(this.seed, x, z);
@@ -106,12 +200,20 @@ public final class VolcanoField {
         return this.lowBase(x, z) + Math.max(this.volcanoHeightAt(x, z), this.ridgeHeightAt(x, z));
     }
 
+    /** Actual terrain base before flows/ponds: raw exterior standalone, global combined height in combined worlds. */
+    private double surfaceBaseHeightAt(int x, int z) {
+        if (this.borderGrid > 0) {
+            return this.baseHeight(x, z);
+        }
+        return this.rawExteriorHeight(x, z);
+    }
+
     /** Smooth dark lowland base rolling hills (around 68..80). */
     private double lowBase(int x, int z) {
         double macro = fbm2(x * 0.0045 + 13.7, z * 0.0045 - 6.2, 2);
         double medium = this.noise.noise2(x * 0.015 - 4.1, z * 0.015 + 9.3);
         double detail = this.noise.noise2(x * 0.050 + 7.4, z * 0.050 - 3.8);
-        return 72.6 + 4.2 * macro + 1.9 * medium + 0.7 * detail;
+        return 73.4 + 5.6 * macro + 2.8 * medium + 1.1 * detail;
     }
 
     private double fbm2(double x, double z, int octaves) {
@@ -785,7 +887,7 @@ public final class VolcanoField {
         }
 
         void buildFlankSpires(SiteRandom rng) {
-            int count = 16 + (int) (rng.nextDouble() * 7.0);
+            int count = 20 + (int) (rng.nextDouble() * 9.0);
             for (int i = 0; i < count; i++) {
                 double ang = rng.nextDouble() * Math.PI * 2.0;
                 double df = this.rimR + 0.05 + rng.nextDouble() * (0.94 - this.rimR - 0.05);
@@ -796,9 +898,7 @@ public final class VolcanoField {
                 if (this.entranceNear(px, pz, 4.5)) {
                     continue;
                 }
-                if (VolcanoField.this.borderGrid > 0 && !VolcanoField.this.combinedVolcanoWeightAtLeast(px, pz, 0.35)) {
-                    continue;
-                }
+
                 double hRoll = rng.nextDouble();
                 double h = hRoll < 0.62 ? 8.0 + rng.nextDouble() * 9.0
                     : (hRoll < 0.90 ? 14.0 + rng.nextDouble() * 9.0 : 22.0 + rng.nextDouble() * 12.0);
@@ -806,16 +906,14 @@ public final class VolcanoField {
                     h = Math.max(h, 16.0 + rng.nextDouble() * 12.0);
                 }
                 double rad = 0.85 + h * 0.048 + rng.nextDouble() * 0.35;
-                int base = VolcanoField.this.borderGrid > 0
-                    ? (int) Math.floor(VolcanoField.this.baseHeight((int) Math.floor(px), (int) Math.floor(pz)))
-                    : (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
+                int base = (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
                 double ba = rng.nextDouble() * Math.PI * 2.0;
                 double bend = 0.025 + rng.nextDouble() * 0.075;
                 this.flankSpires.add(new SpireSite(px, pz, rad, h, base, ba,
                     Math.cos(ba + rng.nextDouble() * 2.0) * bend, Math.sin(ba) * bend, rng.nextDouble() * 6.28));
             }
             // a few extra tall rim spires
-            int rimCount = 3 + (int) (rng.nextDouble() * 3.0);
+            int rimCount = 4 + (int) (rng.nextDouble() * 4.0);
             for (int i = 0; i < rimCount; i++) {
                 double ang = rng.nextDouble() * Math.PI * 2.0;
                 double df = this.rimR + 0.02 + rng.nextDouble() * 0.10;
@@ -826,14 +924,10 @@ public final class VolcanoField {
                 if (this.entranceNear(px, pz, 5.0)) {
                     continue;
                 }
-                if (VolcanoField.this.borderGrid > 0 && !VolcanoField.this.combinedVolcanoWeightAtLeast(px, pz, 0.35)) {
-                    continue;
-                }
+
                 double h = 18.0 + rng.nextDouble() * 17.0;
                 double rad = 0.95 + h * 0.045 + rng.nextDouble() * 0.30;
-                int base = VolcanoField.this.borderGrid > 0
-                    ? (int) Math.floor(VolcanoField.this.baseHeight((int) Math.floor(px), (int) Math.floor(pz)))
-                    : (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
+                int base = (int) Math.floor(this.exteriorApprox((int) Math.floor(px), (int) Math.floor(pz)));
                 double ba = rng.nextDouble() * Math.PI * 2.0;
                 double bend = 0.02 + rng.nextDouble() * 0.07;
                 this.flankSpires.add(new SpireSite(px, pz, rad, h, base, ba,
@@ -1046,19 +1140,6 @@ public final class VolcanoField {
                         * dist * this.aspect;
                     rr[i] = width * (0.72 + 0.35 * Math.sin(Math.PI * t) + 0.18 * Math.sin(t * 10.0 + phase));
                 }
-                boolean flowInRawZone = VolcanoField.this.borderGrid <= 0;
-                if (!flowInRawZone) {
-                    flowInRawZone = true;
-                    for (int i = 0; i < samples; i += 2) {
-                        if (!VolcanoField.this.combinedVolcanoWeightAtLeast(fx[i], fz[i], 0.5)) {
-                            flowInRawZone = false;
-                            break;
-                        }
-                    }
-                }
-                if (!flowInRawZone) {
-                    continue;
-                }
                 FlowPath path = buildFlowPath(fx, fz, rr, height);
                 if (path != null) {
                     this.flows.add(path);
@@ -1088,12 +1169,13 @@ public final class VolcanoField {
         double centerX = cellX * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
         double centerZ = cellZ * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
         if (this.borderGrid > 0) {
-            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, 36.0)) {
+            int count = BiomeBorderField.biomeCount();
+            int idx = BiomeBorderField.volcanoIndex();
+            if (count <= 1 || idx < 0 || idx >= count) {
                 return null;
             }
-            if (BiomeBorderField.volcanoIndex() >= 0 && BiomeBorderField.biomeCount() > 1
-                && BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, BiomeBorderField.biomeCount())
-                != BiomeBorderField.volcanoIndex()) {
+            if (BiomeBorderField.lowBiomeIndexAt(centerX, centerZ, this.borderGrid, count) != idx
+                && BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, count) != idx) {
                 return null;
             }
         }
@@ -1105,37 +1187,23 @@ public final class VolcanoField {
         double rimW = 0.05 + rng.nextDouble() * 0.03;
         double craterDepth = 12.0 + rng.nextDouble() * 4.0;
         double hollowR = 0.62 + rng.nextDouble() * 0.08;
-        VolcanoSite site = new VolcanoSite(cellX, cellZ, centerX, centerZ, radius, aspect, Math.cos(angle),
+        return new VolcanoSite(cellX, cellZ, centerX, centerZ, radius, aspect, Math.cos(angle),
             Math.sin(angle), height, craterR, craterR + rimW, craterDepth, hollowR, rng);
-        if (!this.coreInsideCombinedRegion(site)) {
-            return null;
-        }
-        return site;
     }
 
-    /**
-     * Smooth combined-world volcano blend weight (1.0 = raw volcano terrain; 0 = shared Arch base). In combined mode
-     * large volcano cores and features are only created where this weight is 1.0 so hollow floors, lava seal, water
-     * levels and entrance floor steps match the raw analytic model exactly; outside that deep region the outer cone
-     * slopes blend smoothly into the surrounding biome terrain via {@link CombinedTerrainHeight}.
-     */
-    private boolean combinedVolcanoWeightAt(double x, double z) {
-        return this.combinedVolcanoWeightAtLeast(x, z, 0.999);
-    }
 
-    private boolean combinedVolcanoWeightAtLeast(double x, double z, double threshold) {
+    private boolean combinedVolcanoLowBiomeAt(double x, double z) {
         if (this.borderGrid <= 0) {
             return true;
         }
         int idx = BiomeBorderField.volcanoIndex();
         int count = BiomeBorderField.biomeCount();
         if (idx < 0 || idx >= count || count <= 1) {
-            return true;
+            return false;
         }
-        double[] w = new double[4];
-        BiomeBorderField.lowSpecialWeights(x, z, RedwoodsField.BORDER_WARP_FLAT, RedwoodsField.BORDER_BLEND, w);
-        return w[3] >= threshold;
+        return BiomeBorderField.lowBiomeIndexAt(x, z, this.borderGrid, count) == idx;
     }
+
 
     /** Exterior height used to anchor spires: raw terrain standalone, blended global height in combined worlds. */
     private double spireBaseHeightAt(double x, double z) {
@@ -1147,41 +1215,6 @@ public final class VolcanoField {
         return this.rawExteriorHeight(fx, fz);
     }
 
-    /** True if the whole hollow footprint and all entrance tunnel paths sit in raw-weight (blend weight 1) ground. */
-    private boolean coreInsideCombinedRegion(VolcanoSite site) {
-        if (this.borderGrid <= 0) {
-            return true;
-        }
-        if (!this.combinedVolcanoWeightAt(site.centerX, site.centerZ)) {
-            return false;
-        }
-        double footprint = site.radius * site.hollowR;
-        for (int a = 0; a < 16; a++) {
-            double ang = a * (Math.PI * 2.0 / 16.0);
-            for (double rf : new double[]{0.25, 0.6, 0.88, 1.03}) {
-                double px = site.localX(ang, footprint * rf);
-                double pz = site.localZ(ang, footprint * rf);
-                if (!this.combinedVolcanoWeightAt(px, pz)) {
-                    return false;
-                }
-            }
-        }
-        for (EntranceTunnel en : site.entrances) {
-            if (en == null) {
-                continue;
-            }
-            for (int i = 0; i < en.xs.length; i += 3) {
-                if (!this.combinedVolcanoWeightAt(en.xs[i], en.zs[i])) {
-                    return false;
-                }
-            }
-            int last = en.xs.length - 1;
-            if (!this.combinedVolcanoWeightAt(en.xs[last], en.zs[last])) {
-                return false;
-            }
-        }
-        return true;
-    }
 
     public double volcanoHeightAt(int x, int z) {
         long cx0 = Math.floorDiv(x, VOLCANO_CELL);
@@ -1288,36 +1321,26 @@ public final class VolcanoField {
 
     private RidgeSite computeRidge(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, RIDGE_SALT, cellX, cellZ), 0x6D2B79F5L, 0L, 0L));
-        if (rng.nextDouble() > 0.58) {
+        if (rng.nextDouble() > 0.66) {
             return null;
         }
-        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
-        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
-        double halfLen = 16.0 + rng.nextDouble() * 17.0;
-        if (this.borderGrid > 0) {
-            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, halfLen + 8.0)) {
-                return null;
-            }
-            if (this.volcanoSiteAt(Math.floorDiv((long) centerX, VOLCANO_CELL),
-                Math.floorDiv((long) centerZ, VOLCANO_CELL)) != null
-                && this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.25) {
-                return null;
-            }
-        }
+        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
+        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
+        double halfLen = 18.0 + rng.nextDouble() * 20.0;
         if (this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.35) {
             return null;
         }
         double angle = rng.nextDouble() * Math.PI;
-        double halfWid = 3.3 + rng.nextDouble() * 2.6;
-        double height = 15.0 + rng.nextDouble() * 15.0;
-        int peaks = 3 + rng.nextInt(2);
+        double halfWid = 2.8 + rng.nextDouble() * 2.4;
+        double height = 17.0 + rng.nextDouble() * 17.0;
+        int peaks = 3 + rng.nextInt(3);
         double[] peakS = new double[peaks];
         double[] peakW = new double[peaks];
         double[] peakH = new double[peaks];
-        double[] centers = {-0.68, -0.25, 0.18, 0.62};
+        double[] centers = {-0.72, -0.36, 0.0, 0.36, 0.72};
         for (int i = 0; i < peaks; i++) {
-            peakS[i] = centers[Math.min(3, i)] + (rng.nextDouble() - 0.5) * 0.14;
-            peakW[i] = 0.14 + rng.nextDouble() * 0.13;
+            peakS[i] = centers[i] + (rng.nextDouble() - 0.5) * 0.12;
+            peakW[i] = 0.11 + rng.nextDouble() * 0.11;
             peakH[i] = (i == 1 ? 1.0 : 0.50 + rng.nextDouble() * 0.42);
         }
         peakH[1 + rng.nextInt(peaks - 1)] = 1.0;
@@ -1452,7 +1475,7 @@ public final class VolcanoField {
 
     private PondSite computePond(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, POND_SALT, cellX, cellZ), 0x7F4A7C15L, 0L, 0L));
-        if (rng.nextDouble() > 0.44) {
+        if (rng.nextDouble() > 0.50) {
             return null;
         }
         double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 12.0;
@@ -1463,7 +1486,7 @@ public final class VolcanoField {
             if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, radius * 2.5 + 8.0)) {
                 return null;
             }
-            if (!this.combinedVolcanoWeightAt(centerX, centerZ)) {
+            if (!this.combinedVolcanoLowBiomeAt(centerX, centerZ)) {
                 return null;
             }
         }
@@ -1487,12 +1510,10 @@ public final class VolcanoField {
             double v = Math.sin(theta) * rimScale * aspect;
             double rx = centerX + u * cos - v * sin;
             double rz = centerZ + u * sin + v * cos;
-            if (this.borderGrid > 0 && i % 5 == 0 && !this.combinedVolcanoWeightAt(rx, rz)) {
-                return null;
-            }
+
             int px = (int) Math.floor(rx);
             int pz = (int) Math.floor(rz);
-            double h = this.lowBase(px, pz) + Math.max(this.volcanoHeightAt(px, pz), this.ridgeHeightAt(px, pz));
+            double h = this.surfaceBaseHeightAt(px, pz);
             minRim = Math.min(minRim, h);
             maxRim = Math.max(maxRim, h);
         }
@@ -1500,9 +1521,7 @@ public final class VolcanoField {
             return null;
         }
         int waterLevel = (int) Math.floor(minRim) - 1;
-        double centerHeight = this.lowBase((int) Math.floor(centerX), (int) Math.floor(centerZ))
-            + Math.max(this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)),
-            this.ridgeHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)));
+        double centerHeight = this.surfaceBaseHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ));
         double floorY = Math.min(waterLevel - 1.4, centerHeight - 0.55);
         return new PondSite(centerX, centerZ, radius, aspect, cos, sin, waterLevel, floorY,
             rng.nextDouble() * 200.0 - 100.0, rng.nextDouble() * 200.0 - 100.0,
@@ -1640,17 +1659,13 @@ public final class VolcanoField {
 
     private FlowSite computeFlow(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, FLOW_SALT, cellX, cellZ), 0x2545F491L, 0L, 0L));
-        if (rng.nextDouble() > 0.36) {
+        if (rng.nextDouble() > 0.42) {
             return null;
         }
-        double cx = cellX * FLOW_CELL + FLOW_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        double cz = cellZ * FLOW_CELL + FLOW_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
-        double length = 25.0 + rng.nextDouble() * 27.0;
-        if (this.borderGrid > 0 && BiomeBorderField.withinBorderClearance(cx, cz, this.borderGrid,
-            length * 0.5 + 6.0)) {
-            return null;
-        }
-        if (!this.combinedVolcanoWeightAtLeast(cx, cz, 0.5)) {
+        double cx = cellX * FLOW_CELL + FLOW_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
+        double cz = cellZ * FLOW_CELL + FLOW_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
+        double length = 32.0 + rng.nextDouble() * 36.0;
+        if (this.borderGrid > 0 && !this.combinedVolcanoLowBiomeAt(cx, cz)) {
             return null;
         }
         if (this.volcanoHeightAt((int) Math.floor(cx), (int) Math.floor(cz)) > 0.3
@@ -1660,9 +1675,9 @@ public final class VolcanoField {
         double angle = rng.nextDouble() * Math.PI * 2.0;
         double bendAmp = 0.25 + rng.nextDouble() * 0.35;
         double phase = rng.nextDouble() * Math.PI * 2.0;
-        double width = 1.4 + rng.nextDouble() * 1.0;
-        double height = 0.9 + rng.nextDouble() * 1.1;
-        int samples = 13;
+        double width = 1.7 + rng.nextDouble() * 1.2;
+        double height = 1.3 + rng.nextDouble() * 1.3;
+        int samples = 17;
         double[] fx = new double[samples];
         double[] fz = new double[samples];
         double[] rr = new double[samples];
@@ -1674,13 +1689,6 @@ public final class VolcanoField {
             fx[i] = cx + Math.cos(a) * dist + Math.cos(angle) * 0.0;
             fz[i] = cz + Math.sin(a) * dist;
             rr[i] = width * (0.65 + 0.35 * Math.sin(Math.PI * t) + 0.14 * Math.sin(t * 9.0 + phase));
-        }
-        if (this.borderGrid > 0) {
-            for (int i = 0; i < samples; i += 2) {
-                if (!this.combinedVolcanoWeightAtLeast(fx[i], fz[i], 0.5)) {
-                    return null;
-                }
-            }
         }
         FlowPath path = buildFlowPath(fx, fz, rr, height);
         return path == null ? null : new FlowSite(path);
@@ -1740,17 +1748,11 @@ public final class VolcanoField {
 
     private SpireSite computeSpire(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, SPIRE_SALT, cellX, cellZ), 0x1B873593L, 0L, 0L));
-        if (rng.nextDouble() > 0.58) {
+        if (rng.nextDouble() > 0.68) {
             return null;
         }
         double centerX = cellX * SPIRE_CELL + SPIRE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
         double centerZ = cellZ * SPIRE_CELL + SPIRE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
-        if (this.borderGrid > 0 && BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, 7.0)) {
-            return null;
-        }
-        if (!this.combinedVolcanoWeightAtLeast(centerX, centerZ, 0.35)) {
-            return null;
-        }
         if (this.volcanoHeightAt((int) Math.floor(centerX), (int) Math.floor(centerZ)) > 0.5) {
             return null; // volcano flank spires are supplied by the volcano site itself
         }
@@ -1758,9 +1760,9 @@ public final class VolcanoField {
             return null;
         }
         double hRoll = rng.nextDouble();
-        double h = hRoll < 0.68 ? 4.0 + rng.nextDouble() * 6.0
-            : (hRoll < 0.92 ? 9.5 + rng.nextDouble() * 7.0 : 16.0 + rng.nextDouble() * 10.0);
-        double rad = 0.72 + h * 0.047 + rng.nextDouble() * 0.32;
+        double h = hRoll < 0.60 ? 5.0 + rng.nextDouble() * 7.0
+            : (hRoll < 0.90 ? 12.0 + rng.nextDouble() * 10.0 : 22.0 + rng.nextDouble() * 14.0);
+        double rad = 0.58 + h * 0.038 + rng.nextDouble() * 0.28;
         double angle = rng.nextDouble() * Math.PI;
         double baseH = this.spireBaseHeightAt(centerX, centerZ);
         // keep spires out of pond water centers
