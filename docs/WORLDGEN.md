@@ -472,7 +472,8 @@ intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] 
   `terraceCapMaterial` (broad noise: RED_SANDSTONE / SMOOTH_SANDSTONE / SANDSTONE), with full `strataMaterial` layers
   below so cliffs show layered bands. Pond basin overrides with SAND/CLAY.
 - `LayeredPlateauChunkGenerator`: same empty structures/carvers policy, async chunk build, terrain fill from MIN_Y
-  through top/water, water post-processing, `getBaseColumn` mirror, vanilla mob spawning. `getOrigin` tries calm dune
+  through top/water, water post-processing, then the final 3D erosion carve pass (§14.7), `getBaseColumn` mirror,
+  vanilla mob spawning. `getOrigin` tries calm dune
   chunks just outside the nearest plateau complex (`radius*1.55+20`) so spawn looks toward terraces, then falls back
   to scanning rings for non-terrace dry sand.
 - Command: `/sonaria worldgen plateau [cellRadius]` teleports beside the nearest plateau and reports centre,
@@ -481,6 +482,18 @@ intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] 
   (plateau counts/sizes, terrace coverage, pond columns/valid sites, Y range); `PlateauTurntable <seed> <outDir>
   <views> <pitch> <targetFrac> <pxPerBlock> <tag> [cellX cellZ]` -> `ptt_<seed>_<tag>.png` raycast turntable around
   nearest/specified plateau cell. Recompile against `LayeredPlateauField.java` like the Arch preview tools.
+
+### 14.7 Final 3D erosion pass (caves, central undercuts, near-top vertical cuts)
+
+After terrain blocks/aprons are placed, the generator runs a 3D carve pass over terrace columns (`LayeredPlateauField.carvesAt` + `CarveGrid`). Carved blocks become AIR; the heightmap `ColumnPlan` stays unchanged for stable column generation (features simply fail to place on carved surface spots). All noise fields are clamped to [0,1] and use density-quantile thresholds calibrated for 3D noise (mean ~0.502, sigma ~0.133, vs 0.11 for 2D).
+
+- **Small rare caves everywhere on plateau cliffs:** `smallErosionNoise01` (two-octave 3D, horizontal λ~11 blocks, vertical λ~8, clamped [0,1]), density `SMALL_CAVE_DENSITY = 0.025`, max reach `SMALL_CAVE_DEPTH = 5` blocks from the nearest open cliff/bench at that Y. Resembles occasional small ordinary cave pockets cut into terrace walls; most of the plateau has none.
+- **Larger central-basin erosion (under ceilings):** only inside `inCentralZone` (within 1.30 × shifted inner bowl radius of a lobe, warped coords). `centralErosionNoise01` is larger scale (horizontal λ~25, vertical λ~17), density `CENTRAL_EROSION_DENSITY = 0.12`, reach `CENTRAL_EROSION_DEPTH = 11`. It eats inward from inner-basin walls/benches below the terrace ceiling, widening benches under overhangs.
+- **Near-top vertically elongated 3D erosion (top two main levels only):** `inTopZone` requires column `topSolid >= levelY[levels-1]` of a nearby lobe. `topErosionNoise01` has horizontal λ~12 (second octave ~6) against vertical λ~62 (second octave ~25) — strongly vertically stretched. Density `TOP_EROSION_DENSITY = 0.10`.
+  - Interior top: `depthFromTop < TOP_EROSION_INTERIOR_DEPTH = 3` carves shallow 1–3 block pits/gullies so the top surface is never perfectly flat.
+  - Near ring/cliff edges (within `TOP_EROSION_EDGE_REACH = 6` of open air at that Y): carves vertical grooves up to `TOP_EROSION_EDGE_DEPTH = 8` deep below the top, notching the ring contour at scattered noise patches.
+- **No through-holes / no slices:** every carve candidate finds the nearest open column in the local `CarveGrid` within its reach, then requires a 5-ray fan opposite the opening to stay solid for `EROSION_WALL_MARGIN = 4` blocks at that Y (`hasSolidBehind`). Cave/central cuts keep a solid roof `EROSION_ROOF_THICKNESS = 3` above them; in top-zone columns cave cuts start below `top - TOP_EROSION_MAX_DEPTH - 3` so top grooves and lower caves never connect. Ponds/shore columns are never carved. Grid margin around a chunk is `EROSION_GRID_MARGIN = 18`.
+- Carve pass is mirrored in `PlateauTurntable` (prints `3D carved voxels in preview=...`) for visual QA.
 
 ## 15. Change history highlights (worldgen)
 

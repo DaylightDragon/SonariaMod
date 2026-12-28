@@ -55,6 +55,11 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   fixed-scale noise with density control (`SHELF_DENSITY=0.16`, `SHELF_CORE_DENSITY=0.04`, quantile thresholds).
 - Flat terrace benches have small dry erosion from a clamped [0,1] noise (`erosionNoise01`), density-controlled
   (`EROSION_DENSITY=0.08`, `EROSION_CORE_DENSITY=0.02`, max depth 2): patch edges are 1 block deep, cores 2 blocks.
+- Final 3D carve pass (`LayeredPlateauField.carvesAt` + `CarveGrid`, mirrored in `PlateauTurntable`): rare small
+  caves on cliffs (`SMALL_CAVE_DENSITY=0.025`, depth 5), larger central-basin undercut erosion (`CENTRAL_EROSION_DENSITY=0.12`, depth 11), and near-top vertically elongated 3D erosion on top two levels (`TOP_EROSION_DENSITY=0.10`,
+  inward edge grooves depth up to 8 + shallow 1-3 block interior top pits) to break the flat ring contour and top
+  surface. All cutters keep a 3-block roof and 4-block solid wall margin via height-grid lookups; no through-holes.
+  Carved blocks are AIR; heightmap plans stay unchanged (features fail to place on carved surface spots).
 - Periodic flush small ponds on flat benches: grid 28, chance 0.70; validated/shrunk to fit flat patches; water
   level = bench top Y, basin 2-4 blocks deep, sand shore + clay deepest bottom; palms can ring them.
 - `neoforge/worldgen/LayeredPlateauChunkGenerator.java` (codec `sonariaworld:layered_plateau_desert`), biome

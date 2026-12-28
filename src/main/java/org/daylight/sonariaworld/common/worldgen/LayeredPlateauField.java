@@ -17,8 +17,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * nested, so lower footprints automatically contain higher ones while each contour has its own organic shape.
  * Quantised floors have deliberately unequal riser heights (6-16 blocks); selected risers spawn partial
  * intermediate shelves in sparse noise-gated patches at random heights, and flat benches get small dry erosion
- * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. Every column is deterministic
- * for the world seed.</p>
+ * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. A final 3D carve pass adds rare
+ * small caves on plateau cliffs, larger undercut erosion in the central basin, and vertically elongated near-top
+ * cuts that break the flat ring contour without drilling through the mountain. Every column is deterministic for
+ * the world seed.</p>
  */
 public final class LayeredPlateauField {
     public static final int MIN_Y = -64;
@@ -47,6 +49,8 @@ public final class LayeredPlateauField {
     // 0.50, sigma 0.11). Lower density -> rarer patches, same patch scale.
     private static final double NOISE_MEAN = 0.50;
     private static final double NOISE_SIGMA = 0.11;
+    // 3D gradient noise (two-octave remapped) measured over sample volumes: mean ~0.502, sigma ~0.133.
+    private static final double NOISE3_SIGMA = 0.133;
 
     /** Approximate fraction of flat terrace area affected by small-scale dry height erosion. */
     public static final double EROSION_DENSITY = 0.08;
@@ -64,6 +68,32 @@ public final class LayeredPlateauField {
     public static final double SHELF_CORE_DENSITY = 0.04;
     private static final double SHELF_THRESHOLD = noiseThreshold(SHELF_DENSITY);
     private static final double SHELF_PEAK = noiseThreshold(SHELF_CORE_DENSITY);
+
+    // 3D cliff/cave erosion (final generator pass). Noise fields are clamped to [0,1], fixed spatial scale, and use
+    // the same density-quantile threshold idea as the sparse cave windows. Small caves are rare and shallow; the
+    // larger central erosion is confined to the inner basin zone.
+    public static final double SMALL_CAVE_DENSITY = 0.025;
+    public static final double SMALL_CAVE_THRESHOLD = noise3Threshold(SMALL_CAVE_DENSITY);
+    public static final int SMALL_CAVE_DEPTH = 5;
+    public static final double CENTRAL_EROSION_DENSITY = 0.12;
+    public static final double CENTRAL_EROSION_THRESHOLD = noise3Threshold(CENTRAL_EROSION_DENSITY);
+    public static final int CENTRAL_EROSION_DEPTH = 11;
+    // Near the top rim only: vertically elongated 3D erosion (long vertical wavelength, shorter horizontal) that cuts
+    // the ring contour and breaks up the perfectly flat top. Edge grooves stay shallow enough and keep a solid wall
+    // margin so the rim is not sliced apart; interior top pits are only 1-3 blocks deep.
+    public static final double TOP_EROSION_DENSITY = 0.10;
+    public static final double TOP_EROSION_THRESHOLD = noise3Threshold(TOP_EROSION_DENSITY);
+    public static final int TOP_EROSION_MAX_DEPTH = 8;
+    public static final int TOP_EROSION_EDGE_DEPTH = 8;
+    public static final int TOP_EROSION_INTERIOR_DEPTH = 3;
+    public static final int TOP_EROSION_EDGE_REACH = 6;
+    /** Solid blocks kept above every carved cavity (ceiling/roof). */
+    public static final int EROSION_ROOF_THICKNESS = 3;
+    /** Solid blocks kept behind/around every carved voxel so erosion never cuts a through-hole. */
+    public static final int EROSION_WALL_MARGIN = 4;
+    /** Larger than max carve depth + wall margin; used to build a height grid around each chunk. */
+    public static final int EROSION_GRID_MARGIN = 18;
+
     private static final double WARP_AMPLITUDE = 13.0;
 
     private static final long NOISE_SALT = 0x7A11E5EEDL;
@@ -307,8 +337,16 @@ public final class LayeredPlateauField {
         return Math.min(EROSION_MAX_DEPTH, (int) Math.ceil(ramp * EROSION_MAX_DEPTH));
     }
 
+    private static double noise3Threshold(double coverage) {
+        return quantileThreshold(coverage, NOISE3_SIGMA);
+    }
+
     /** Noise value threshold for the upper tail fraction of the [0,1] remapped Perlin noise distribution. */
     private static double noiseThreshold(double coverage) {
+        return quantileThreshold(coverage, NOISE_SIGMA);
+    }
+
+    private static double quantileThreshold(double coverage, double sigma) {
         double targetTail = clamp(coverage, 1.0e-4, 0.5);
         double targetCdf = 1.0 - targetTail;
         // Solve CDF(z) = 1 - coverage for the standard normal, then map z into the remapped noise units.
@@ -323,7 +361,7 @@ public final class LayeredPlateauField {
             }
         }
         double z = (lo + hi) * 0.5;
-        return clamp(NOISE_MEAN + NOISE_SIGMA * z, 0.0, 1.0);
+        return clamp(NOISE_MEAN + sigma * z, 0.0, 1.0);
     }
 
     private static double normalCdf(double z) {
@@ -606,6 +644,249 @@ public final class LayeredPlateauField {
             return roll < 0.35;
         }
         return roll < 0.12;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 3D cliff / cave erosion (used by the generator and previews as a final carving pass)
+    // ---------------------------------------------------------------------------------------------
+
+    /** Small-scale rare cave noise, clamped to [0,1]; horizontal ~11 blocks, vertically ~8 blocks. */
+    public double smallErosionNoise01(int x, int y, int z) {
+        double n1 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.088 + 17.3, y * 0.125 - 9.2, z * 0.088 + 4.7), 0.0, 1.0);
+        double n2 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.205 - 6.1, y * 0.285 + 13.4, z * 0.205 - 21.8), 0.0, 1.0);
+        return clamp(0.80 * n1 + 0.20 * n2, 0.0, 1.0);
+    }
+
+    /** Larger central-basin erosion noise, clamped to [0,1]; horizontal ~25 blocks, vertically ~17 blocks. */
+    public double centralErosionNoise01(int x, int y, int z) {
+        double n1 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.040 + 31.7, y * 0.060 - 12.9, z * 0.040 + 7.3), 0.0, 1.0);
+        double n2 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.095 - 14.2, y * 0.135 + 22.6, z * 0.095 + 3.1), 0.0, 1.0);
+        return clamp(0.72 * n1 + 0.28 * n2, 0.0, 1.0);
+    }
+
+    /**
+     * Near-top erosion noise, clamped to [0,1] and strongly elongated vertically: horizontal wavelength ~12 blocks
+     * (second octave ~6) against vertical wavelength ~62 blocks (second octave ~25).
+     */
+    public double topErosionNoise01(int x, int y, int z) {
+        double n1 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.080 + 81.3, y * 0.016 - 17.4, z * 0.080 - 44.1), 0.0, 1.0);
+        double n2 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.180 - 23.6, y * 0.040 + 9.8, z * 0.180 + 61.2), 0.0, 1.0);
+        return clamp(0.80 * n1 + 0.20 * n2, 0.0, 1.0);
+    }
+
+    /** True inside the shifted inner-basin zone of any nearby plateau lobe (localised larger erosion). */
+    public boolean inCentralZone(int blockX, int blockZ) {
+        double px = blockX + 0.5;
+        double pz = blockZ + 0.5;
+        double wx = warpX(px, pz);
+        double wz = warpZ(px, pz);
+        int minCellX = Math.floorDiv(blockX - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int maxCellX = Math.floorDiv(blockX + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int minCellZ = Math.floorDiv(blockZ - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int maxCellZ = Math.floorDiv(blockZ + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        for (int cx = minCellX; cx <= maxCellX; cx++) {
+            for (int cz = minCellZ; cz <= maxCellZ; cz++) {
+                PlateauSite site = siteAt(cx, cz);
+                if (site == null) {
+                    continue;
+                }
+                double sdx = px - site.centerX;
+                double sdz = pz - site.centerZ;
+                if (sdx * sdx + sdz * sdz > site.reach * site.reach) {
+                    continue;
+                }
+                for (Lobe lobe : site.lobes) {
+                    double dx = wx - lobe.innerCenterX;
+                    double dz = wz - lobe.innerCenterZ;
+                    double u = dx * lobe.innerCos + dz * lobe.innerSin;
+                    double v = -dx * lobe.innerSin + dz * lobe.innerCos;
+                    double qx = u / lobe.innerRadius;
+                    double qy = v / (lobe.innerRadius * lobe.innerAspect);
+                    if (qx * qx + qy * qy < 1.30 * 1.30) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** True for columns on the top two main terrace levels of a nearby plateau lobe (near-top erosion zone). */
+    public boolean inTopZone(int blockX, int blockZ, int topSolid) {
+        double px = blockX + 0.5;
+        double pz = blockZ + 0.5;
+        int minCellX = Math.floorDiv(blockX - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int maxCellX = Math.floorDiv(blockX + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int minCellZ = Math.floorDiv(blockZ - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        int maxCellZ = Math.floorDiv(blockZ + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
+        for (int cx = minCellX; cx <= maxCellX; cx++) {
+            for (int cz = minCellZ; cz <= maxCellZ; cz++) {
+                PlateauSite site = siteAt(cx, cz);
+                if (site == null) {
+                    continue;
+                }
+                double sdx = px - site.centerX;
+                double sdz = pz - site.centerZ;
+                if (sdx * sdx + sdz * sdz > site.reach * site.reach) {
+                    continue;
+                }
+                for (Lobe lobe : site.lobes) {
+                    int upperStart = lobe.levelY[Math.max(1, lobe.levels - 1)];
+                    if (topSolid < upperStart) {
+                        continue;
+                    }
+                    double dx = px - lobe.centerX;
+                    double dz = pz - lobe.centerZ;
+                    double bound = lobe.radius * Math.max(1.0, lobe.aspect) * 1.50;
+                    if (dx * dx + dz * dz <= bound * bound) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Final 3D carve test for a terrace rock voxel.
+     *
+     * <p>Three layers: (a) near the top only, vertically elongated erosion cuts the ring contour and makes the top
+     * surface uneven (shallow pits interior, deeper edge grooves with a solid wall margin); (b) central-basin larger
+     * erosion undercuts walls/ceilings inward; (c) rare small-scale cave erosion everywhere on terrace cliffs. Every
+     * cutter scans the local height grid for the nearest opening, caps its reach, and requires a solid wall margin
+     * behind/ahead so a mountain is never drilled through; a solid roof thickness is always kept above cave cuts.</p>
+     */
+    public boolean carvesAt(int x, int y, int z, ColumnPlan plan, boolean centralZone, boolean topZone, CarveGrid grid) {
+        if (!plan.terrace() || plan.pond() || plan.pondShore()) {
+            return false;
+        }
+        int top = plan.topSolid();
+        if (y > top || y < plan.groundY() + 2 || y < MIN_Y || y > MAX_Y) {
+            return false;
+        }
+        if (grid.height(x, z) < y) {
+            return false;
+        }
+        int depthFromTop = top - y;
+
+        // (a) Near-top vertically elongated erosion only.
+        if (topZone && depthFromTop < TOP_EROSION_MAX_DEPTH) {
+            if (topErosionNoise01(x, y, z) > TOP_EROSION_THRESHOLD) {
+                if (depthFromTop < TOP_EROSION_INTERIOR_DEPTH) {
+                    return true;
+                }
+                if (depthFromTop < TOP_EROSION_EDGE_DEPTH) {
+                    int[] open = nearestOpen(grid, x, z, y, TOP_EROSION_EDGE_REACH);
+                    if (open != null && hasSolidBehind(grid, x, z, y, open[0], open[1])) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // (b)+(c) Cave/undercut erosion below the top surface with roof separation.
+        int roof = EROSION_ROOF_THICKNESS;
+        int maxCaveY = topZone ? top - TOP_EROSION_MAX_DEPTH - roof : top - roof;
+        if (y > maxCaveY || grid.height(x, z) < y + roof) {
+            return false;
+        }
+        int maxDepth = 0;
+        if (smallErosionNoise01(x, y, z) > SMALL_CAVE_THRESHOLD) {
+            maxDepth = SMALL_CAVE_DEPTH;
+        }
+        if (centralZone && centralErosionNoise01(x, y, z) > CENTRAL_EROSION_THRESHOLD) {
+            maxDepth = Math.max(maxDepth, CENTRAL_EROSION_DEPTH);
+        }
+        if (maxDepth <= 0) {
+            return false;
+        }
+        int[] open = nearestOpen(grid, x, z, y, maxDepth);
+        if (open == null) {
+            return false;
+        }
+        return hasSolidBehind(grid, x, z, y, open[0], open[1]);
+    }
+
+    /** Offset of the nearest open (height &lt; y) column within maxRadius, or null. Result is {dx, dz}. */
+    private static int[] nearestOpen(CarveGrid grid, int x, int z, int y, int maxRadius) {
+        int bestD2 = Integer.MAX_VALUE;
+        int bestDx = 0;
+        int bestDz = 0;
+        int r2 = maxRadius * maxRadius;
+        for (int dx = -maxRadius; dx <= maxRadius; dx++) {
+            for (int dz = -maxRadius; dz <= maxRadius; dz++) {
+                int d2 = dx * dx + dz * dz;
+                if (d2 == 0 || d2 > r2 || d2 >= bestD2) {
+                    continue;
+                }
+                if (grid.height(x + dx, z + dz) < y) {
+                    bestD2 = d2;
+                    bestDx = dx;
+                    bestDz = dz;
+                }
+            }
+        }
+        if (bestD2 == Integer.MAX_VALUE) {
+            return null;
+        }
+        return new int[]{bestDx, bestDz};
+    }
+
+    /** True if a fan of rays opposite the opening stays solid for the wall margin (prevents through-holes/slices). */
+    private static boolean hasSolidBehind(CarveGrid grid, int x, int z, int y, int openDx, int openDz) {
+        double len = Math.sqrt(openDx * openDx + openDz * openDz);
+        if (len < 1.0e-6) {
+            return false;
+        }
+        double bx = -openDx / len;
+        double bz = -openDz / len;
+        double[] fan = {-1.05, -0.52, 0.0, 0.52, 1.05};
+        for (double angle : fan) {
+            double c = Math.cos(angle);
+            double s = Math.sin(angle);
+            double rx = bx * c - bz * s;
+            double rz = bx * s + bz * c;
+            for (int d = 1; d <= EROSION_WALL_MARGIN; d++) {
+                int sx = (int) Math.round(x + rx * d);
+                int sz = (int) Math.round(z + rz * d);
+                if (grid.height(sx, sz) < y) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Local pre-3D-erosion terrace top height grid around a chunk, cached for carve tests. */
+    public static final class CarveGrid {
+        final int minX;
+        final int minZ;
+        final int maxX;
+        final int maxZ;
+        final int nz;
+        final int[] heights;
+
+        public CarveGrid(LayeredPlateauField field, int minX, int minZ, int maxX, int maxZ) {
+            this.minX = minX;
+            this.minZ = minZ;
+            this.maxX = maxX;
+            this.maxZ = maxZ;
+            int nx = Math.max(1, maxX - minX + 1);
+            this.nz = Math.max(1, maxZ - minZ + 1);
+            this.heights = new int[nx * this.nz];
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    this.heights[(x - minX) * this.nz + (z - minZ)] = field.surfaceWithoutPonds(x, z).topSolid();
+                }
+            }
+        }
+
+        public int height(int x, int z) {
+            if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) {
+                return Integer.MIN_VALUE;
+            }
+            return this.heights[(x - this.minX) * this.nz + (z - this.minZ)];
+        }
     }
 
     // ---------------------------------------------------------------------------------------------

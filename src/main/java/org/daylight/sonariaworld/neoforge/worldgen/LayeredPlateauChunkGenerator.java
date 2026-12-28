@@ -51,6 +51,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     );
 
     private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
+    private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
     public LayeredPlateauChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
@@ -123,7 +124,11 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
+        int maxX = minX + 15;
+        int maxZ = minZ + 15;
         BlockPos.MutableBlockPos postPos = new BlockPos.MutableBlockPos();
+        LayeredPlateauField.ColumnPlan[][] plans = new LayeredPlateauField.ColumnPlan[16][16];
+        boolean hasTerrace = false;
 
         LevelChunkSection[] sections = chunk.getSections();
         for (LevelChunkSection section : sections) {
@@ -135,6 +140,10 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 for (int lz = 0; lz < 16; lz++) {
                     int z = minZ + lz;
                     LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+                    plans[lx][lz] = plan;
+                    if (plan.terrace() && !plan.pond() && !plan.pondShore()) {
+                        hasTerrace = true;
+                    }
                     int top = plan.topSolid();
                     int waterLevel = plan.waterLevel();
                     int fillTo = Math.max(top, waterLevel == Integer.MIN_VALUE ? top : waterLevel);
@@ -147,6 +156,35 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                             ArchDesertChunkGenerator.blockState(material), FALLBACK);
                         if (material == LayeredPlateauField.WATER) {
                             chunk.markPosForPostProcessing(postPos.set(x, y, z));
+                        }
+                    }
+                }
+            }
+
+            // Final 3D erosion pass: rare small caves on plateau cliffs, larger undercut erosion in the central
+            // basin, and vertically elongated near-top erosion that cuts the ring contour and breaks up the flat top.
+            if (hasTerrace) {
+                int margin = LayeredPlateauField.EROSION_GRID_MARGIN;
+                LayeredPlateauField.CarveGrid grid = new LayeredPlateauField.CarveGrid(
+                    field, minX - margin, minZ - margin, maxX + margin, maxZ + margin);
+                int maxDepth = Math.max(LayeredPlateauField.CENTRAL_EROSION_DEPTH,
+                    LayeredPlateauField.TOP_EROSION_MAX_DEPTH);
+                for (int lx = 0; lx < 16; lx++) {
+                    int x = minX + lx;
+                    for (int lz = 0; lz < 16; lz++) {
+                        int z = minZ + lz;
+                        LayeredPlateauField.ColumnPlan plan = plans[lx][lz];
+                        if (!plan.terrace() || plan.pond() || plan.pondShore()) {
+                            continue;
+                        }
+                        int top = plan.topSolid();
+                        int yMin = Math.max(plan.groundY() + 2, top - maxDepth);
+                        boolean centralZone = field.inCentralZone(x, z);
+                        boolean topZone = field.inTopZone(x, z, top);
+                        for (int y = yMin; y <= top; y++) {
+                            if (field.carvesAt(x, y, z, plan, centralZone, topZone, grid)) {
+                                setBlock(chunk, sections, lx, y, lz, AIR, FALLBACK);
+                            }
                         }
                     }
                 }
