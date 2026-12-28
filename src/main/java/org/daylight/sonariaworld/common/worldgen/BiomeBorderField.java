@@ -3,7 +3,7 @@ package org.daylight.sonariaworld.common.worldgen;
 /**
  * Vanilla-like climate-space biome layout and border metric for the combined all-biomes world.
  *
- * <p>Six octaves of climate noise (broad 680/230-block waves, a 64-block ragged-edge wave and 34/17/8-block
+ * <p>Seven octaves of climate noise (broad 680/230-block waves, a 64-block ragged-edge wave and 34/17/8/4-block
  * jagged-border waves) form a continuous 2D climate point at every world column. Mod biomes are assigned deterministic centres around a circle in climate
  * space (one per loaded mod biome, so future biomes automatically participate) and each column picks the nearest
  * centre, similar to vanilla multi-noise biome placement. This yields irregular natural contours with no grid cells
@@ -19,18 +19,20 @@ public final class BiomeBorderField {
     private static final double FREQ4 = 1.0 / 34.0;
     private static final double FREQ5 = 1.0 / 17.0;
     private static final double FREQ6 = 1.0 / 8.0;
-    private static final double WEIGHT1 = 0.6038208;
-    private static final double WEIGHT2 = 0.2348192;
-    private static final double WEIGHT3 = 0.11436;
+    private static final double FREQ7 = 1.0 / 4.0;
+    private static final double WEIGHT1 = 0.5962176;
+    private static final double WEIGHT2 = 0.2318624;
+    private static final double WEIGHT3 = 0.11292;
     private static final double WEIGHT4 = 0.028;
-    private static final double WEIGHT5 = 0.014;
-    private static final double WEIGHT6 = 0.005;
+    private static final double WEIGHT5 = 0.016;
+    private static final double WEIGHT6 = 0.009;
+    private static final double WEIGHT7 = 0.006;
     private static final double CENTER_RADIUS = 0.58;
     private static final double CENTER_ROTATION = 0.65;
 
     private static volatile int biomeCount = 1;
 
-    private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[24]);
+    private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[28]);
 
     private BiomeBorderField() {
     }
@@ -64,7 +66,8 @@ public final class BiomeBorderField {
             + WEIGHT3 * valueNoise(x * FREQ3 + 3.1, z * FREQ3 - 5.7)
             + WEIGHT4 * valueNoise(x * FREQ4 + 7.9, z * FREQ4 - 2.6)
             + WEIGHT5 * valueNoise(x * FREQ5 + 11.07, z * FREQ5 - 4.33)
-            + WEIGHT6 * valueNoise(x * FREQ6 + 14.24, z * FREQ6 - 6.06);
+            + WEIGHT6 * valueNoise(x * FREQ6 + 14.24, z * FREQ6 - 6.06)
+            + WEIGHT7 * valueNoise(x * FREQ7 + 17.41, z * FREQ7 - 7.79);
     }
 
     private static double climateB(double x, double z) {
@@ -73,7 +76,8 @@ public final class BiomeBorderField {
             + WEIGHT3 * valueNoise(x * FREQ3 - 14.2, z * FREQ3 + 8.9)
             + WEIGHT4 * valueNoise(x * FREQ4 - 11.3, z * FREQ4 + 5.5)
             + WEIGHT5 * valueNoise(x * FREQ5 - 13.71, z * FREQ5 + 6.79)
-            + WEIGHT6 * valueNoise(x * FREQ6 - 16.12, z * FREQ6 + 8.08);
+            + WEIGHT6 * valueNoise(x * FREQ6 - 16.12, z * FREQ6 + 8.08)
+            + WEIGHT7 * valueNoise(x * FREQ7 - 18.53, z * FREQ7 + 9.37);
     }
 
     /** Writes [a, b, da/dx, da/dz, db/dx, db/dz] into {@code out}. */
@@ -84,22 +88,30 @@ public final class BiomeBorderField {
         double a4 = valueNoiseD(x * FREQ4 + 7.9, z * FREQ4 - 2.6, out, 12);
         double a5 = valueNoiseD(x * FREQ5 + 11.07, z * FREQ5 - 4.33, out, 16);
         double a6 = valueNoiseD(x * FREQ6 + 14.24, z * FREQ6 - 6.06, out, 20);
+        double a7 = valueNoiseD(x * FREQ7 + 17.41, z * FREQ7 - 7.79, out, 24);
         double b1 = valueNoiseD(x * FREQ1 - 31.7, z * FREQ1 + 21.3, out, 4);
         double b2 = valueNoiseD(x * FREQ2 + 9.6, z * FREQ2 - 3.2, out, 6);
         double b3 = valueNoiseD(x * FREQ3 - 14.2, z * FREQ3 + 8.9, out, 10);
         double b4 = valueNoiseD(x * FREQ4 - 11.3, z * FREQ4 + 5.5, out, 14);
         double b5 = valueNoiseD(x * FREQ5 - 13.71, z * FREQ5 + 6.79, out, 18);
         double b6 = valueNoiseD(x * FREQ6 - 16.12, z * FREQ6 + 8.08, out, 22);
-        double a = WEIGHT1 * a1 + WEIGHT2 * a2 + WEIGHT3 * a3 + WEIGHT4 * a4 + WEIGHT5 * a5 + WEIGHT6 * a6;
-        double b = WEIGHT1 * b1 + WEIGHT2 * b2 + WEIGHT3 * b3 + WEIGHT4 * b4 + WEIGHT5 * b5 + WEIGHT6 * b6;
+        double b7 = valueNoiseD(x * FREQ7 - 18.53, z * FREQ7 + 9.37, out, 26);
+        double a = WEIGHT1 * a1 + WEIGHT2 * a2 + WEIGHT3 * a3 + WEIGHT4 * a4 + WEIGHT5 * a5 + WEIGHT6 * a6
+            + WEIGHT7 * a7;
+        double b = WEIGHT1 * b1 + WEIGHT2 * b2 + WEIGHT3 * b3 + WEIGHT4 * b4 + WEIGHT5 * b5 + WEIGHT6 * b6
+            + WEIGHT7 * b7;
         double adxLow = WEIGHT1 * FREQ1 * out[0] + WEIGHT2 * FREQ2 * out[2] + WEIGHT3 * FREQ3 * out[8];
         double adzLow = WEIGHT1 * FREQ1 * out[1] + WEIGHT2 * FREQ2 * out[3] + WEIGHT3 * FREQ3 * out[9];
         double bdxLow = WEIGHT1 * FREQ1 * out[4] + WEIGHT2 * FREQ2 * out[6] + WEIGHT3 * FREQ3 * out[10];
         double bdzLow = WEIGHT1 * FREQ1 * out[5] + WEIGHT2 * FREQ2 * out[7] + WEIGHT3 * FREQ3 * out[11];
-        double adx = adxLow + WEIGHT4 * FREQ4 * out[12] + WEIGHT5 * FREQ5 * out[16] + WEIGHT6 * FREQ6 * out[20];
-        double adz = adzLow + WEIGHT4 * FREQ4 * out[13] + WEIGHT5 * FREQ5 * out[17] + WEIGHT6 * FREQ6 * out[21];
-        double bdx = bdxLow + WEIGHT4 * FREQ4 * out[14] + WEIGHT5 * FREQ5 * out[18] + WEIGHT6 * FREQ6 * out[22];
-        double bdz = bdzLow + WEIGHT4 * FREQ4 * out[15] + WEIGHT5 * FREQ5 * out[19] + WEIGHT6 * FREQ6 * out[23];
+        double adx = adxLow + WEIGHT4 * FREQ4 * out[12] + WEIGHT5 * FREQ5 * out[16] + WEIGHT6 * FREQ6 * out[20]
+            + WEIGHT7 * FREQ7 * out[24];
+        double adz = adzLow + WEIGHT4 * FREQ4 * out[13] + WEIGHT5 * FREQ5 * out[17] + WEIGHT6 * FREQ6 * out[21]
+            + WEIGHT7 * FREQ7 * out[25];
+        double bdx = bdxLow + WEIGHT4 * FREQ4 * out[14] + WEIGHT5 * FREQ5 * out[18] + WEIGHT6 * FREQ6 * out[22]
+            + WEIGHT7 * FREQ7 * out[26];
+        double bdz = bdzLow + WEIGHT4 * FREQ4 * out[15] + WEIGHT5 * FREQ5 * out[19] + WEIGHT6 * FREQ6 * out[23]
+            + WEIGHT7 * FREQ7 * out[27];
         out[0] = a;
         out[1] = b;
         out[2] = adx;

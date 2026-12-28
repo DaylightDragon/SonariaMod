@@ -34,9 +34,11 @@ public final class RiverField {
     public static final double RIVER_CHANCE = 0.64;
     public static final double OUTLET_CHANCE = 0.42;
     public static final double BRIDGE_CHANCE = 0.14;
-    public static final double RIVER_BASIN_CHANCE = 0.45;
+    public static final double RIVER_BASIN_CHANCE = 0.50;
     private static final int RIVER_SAMPLES = 25;
+    private static final int RIVER_WIDTH_SAMPLES = 81;
     private static final int OUTLET_SAMPLES = 21;
+    private static final int OUTLET_WIDTH_SAMPLES = 41;
     private static final double TAU = Math.PI * 2.0;
 
     private static final long LAKE_SALT = 0x51E1A9D3L;
@@ -283,13 +285,24 @@ public final class RiverField {
             double w = smoothstep(0.0, 0.58, t);
             surface[i] = lake.waterY + (raw - lake.waterY) * w;
         }
-        double baseWidth = 1.65 + rng.nextDouble() * 1.55;
+        double baseWidth = 1.60 + rng.nextDouble() * 1.60;
         limitSurfaceSlope(surface, length);
-        double[] widths = this.buildRiverWidths(rng, n, baseWidth, length, false, null);
+        double[] widths = this.buildRiverWidths(rng, OUTLET_WIDTH_SAMPLES, baseWidth, length, false, null);
         return new River(-1L, -1L, xs, zs, surface, widths, lake.waterY, null);
     }
 
     /** Builds a smoothly meandering polyline with several random heading oscillations and resamples it evenly. */
+    /** Linear lookup into a per-course profile array by normalised course position t in [0, 1]. */
+    private static double sampleArray(double[] values, double t) {
+        double p = clamp(t, 0.0, 1.0) * (values.length - 1);
+        int i = (int) Math.floor(p);
+        if (i >= values.length - 1) {
+            return values[values.length - 1];
+        }
+        double f = p - i;
+        return values[i] + (values[i + 1] - values[i]) * f;
+    }
+
     /**
      * Limits vertical change along the water profile to <1 block per block of course, so adjacent columns differ by
      * at most one water level (allows clean pre-baked lip water states without fluid updates).
@@ -369,18 +382,19 @@ public final class RiverField {
         double trend = (rng.nextDouble() * 2.0 - 1.0) * 0.32;
         boolean basin = allowBasin && rng.nextDouble() < RIVER_BASIN_CHANCE;
         double basinT = 0.22 + rng.nextDouble() * 0.56;
-        double basinHalfLenBlocks = 16.0 + rng.nextDouble() * 24.0;
+        double basinHalfLenBlocks = 15.0 + rng.nextDouble() * 25.0;
         double basinHalfT = basinHalfLenBlocks / Math.max(40.0, length);
-        double basinRadius = 6.0 + rng.nextDouble() * 10.0;
+        double basinRadius = 5.5 + rng.nextDouble() * 11.5;
         double basinSkew = (rng.nextDouble() * 2.0 - 1.0) * 0.30;
         double[] widths = new double[samples];
         for (int i = 0; i < samples; i++) {
             double t = i / (double) (samples - 1);
             double s = t * length;
-            double endFade = 0.76 + 0.24 * smoothstep(0.0, 0.09, Math.min(t, 1.0 - t));
-            double v1 = clamp(0.5 + 0.5 * this.noise.noise2(s * 0.042 + off1x, off1z + s * 0.014), 0.0, 1.0);
-            double v2 = clamp(0.5 + 0.5 * this.noise.noise2(s * 0.105 + off2x, off2z - s * 0.020), 0.0, 1.0);
-            double var = 0.62 + 0.58 * v1 + 0.28 * v2;
+            double endFade = 0.75 + 0.25 * smoothstep(0.0, 0.09, Math.min(t, 1.0 - t));
+            double v1 = clamp(0.5 + 0.5 * this.noise.noise2(s * 0.032 + off1x, off1z + s * 0.010), 0.0, 1.0);
+            double v2 = clamp(0.5 + 0.5 * this.noise.noise2(s * 0.075 + off2x, off2z - s * 0.015), 0.0, 1.0);
+            double v3 = clamp(0.5 + 0.5 * this.noise.noise2(s * 0.130 + off3x, off3z + s * 0.020), 0.0, 1.0);
+            double var = 0.38 + 0.58 * v1 + 0.36 * v2 + 0.24 * v3;
             double trendFactor = 1.0 + trend * (t - 0.5);
             double hw = baseWidth * endFade * var * trendFactor;
             double mask = 0.0;
@@ -478,22 +492,24 @@ public final class RiverField {
             surface[i] = raw[i] - this.riverSurfaceOffset(xs[i], zs[i], surfaceOffX, surfaceOffZ);
         }
         double widthRoll = rng.nextDouble();
-        double baseWidth = widthRoll < 0.50 ? 1.8 + rng.nextDouble() * 1.0
-            : (widthRoll < 0.85 ? 2.8 + rng.nextDouble() * 1.4 : 4.2 + rng.nextDouble() * 1.6);
-        double[] basinMask = new double[n];
-        double[] width = this.buildRiverWidths(rng, n, baseWidth, length, true, basinMask);
+        double baseWidth = widthRoll < 0.50 ? 1.7 + rng.nextDouble() * 1.0
+            : (widthRoll < 0.85 ? 2.7 + rng.nextDouble() * 1.6 : 4.3 + rng.nextDouble() * 1.7);
+        double[] basinMask = new double[RIVER_WIDTH_SAMPLES];
+        double[] width = this.buildRiverWidths(rng, RIVER_WIDTH_SAMPLES, baseWidth, length, true, basinMask);
         int basinCenter = -1;
         double bestMask = 0.0;
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < basinMask.length; i++) {
             if (basinMask[i] > bestMask) {
                 bestMask = basinMask[i];
                 basinCenter = i;
             }
         }
         if (basinCenter >= 0 && bestMask > 0.35) {
-            double lakeLevel = surface[basinCenter];
+            double lakeT = basinCenter / (double) (basinMask.length - 1);
+            double lakeLevel = sampleArray(surface, lakeT);
             for (int i = 0; i < n; i++) {
-                double m = 0.82 * basinMask[i];
+                double t = i / (double) (n - 1);
+                double m = 0.82 * sampleArray(basinMask, t);
                 surface[i] = surface[i] * (1.0 - m) + lakeLevel * m;
             }
         }
@@ -513,7 +529,7 @@ public final class RiverField {
     private RiverBridge createBridge(River river, SiteRandom rng) {
         int idx = 6 + (int) Math.floor(rng.nextDouble() * 6.0);
         idx = Math.min(river.xs.length - 2, Math.max(1, idx));
-        double width = river.widths[idx];
+        double width = river.widthAtT(idx / (double) (river.xs.length - 1));
         if (width > 4.7 || width < 1.5) {
             return null;
         }
@@ -571,9 +587,11 @@ public final class RiverField {
                 x1 = Math.max(x1, xs[i]);
                 z0 = Math.min(z0, zs[i]);
                 z1 = Math.max(z1, zs[i]);
-                maxW = Math.max(maxW, widths[i]);
                 maxS = Math.max(maxS, surface[i]);
                 minS = Math.min(minS, surface[i]);
+            }
+            for (double width : widths) {
+                maxW = Math.max(maxW, width);
             }
             double pad = maxW * 2.4 + 12.0;
             this.minX = x0 - pad;
@@ -582,6 +600,10 @@ public final class RiverField {
             this.maxZ = z1 + pad;
             this.minY = minS - 9.0;
             this.maxY = maxS + 9.0;
+        }
+
+        double widthAtT(double t) {
+            return sampleArray(this.widths, t);
         }
 
         private ColumnSample sampleAt(double px, double pz) {
@@ -610,7 +632,8 @@ public final class RiverField {
                 }
             }
             double d = Math.sqrt(bestD2);
-            double hw = this.widths[bestSeg] + (this.widths[bestSeg + 1] - this.widths[bestSeg]) * bestT;
+            double globalT = (bestSeg + bestT) / segments;
+            double hw = sampleArray(this.widths, globalT);
             double surf = this.surface[bestSeg] + (this.surface[bestSeg + 1] - this.surface[bestSeg]) * bestT;
             double bankExtra = 4.5 + Math.min(hw, 4.2) * 1.4 + Math.max(0.0, hw - 4.2) * 0.5;
             // Wider lake-like stretches get an irregular, noise-warped shoreline instead of a smooth crescent.

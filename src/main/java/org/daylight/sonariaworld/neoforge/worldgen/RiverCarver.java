@@ -321,15 +321,18 @@ public final class RiverCarver {
         double roll = (h >>> 11) * 0x1.0p-53;
         if (style == BankStyle.FOREST) {
             if (roll < 0.42) {
-                return SAND;
-            }
-            if (roll < 0.72) {
                 return GRAVEL;
             }
-            if (roll < 0.90) {
+            if (roll < 0.66) {
                 return CLAY;
             }
-            return MUD;
+            if (roll < 0.86) {
+                return MUD;
+            }
+            if (roll < 0.96) {
+                return COARSE_DIRT;
+            }
+            return SAND;
         }
         if (roll < 0.68) {
             return SAND;
@@ -379,13 +382,31 @@ public final class RiverCarver {
     private static BlockState shoreBlock(long seed, int x, int z, BankStyle style) {
         long h = mix(seed ^ 0x0BAA4C0L, x, z, 0L);
         double roll = (h >>> 11) * 0x1.0p-53;
+        if (style == BankStyle.FOREST) {
+            if (roll < 0.34) {
+                return GRAVEL;
+            }
+            if (roll < 0.58) {
+                return CLAY;
+            }
+            if (roll < 0.80) {
+                return MUD;
+            }
+            if (roll < 0.92) {
+                return COARSE_DIRT;
+            }
+            if (roll < 0.97) {
+                return MOSS;
+            }
+            return SAND;
+        }
         if (roll < 0.62) {
             return SAND;
         }
         if (roll < 0.88) {
             return GRAVEL;
         }
-        return style == BankStyle.FOREST ? CLAY : SANDSTONE;
+        return SANDSTONE;
     }
 
     private static BlockState bankTopBlock(BankStyle style, int x, int z) {

@@ -645,12 +645,11 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   stay disabled via the same empty flat structure state. Spawn origin delegates to the Arch calm-spawn search when
   region (0,0) is Arch, otherwise uses chunk (8,8) inside that region.
 - **Organic biome layout and seamless borders:** `BiomeBorderField` replaces the old grid entirely with a
-  vanilla-like climate-space layout: six climate-noise octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
-  `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`; weights 0.6038208/0.2348192/0.11436/0.028/0.014/0.005) map every
-  column to 2D climate space; the 64-block octave forms lobes and the 34/17/8-block octaves add multi-scale random
-  notches/hooks/jerks along the border instead of a clean curve. Tuned on a 768x768 block sample: no detached biome
-  islands smaller than 128 blocks (smallest detached island 169 blocks, avg ~930). Deterministic biome
-  centres are placed around a circle (radius 0.58) for
+  vanilla-like climate-space layout: seven climate-noise octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
+  `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`; weights
+  0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006) map every column to 2D climate space; the 64-block octave
+  forms lobes while the 34/17/8/4-block octaves add multi-scale fine jagged notches/hooks/jerks along the border.
+  Deterministic biome centres are placed around a circle (radius 0.58) for
   each currently loaded mod biome and the nearest centre wins. This gives irregular organic regions/islands with no
   grid and no chunk alignment. `AllModBiomesBiomeSource.biomeAtQuart` samples each 4x4 quart-cell centre; the same
   climate contour is also evaluated continuously per block (`biomeAtBlockSmooth`) for surface materials, so the
@@ -747,17 +746,18 @@ uses Minecraft's biome tint path and can follow its palette.
   - **Finite rivers** on `RIVER_CELL=384`, chance `0.64*density` (fewer rivers per area than before, but each much
     longer: 180..340 blocks, ~25 arc-uniform vertices): procedural multi-octave heading meander (three sinusoidal
     heading modes + drift, resampled evenly) gives varied asymmetric bends/elbows instead of a two-bend cubic. Width
-    varies strongly along the course: base half-width 1.8..5.8 (50% 1.8..2.8, 35% 2.8..4.2, 15% 4.2..5.8) times
-    multi-scale longitudinal pools/riffles noise (`0.62..1.48`) and a gentle downstream trend, with rounded ends.
-    `RIVER_BASIN_CHANCE=0.45` of rivers swell over a 32..80 block stretch into a whole lake-like basin (+6..16
-    half-width, up to ~40 blocks across; skewed, noisy lobes, irregular noise-warped shoreline); its water plane
+    varies strongly along the course: base half-width 1.7..6.0 (50% 1.7..2.7, 35% 2.7..4.3, 15% 4.3..6.0) times an
+    81-point longitudinal width profile with three noise scales (`var = 0.38 + 0.58*v1 + 0.36*v2 + 0.24*v3`,
+    ~0.38..1.56x, wavelengths ~31/12/6.5 blocks) plus a gentle downstream trend and 0.75..1 end fade.
+    `RIVER_BASIN_CHANCE=0.50` of rivers swell over a 30..80 block stretch into a whole lake-like basin (+5.5..17
+    half-width, up to ~50 blocks across; skewed, noisy lobes, irregular noise-warped shoreline); its water plane
     blends 82% toward one level instead of sloping through the bulge. Depth matches width: 2 blocks in narrow reaches
     up to 8 blocks (capped) in wide lake basins/large pools (`~1.15 + 0.42*hw + noise`), and islands appear only in
     wide stretches (`hw >= 3.6`). Water surface per vertex = smoothed terrain height - smoothly varying offset
     `0.85..2.2` blocks; no fixed `WATER_Y`. Rivers may cross biome borders rather than being clamped inside a biome.
-  - **Lake outlets** (`OUTLET_CHANCE=0.42*density`): narrow meandering rivers (52..110 blocks, varied width, no
-    basin) flowing out of a lake; surface starts exactly at the flat lake level and blends smoothly over the first
-    ~58% of the outlet toward local terrain-based river level. Independent river-lake connections; lakes/rivers
+  - **Lake outlets** (`OUTLET_CHANCE=0.42*density`): narrow meandering rivers (52..110 blocks, 41-point varied
+    width, no basin) flowing out of a lake; surface starts exactly at the flat lake level and blends smoothly over the
+    first ~58% of the outlet toward local terrain-based river level. Independent river-lake connections; lakes/rivers
     otherwise remain separate features.
   - `Density` is 1.0 in Redwoods/standalone Redwoods, but only 0.25 in Arch/Layered desert regions of `all_biomes`,
     so hydrology is common in forest and present but rarer in deserts. `TerrainHeight` in combined mode uses Redwoods base height
@@ -765,7 +765,10 @@ uses Minecraft's biome tint path and can follow its palette.
     abysses; river banks use tapered `bankExtra = 4.5 + min(hw,4.2)*1.4 + max(0,hw-4.2)*0.5` and `RiverCarver`
     cuts/fills smooth slopes preserving
     style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone) with shoreY = waterY so banks are often flush
-    with the water instead of one block higher. River water profiles are slope-capped (`limitSurfaceSlope`, 0.85
+    with the water instead of one block higher. Forest river palettes avoid bright sand: forest beds are 42% gravel /
+    24% clay / 20% mud / 10% coarse dirt / 4% sand, forest inner shores 34% gravel / 24% clay / 22% mud / 12% coarse
+    dirt / 5% moss / 3% sand (grass/podzol/moss/coarse bank tops and dirt bank fill); desert keeps sand/sandstone.
+    River water profiles are slope-capped (`limitSurfaceSlope`, 0.85
     blocks/block) so neighbouring water columns differ by at most one water level. `RiverCarver` builds a 20x20
     sample grid per chunk (margin 2) and pre-bakes terrain-following height transitions without relying on fluid
     updates: every source-adjacent air cell at the same Y above lower water becomes the vanilla post-update state —

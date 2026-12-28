@@ -146,9 +146,10 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big
   radius 15..24; one flat water level per lake from median rim terrain -1; lake islands); finite meandering rivers on
   `RIVER_CELL=384` chance 0.64*density (fewer but much longer: 180..340 blocks, ~25 arc-uniform vertices;
-  multi-octave sinusoidal heading meander + drift resampled evenly; width half-width base 1.8..5.8 modulated strongly
-  along course by pools/riffles noise 0.62..1.48 + downstream trend; `RIVER_BASIN_CHANCE=0.45` swell into a 32..80
-  block lake-like basin, +6..16 half-width up to ~40 blocks across, skewed noisy lobes, flattened water plane;
+  multi-octave sinusoidal heading meander + drift resampled evenly; width half-width base 1.7..6.0 modulated strongly
+  along course by an 81-point 3-scale profile `0.38+0.58v1+0.36v2+0.24v3` (~0.38..1.56x, wavelengths ~31/12/6.5)
+  + downstream trend + 0.75..1 end fade; `RIVER_BASIN_CHANCE=0.50` swell into a 30..80 block lake-like basin,
+  +5.5..17 half-width up to ~50 blocks across, skewed noisy lobes, flattened water plane;
   depth from `~1.15+0.42*hw+noise` 2..8 matching width, islands only where hw>=3.6; water surface follows smoothed
   local terrain minus 0.85..2.2 offset); lake outlets chance 0.42*density (52..110 blocks, varied width, meander)
   start at flat lake level and blend smoothly to terrain-based river level over ~58% of outlet length (lake-river
@@ -160,12 +161,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   source-adjacent air at the same Y above lower water becomes flowing block `LEVEL=1` (one higher source) or a
   source block (>=2 higher sources, iterative bootstrap for corner variants); banks are raised to at least the
   highest nearby water level within 5x5 so lip water never hangs over land. `RiverCarver` cuts/fills smooth banks
-  (tapered `bankExtra`), forest/desert surfaces; sparse rock
+  (tapered `bankExtra`), forest/desert surfaces; forest beds/shorelines are gravel/clay/mud/coarse-dirt dominated
+  (only 3-4% sand) so forest rivers no longer stand out as sand, desert keeps sand/sandstone; sparse rock
   bridges per standalone river (chance 0.14, narrow vertices only). Standalone desert presets stay river-free.
-- Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses six climate-noise
-  octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, weights
-  0.6038208/0.2348192/0.11436/0.028/0.014/0.005; broad 230/680 regions, 64-block ragged lobes, and multi-scale
-  34/17/8-block random notches/hooks/jerks along the edge; tuned so sampled detached islands stay >=128 blocks);
+- Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses seven climate-noise
+  octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`,
+  weights 0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006; broad 230/680 regions, 64-block ragged lobes and
+  multi-scale 34/17/8/4-block fine notches/hooks/jerks along the edge);
   each loaded mod biome gets a centre on a radius-0.58 circle and the nearest
   centre wins; quart cells sample their centre while surface materials use the same climate contour continuously at
   block resolution (`biomeAtBlockSmooth`) so ground-colour borders are smooth 1-block organic edges, not 4x4 stairs.
