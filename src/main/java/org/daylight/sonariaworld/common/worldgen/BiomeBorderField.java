@@ -3,8 +3,8 @@ package org.daylight.sonariaworld.common.worldgen;
 /**
  * Vanilla-like climate-space biome layout and border metric for the combined all-biomes world.
  *
- * <p>Three smooth climate noises (a broad continental-like wave, a medium shoulder wave and a smaller ragged-edge
- * wave) form a continuous 2D climate point at every world column. Mod biomes are assigned deterministic centres around a circle in climate
+ * <p>Six octaves of climate noise (broad 680/230-block waves, a 64-block ragged-edge wave and 34/17/8-block
+ * jagged-border waves) form a continuous 2D climate point at every world column. Mod biomes are assigned deterministic centres around a circle in climate
  * space (one per loaded mod biome, so future biomes automatically participate) and each column picks the nearest
  * centre, similar to vanilla multi-noise biome placement. This yields irregular natural contours with no grid cells
  * and no chunk alignment. The nearest-vs-second-nearest boundary margin and the analytic climate gradient give an
@@ -16,15 +16,21 @@ public final class BiomeBorderField {
     private static final double FREQ1 = 1.0 / 680.0;
     private static final double FREQ2 = 1.0 / 230.0;
     private static final double FREQ3 = 1.0 / 64.0;
-    private static final double WEIGHT1 = 0.6336;
-    private static final double WEIGHT2 = 0.2464;
-    private static final double WEIGHT3 = 0.12;
+    private static final double FREQ4 = 1.0 / 34.0;
+    private static final double FREQ5 = 1.0 / 17.0;
+    private static final double FREQ6 = 1.0 / 8.0;
+    private static final double WEIGHT1 = 0.6038208;
+    private static final double WEIGHT2 = 0.2348192;
+    private static final double WEIGHT3 = 0.11436;
+    private static final double WEIGHT4 = 0.028;
+    private static final double WEIGHT5 = 0.014;
+    private static final double WEIGHT6 = 0.005;
     private static final double CENTER_RADIUS = 0.58;
     private static final double CENTER_ROTATION = 0.65;
 
     private static volatile int biomeCount = 1;
 
-    private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[12]);
+    private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[24]);
 
     private BiomeBorderField() {
     }
@@ -55,13 +61,19 @@ public final class BiomeBorderField {
     private static double climateA(double x, double z) {
         return WEIGHT1 * valueNoise(x * FREQ1 + 17.3, z * FREQ1 - 8.4)
             + WEIGHT2 * valueNoise(x * FREQ2 - 4.1, z * FREQ2 + 12.7)
-            + WEIGHT3 * valueNoise(x * FREQ3 + 3.1, z * FREQ3 - 5.7);
+            + WEIGHT3 * valueNoise(x * FREQ3 + 3.1, z * FREQ3 - 5.7)
+            + WEIGHT4 * valueNoise(x * FREQ4 + 7.9, z * FREQ4 - 2.6)
+            + WEIGHT5 * valueNoise(x * FREQ5 + 11.07, z * FREQ5 - 4.33)
+            + WEIGHT6 * valueNoise(x * FREQ6 + 14.24, z * FREQ6 - 6.06);
     }
 
     private static double climateB(double x, double z) {
         return WEIGHT1 * valueNoise(x * FREQ1 - 31.7, z * FREQ1 + 21.3)
             + WEIGHT2 * valueNoise(x * FREQ2 + 9.6, z * FREQ2 - 3.2)
-            + WEIGHT3 * valueNoise(x * FREQ3 - 14.2, z * FREQ3 + 8.9);
+            + WEIGHT3 * valueNoise(x * FREQ3 - 14.2, z * FREQ3 + 8.9)
+            + WEIGHT4 * valueNoise(x * FREQ4 - 11.3, z * FREQ4 + 5.5)
+            + WEIGHT5 * valueNoise(x * FREQ5 - 13.71, z * FREQ5 + 6.79)
+            + WEIGHT6 * valueNoise(x * FREQ6 - 16.12, z * FREQ6 + 8.08);
     }
 
     /** Writes [a, b, da/dx, da/dz, db/dx, db/dz] into {@code out}. */
@@ -69,23 +81,36 @@ public final class BiomeBorderField {
         double a1 = valueNoiseD(x * FREQ1 + 17.3, z * FREQ1 - 8.4, out, 0);
         double a2 = valueNoiseD(x * FREQ2 - 4.1, z * FREQ2 + 12.7, out, 2);
         double a3 = valueNoiseD(x * FREQ3 + 3.1, z * FREQ3 - 5.7, out, 8);
+        double a4 = valueNoiseD(x * FREQ4 + 7.9, z * FREQ4 - 2.6, out, 12);
+        double a5 = valueNoiseD(x * FREQ5 + 11.07, z * FREQ5 - 4.33, out, 16);
+        double a6 = valueNoiseD(x * FREQ6 + 14.24, z * FREQ6 - 6.06, out, 20);
         double b1 = valueNoiseD(x * FREQ1 - 31.7, z * FREQ1 + 21.3, out, 4);
         double b2 = valueNoiseD(x * FREQ2 + 9.6, z * FREQ2 - 3.2, out, 6);
         double b3 = valueNoiseD(x * FREQ3 - 14.2, z * FREQ3 + 8.9, out, 10);
-        double a = WEIGHT1 * a1 + WEIGHT2 * a2 + WEIGHT3 * a3;
-        double b = WEIGHT1 * b1 + WEIGHT2 * b2 + WEIGHT3 * b3;
-        double adx = WEIGHT1 * FREQ1 * out[0] + WEIGHT2 * FREQ2 * out[2] + WEIGHT3 * FREQ3 * out[8];
-        double adz = WEIGHT1 * FREQ1 * out[1] + WEIGHT2 * FREQ2 * out[3] + WEIGHT3 * FREQ3 * out[9];
-        double bdx = WEIGHT1 * FREQ1 * out[4] + WEIGHT2 * FREQ2 * out[6] + WEIGHT3 * FREQ3 * out[10];
-        double bdz = WEIGHT1 * FREQ1 * out[5] + WEIGHT2 * FREQ2 * out[7] + WEIGHT3 * FREQ3 * out[11];
+        double b4 = valueNoiseD(x * FREQ4 - 11.3, z * FREQ4 + 5.5, out, 14);
+        double b5 = valueNoiseD(x * FREQ5 - 13.71, z * FREQ5 + 6.79, out, 18);
+        double b6 = valueNoiseD(x * FREQ6 - 16.12, z * FREQ6 + 8.08, out, 22);
+        double a = WEIGHT1 * a1 + WEIGHT2 * a2 + WEIGHT3 * a3 + WEIGHT4 * a4 + WEIGHT5 * a5 + WEIGHT6 * a6;
+        double b = WEIGHT1 * b1 + WEIGHT2 * b2 + WEIGHT3 * b3 + WEIGHT4 * b4 + WEIGHT5 * b5 + WEIGHT6 * b6;
+        double adxLow = WEIGHT1 * FREQ1 * out[0] + WEIGHT2 * FREQ2 * out[2] + WEIGHT3 * FREQ3 * out[8];
+        double adzLow = WEIGHT1 * FREQ1 * out[1] + WEIGHT2 * FREQ2 * out[3] + WEIGHT3 * FREQ3 * out[9];
+        double bdxLow = WEIGHT1 * FREQ1 * out[4] + WEIGHT2 * FREQ2 * out[6] + WEIGHT3 * FREQ3 * out[10];
+        double bdzLow = WEIGHT1 * FREQ1 * out[5] + WEIGHT2 * FREQ2 * out[7] + WEIGHT3 * FREQ3 * out[11];
+        double adx = adxLow + WEIGHT4 * FREQ4 * out[12] + WEIGHT5 * FREQ5 * out[16] + WEIGHT6 * FREQ6 * out[20];
+        double adz = adzLow + WEIGHT4 * FREQ4 * out[13] + WEIGHT5 * FREQ5 * out[17] + WEIGHT6 * FREQ6 * out[21];
+        double bdx = bdxLow + WEIGHT4 * FREQ4 * out[14] + WEIGHT5 * FREQ5 * out[18] + WEIGHT6 * FREQ6 * out[22];
+        double bdz = bdzLow + WEIGHT4 * FREQ4 * out[15] + WEIGHT5 * FREQ5 * out[19] + WEIGHT6 * FREQ6 * out[23];
         out[0] = a;
         out[1] = b;
         out[2] = adx;
         out[3] = adz;
         out[4] = bdx;
         out[5] = bdz;
+        out[6] = adxLow;
+        out[7] = adzLow;
+        out[8] = bdxLow;
+        out[9] = bdzLow;
     }
-
     /** Index of the nearest biome centre in climate space. */
     public static int biomeIndexAt(double x, double z, int regionBlocks, int count) {
         if (count <= 1) {
@@ -160,7 +185,13 @@ public final class BiomeBorderField {
         }
         double gradX = ux * adx + uz * bdx;
         double gradZ = ux * adz + uz * bdz;
-        double grad = Math.sqrt(gradX * gradX + gradZ * gradZ);
+        double fullGrad = Math.sqrt(gradX * gradX + gradZ * gradZ);
+        // Near jagged high-frequency jitter the local gradient can cancel almost to zero while the border is
+        // actually close; keep the low-frequency gradient as a conservative lower bound on slope.
+        double lowGradX = ux * g[6] + uz * g[8];
+        double lowGradZ = ux * g[7] + uz * g[9];
+        double lowGrad = Math.sqrt(lowGradX * lowGradX + lowGradZ * lowGradZ);
+        double grad = Math.max(fullGrad, lowGrad);
         if (grad < 1.0e-6) {
             return 100000.0;
         }

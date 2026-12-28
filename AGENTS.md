@@ -153,13 +153,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   combined world, terrain = Redwoods base in forest / Arch base in desert; RiverField instances cached per seed in
   generators. RiverCarver cuts/fills smooth banks (`bankExtra=4.5+hw*1.4`), forest/desert surfaces; sparse rock
   bridges per standalone river (chance 0.14, narrow vertices only). Standalone desert presets stay river-free.
-- Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses three smooth climate noises
-  (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, weights 0.6336/0.2464/0.12; the 64-block octave creates ragged
-  interlocking border fingers/lobes); each loaded mod biome gets a centre on a radius-0.58 circle and the nearest
+- Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses six climate-noise
+  octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, weights
+  0.6038208/0.2348192/0.11436/0.028/0.014/0.005; broad 230/680 regions, 64-block ragged lobes, and multi-scale
+  34/17/8-block random notches/hooks/jerks along the edge; tuned so sampled detached islands stay >=128 blocks);
+  each loaded mod biome gets a centre on a radius-0.58 circle and the nearest
   centre wins; quart cells sample their centre while surface materials use the same climate contour continuously at
   block resolution (`biomeAtBlockSmooth`) so ground-colour borders are smooth 1-block organic edges, not 4x4 stairs.
   Border distance =
-  (d2-d1)/(2|centres|) climate margin divided by analytic climate gradient. Combined border corridors: Arch
+  (d2-d1)/(2|centres|) climate margin divided by analytic climate gradient, floored by the low-frequency gradient so
+  high-frequency jagged jitter cannot overestimate border distance. Combined border corridors: Arch
   formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32; Redwoods baseHeight equals Arch
   base for first 24 blocks actual border then blends 48. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
   fills mixed-chunk columns from the exact terrain-material formulas of the smooth local biome's cached field

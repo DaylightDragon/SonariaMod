@@ -645,15 +645,19 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   stay disabled via the same empty flat structure state. Spawn origin delegates to the Arch calm-spawn search when
   region (0,0) is Arch, otherwise uses chunk (8,8) inside that region.
 - **Organic biome layout and seamless borders:** `BiomeBorderField` replaces the old grid entirely with a
-  vanilla-like climate-space layout: three smooth climate noises (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
-  weights 0.6336/0.2464/0.12; the 64-block octave forms ragged interlocking border fingers/lobes, while the sample
-  area had no tiny sub-8-block biome pockets) map every column to 2D climate space; deterministic biome centres are placed around a circle (radius 0.58) for
+  vanilla-like climate-space layout: six climate-noise octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
+  `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`; weights 0.6038208/0.2348192/0.11436/0.028/0.014/0.005) map every
+  column to 2D climate space; the 64-block octave forms lobes and the 34/17/8-block octaves add multi-scale random
+  notches/hooks/jerks along the border instead of a clean curve. Tuned on a 768x768 block sample: no detached biome
+  islands smaller than 128 blocks (smallest detached island 169 blocks, avg ~930). Deterministic biome
+  centres are placed around a circle (radius 0.58) for
   each currently loaded mod biome and the nearest centre wins. This gives irregular organic regions/islands with no
   grid and no chunk alignment. `AllModBiomesBiomeSource.biomeAtQuart` samples each 4x4 quart-cell centre; the same
   climate contour is also evaluated continuously per block (`biomeAtBlockSmooth`) for surface materials, so the
   ground-colour border is a smooth 1-block organic edge instead of 4x4 stair steps (smooth vs quart cell agreement
   mismatch is only ~0.3% of blocks, thin fringe slivers). Nearest-vs-second-nearest
-  climate distance divided by the analytic climate gradient gives approximate real-space border distance; feature
+  climate distance divided by the analytic climate gradient (with a low-frequency gradient floor so high-frequency
+  jagged jitter cannot make the distance estimate blow up) gives approximate real-space border distance; feature
   corridors and height blending use that distance: Arch drops formations within `BORDER_FORMATION_CLEARANCE = 12`
   and oases within `reach+24` of a real border, Layered omits plateaus/tunnels within `BORDER_CLEARANCE = 32`,
   Redwoods rejects ponds/mountains within ~32+reach of a border and sets `baseHeight` to Arch's desert base for
