@@ -1933,8 +1933,17 @@ public final class LayeredPlateauField {
             double n = noise.noise3(px * 0.13 + this.offX, py * 0.11 + this.offY, pz * 0.13 + this.offZ);
             double mod = 1.0 + 0.18 * n;
             double qx = pd / (localH * mod);
-            double qy = dy / (localV * mod);
-            return qx * qx + qy * qy < 1.0;
+            if (Math.abs(qx) >= 1.0) {
+                return false;
+            }
+            // Flat walkable floor across the tunnel width, arched ceiling above (no curved U-shaped bottom that
+            // forces climbing/jumping sideways inside rim tunnels).
+            double floorY = this.centerYAt(s) - this.radiusV;
+            if (py < floorY) {
+                return false;
+            }
+            double ceilY = this.centerYAt(s) + localV * mod * Math.sqrt(1.0 - qx * qx);
+            return py < ceilY;
         }
     }
     public final class Pond {

@@ -569,7 +569,9 @@ inner terrace floors (the earlier rare single straight tunnel was removed):
     periods 15-32 and 0.55x that) and vertical wander (`slope ±(0.06..0.20)` blocks per block, i.e. sloped tunnels, plus
     `vertAmp 1.2-3.0` sine with period 14-30). The centerline is `P(s) = origin + dir*s + perp*lat(s)` with
     `y(s) = centerY + (slope*s + vertical wiggle)*ramp`.
-  - Tube radii `radiusH 2.2-2.7`, `radiusV 2.1-2.5`, noise-modulated elliptical cross-section.
+  - Tube radii `radiusH 2.2-2.7`, `radiusV 2.1-2.5`, noise-modulated arched ceiling, but the **bottom is flat across
+  the tunnel width** at `centerYAt(s) - radiusV` (walkable floor without U-shaped sides; vertical wiggles remain
+  gentle ramps along the worm path).
 - Validation samples the actual worm centerline every 2 blocks against `max(baseHeight, Lobe.terraceYAt)`:
   - inner mouth starts in open air at the chosen floor (`top < centerY(0) - 1`), so tunnels really open into the
     selected inner terrace;

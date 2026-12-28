@@ -68,7 +68,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (origin angular separation >0.55 rad). Each starts exactly at a floor point (`centerY = targetFloor + 0.8 + radiusV`)
   and runs outward with worm path: lateral wiggle (latAmp 2.2-4.8, two harmonics, ramp over first 8 blocks), vertical
   slope ±(0.06..0.20) blocks/block plus vert wiggle 1.2-3.0 amplitude period 14-30. Radii 2.2-2.7 H / 2.1-2.5 V, noise
-  modulated. Validation samples centerline every 2 blocks against analytic terrain: open inner start, contiguous roofed
+  modulated; `RimTunnel.contains` now uses a flat floor across the tunnel width at `centerYAt(s)-radiusV` with an
+  arched ceiling (instead of U-shaped elliptical bottom) so tunnel interiors are walkable without sideways climbing.
+  Rim tunnels also get sparse glowstone ceiling lights in generator. Validation samples centerline every 2 blocks against analytic terrain: open inner start, contiguous roofed
   rock band >=4 samples (`top >= centerY(s)+rvMax*1.22+roof3+dryErosion2`), open outer end; tries up to 12 points per
   level and 2 angle jitters. Average ~3.4 tunnels/plateau, never zero in test area.
   Carving (`LayeredPlateauChunkGenerator.applyRimTunnels` / `PlateauTurntable`) removes the full tube including
