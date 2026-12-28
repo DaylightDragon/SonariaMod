@@ -60,6 +60,11 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   inward edge grooves depth up to 8 + shallow 1-3 block interior top pits) to break the flat ring contour and top
   surface. All cutters keep a 3-block roof and 4-block solid wall margin via height-grid lookups; no through-holes.
   Carved blocks are AIR; heightmap plans stay unchanged (features fail to place on carved surface spots).
+- In open mountain-free lowlands, ordinary Arch Desert terrain is reused: `ArchDesertField` base dunes/plan
+  (including oases + water/materials) for non-plateau columns, plus Arch's `simpleReliefNear` sandstone hills/knobs
+  and aprons overlaid only where `plan.archPlan()!=null`; none of Arch's large `ARCH` formations are used.
+  `ArchDesertField.oasisAt` is cached. Generator/previews apply lowland aprons+rock after base terrain fill and
+  `getBaseColumn` mirrors relief via `lowlandReliefTop`.
 - Periodic flush small ponds on flat benches: grid 28, chance 0.70; validated/shrunk to fit flat patches; water
   level = bench top Y, basin 2-4 blocks deep, sand shore + clay deepest bottom; palms can ring them.
 - `neoforge/worldgen/LayeredPlateauChunkGenerator.java` (codec `sonariaworld:layered_plateau_desert`), biome

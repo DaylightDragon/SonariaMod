@@ -138,6 +138,7 @@ public final class ArchDesertField {
     private final ConcurrentHashMap<Long, Optional<Formation>> formationCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Formation>> hillCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Formation>> knobCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<Oasis>> oasisCache = new ConcurrentHashMap<>();
 
     public ArchDesertField(long seed) {
         this.seed = seed;
@@ -271,6 +272,20 @@ public final class ArchDesertField {
     }
 
     public Oasis oasisAt(long cellX, long cellZ) {
+        long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+        Optional<Oasis> cached = this.oasisCache.get(key);
+        if (cached == null) {
+            if (this.oasisCache.size() > CACHE_LIMIT) {
+                this.oasisCache.clear();
+            }
+            Oasis computed = computeOasis(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.oasisCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private Oasis computeOasis(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, OASIS_SALT, cellX, cellZ), 0x7F4A7C15L, 0L, 0L));
         if (rng.nextDouble() > OASIS_CHANCE) {
             return null;
@@ -705,6 +720,40 @@ public final class ArchDesertField {
                 }
             }
         }
+        int hillMinX = Math.floorDiv(minX - HILL_MARGIN, HILL_CELL);
+        int hillMaxX = Math.floorDiv(maxX + HILL_MARGIN, HILL_CELL);
+        int hillMinZ = Math.floorDiv(minZ - HILL_MARGIN, HILL_CELL);
+        int hillMaxZ = Math.floorDiv(maxZ + HILL_MARGIN, HILL_CELL);
+        for (int cx = hillMinX; cx <= hillMaxX; cx++) {
+            for (int cz = hillMinZ; cz <= hillMaxZ; cz++) {
+                Formation hill = hillAt(cx, cz);
+                if (hill != null && hill.intersectsXZ(minX, minZ, maxX, maxZ)) {
+                    out.add(hill);
+                }
+            }
+        }
+        int knobMinX = Math.floorDiv(minX - KNOB_MARGIN, KNOB_CELL);
+        int knobMaxX = Math.floorDiv(maxX + KNOB_MARGIN, KNOB_CELL);
+        int knobMinZ = Math.floorDiv(minZ - KNOB_MARGIN, KNOB_CELL);
+        int knobMaxZ = Math.floorDiv(maxZ + KNOB_MARGIN, KNOB_CELL);
+        for (int cx = knobMinX; cx <= knobMaxX; cx++) {
+            for (int cz = knobMinZ; cz <= knobMaxZ; cz++) {
+                Formation knob = knobAt(cx, cz);
+                if (knob != null && knob.intersectsXZ(minX, minZ, maxX, maxZ)) {
+                    out.add(knob);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Only the simple ordinary relief of the Arch Desert (medium sandstone hills + small rock knobs, never the
+     * large cave-network formations). Used by the Layered Plateau Desert to populate open lowlands with the same
+     * mountain-free landscape as the previous biome.
+     */
+    public List<Formation> simpleReliefNear(int minX, int minZ, int maxX, int maxZ) {
+        List<Formation> out = new ArrayList<>();
         int hillMinX = Math.floorDiv(minX - HILL_MARGIN, HILL_CELL);
         int hillMaxX = Math.floorDiv(maxX + HILL_MARGIN, HILL_CELL);
         int hillMinZ = Math.floorDiv(minZ - HILL_MARGIN, HILL_CELL);

@@ -392,8 +392,12 @@ A second isolated biome/preset variation with its own analytic field and chunk g
 
 ### 14.1 Dunes, plateau sites and lobes
 
-- Base dunes: domain-warped macro/hill/ridge/hummock noise around mean 68 (no mountain potential/foothills):
-  `68 + 10.5*macro + 3.2*hills + 2.0*(ridge-0.55) + 1.3*(humRidge^2-0.38) + 0.35*hum2`.
+- Base dunes and lowland terrain now come directly from `ArchDesertField` (the previous biome's ordinary
+  mountain-free landscape): `LayeredPlateauField.baseHeight` delegates to `ArchDesertField.baseHeight(int,int)`
+  (macro dunes, hills, dune ridges, hummocks and broad foothill swells). Open lowland columns use
+  `ArchDesertField.planColumn` + `terrainMaterial` (Arch dune sand/strata and oases), and Arch's simple
+  `HILL`/`KNOB` formations + aprons are overlaid only on lowland columns (`archPlan != null`); large Arch
+  `CUP`/`FIN`/`MESA` formations are deliberately excluded. See §14.8.
 - Coarse grid `PLATEAU_CELL = 170`, `PLATEAU_CHANCE = 0.68`, centre jitter ±28. Sizes: 22% small radius 30–46,
   50% medium 46–76, 28% large 76–108 blocks; ellipse aspect 0.66–1.28. Each site has a main lobe plus 0–2 satellite
   lobes (65% chance of at least one) offset 0.48–0.82 × radius with radius 0.36–0.68 × main and lower level count.
@@ -467,10 +471,11 @@ intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] 
 
 ### 14.6 Materials, generator and commands
 
-- Dunes: pale/red sand cap 2–4 blocks + strata below; steep flank exposure as in Arch Desert.
-- Terraces: sand patches from low-frequency noise (1–2 blocks, SAND/RED_SAND) or a flat caprock top from
-  `terraceCapMaterial` (broad noise: RED_SANDSTONE / SMOOTH_SANDSTONE / SANDSTONE), with full `strataMaterial` layers
-  below so cliffs show layered bands. Pond basin overrides with SAND/CLAY.
+- Lowland dunes/oases: delegated to `ArchDesertField` (`planColumn`/`terrainMaterial`), keeping Arch's red/pale
+  sand caps, exposed strata, oasis basins, water, clay and sand shores. Terrace columns: sand patches from
+  low-frequency noise (1–2 blocks, SAND/RED_SAND) or a flat caprock top from `terraceCapMaterial` (broad noise:
+  RED_SANDSTONE / SMOOTH_SANDSTONE / SANDSTONE), with full `strataMaterial` layers below so cliffs show layered
+  bands. Pond basin overrides with SAND/CLAY.
 - `LayeredPlateauChunkGenerator`: same empty structures/carvers policy, async chunk build, terrain fill from MIN_Y
   through top/water, water post-processing, then the final 3D erosion carve pass (§14.7), `getBaseColumn` mirror,
   vanilla mob spawning. `getOrigin` tries calm dune
@@ -494,6 +499,26 @@ After terrain blocks/aprons are placed, the generator runs a 3D carve pass over 
   - Near ring/cliff edges (within `TOP_EROSION_EDGE_REACH = 6` of open air at that Y): carves vertical grooves up to `TOP_EROSION_EDGE_DEPTH = 8` deep below the top, notching the ring contour at scattered noise patches.
 - **No through-holes / no slices:** every carve candidate finds the nearest open column in the local `CarveGrid` within its reach, then requires a 5-ray fan opposite the opening to stay solid for `EROSION_WALL_MARGIN = 4` blocks at that Y (`hasSolidBehind`). Cave/central cuts keep a solid roof `EROSION_ROOF_THICKNESS = 3` above them; in top-zone columns cave cuts start below `top - TOP_EROSION_MAX_DEPTH - 3` so top grooves and lower caves never connect. Ponds/shore columns are never carved. Grid margin around a chunk is `EROSION_GRID_MARGIN = 18`.
 - Carve pass is mirrored in `PlateauTurntable` (prints `3D carved voxels in preview=...`) for visual QA.
+
+### 14.8 Ordinary lowland landscape from Arch Desert (areas without plateaus)
+
+To keep open desert around the layered plateaus as lively as the previous biome, lowland terrain reuses Arch Desert directly while skipping its large mountain formations:
+
+- `LayeredPlateauField` owns `landscape = new ArchDesertField(seed)`. `baseHeight` delegates to it, so plateau bases,
+  ponds, Arch hills/knobs and oases all share the same ground height.
+- In `planColumn`, if a column is not a plateau terrace/pond/shore, it creates an `archPlan = landscape.planColumn(x,
+  z, landscape.oasesNear(x, z, x, z))` and returns a `ColumnPlan` with non-null `archPlan`. `terrainMaterial` then
+  delegates to `landscape.terrainMaterial(archPlan, ...)`. This restores Arch's smooth dunes, exposed strata,
+  closed oases (water/clay/sand shore) and their palms in open lowlands. Oases whose basins overlap a plateau are
+  simply overridden by the plateau/pond column (terrace rock wins there).
+- Arch `simpleReliefNear(minX, minZ, maxX, maxZ)` (new public method on `ArchDesertField`, hills + knobs only, never
+  main `ARCH` formations) supplies ordinary sandstone hills and small knobs. `LayeredPlateauChunkGenerator` applies
+  them in two passes after base terrain fill: aprons first (sand top using lowland `plan.sandMaterial()`, sandstone
+  interior), then hill/knob rock bodies with `sandstoneMaterial`, clipped to lowland columns only (`archPlan !=
+  null`), skipping oasis water columns. Columns inside plateaus/bench ponds are never touched. `lowlandReliefTop`
+  mirrors this in `getBaseColumn`.
+- `ArchDesertField.oasisAt` now caches oasis cells (`oasisCache`), so repeated lowland column queries stay cheap.
+  `PlateauPreview`/`PlateauTurntable` apply the same lowland relief pass and print lowland formation counts for QA.
 
 ## 15. Change history highlights (worldgen)
 

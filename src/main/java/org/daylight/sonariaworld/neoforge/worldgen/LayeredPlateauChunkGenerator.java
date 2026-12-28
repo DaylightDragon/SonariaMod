@@ -28,9 +28,11 @@ import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
+import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -161,7 +163,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // Final 3D erosion pass: rare small caves on plateau cliffs, larger undercut erosion in the central
+            // Ordinary mountain-free landscape in open lowlands: Arch Desert sandstone hills, knobs and aprons.\n            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ);\n\n            // Final 3D erosion pass: rare small caves on plateau cliffs, larger undercut erosion in the central
             // basin, and vertically elongated near-top erosion that cuts the ring contour and breaks up the flat top.
             if (hasTerrace) {
                 int margin = LayeredPlateauField.EROSION_GRID_MARGIN;
@@ -197,6 +199,78 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         return chunk;
     }
 
+    /** Adds the previous biome's simple sandstone hills/knobs + aprons only on open lowland columns. */
+    private static void applyLowlandRelief(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
+                                           LayeredPlateauField.ColumnPlan[][] plans, int minX, int minZ,
+                                           int maxX, int maxZ) {
+        List<ArchDesertField.Formation> relief = field.landscapeReliefNear(minX, minZ, maxX, maxZ);
+        if (relief.isEmpty()) {
+            return;
+        }
+        // Smooth aprons first (same order as ArchDesertChunkGenerator).
+        for (int i = 0; i < relief.size(); i++) {
+            ArchDesertField.Formation f = relief.get(i);
+            int fromX = Math.max(minX, (int) Math.floor(f.minX));
+            int toX = Math.min(maxX, (int) Math.ceil(f.maxX));
+            int fromZ = Math.max(minZ, (int) Math.floor(f.minZ));
+            int toZ = Math.min(maxZ, (int) Math.ceil(f.maxZ));
+            for (int x = fromX; x <= toX; x++) {
+                int lx = x - minX;
+                for (int z = fromZ; z <= toZ; z++) {
+                    int lz = z - minZ;
+                    LayeredPlateauField.ColumnPlan plan = plans[lx][lz];
+                    if (plan.archPlan() == null) {
+                        continue; // terrace / bench pond column: owned by the layered plateau
+                    }
+                    int surface = plan.topSolid();
+                    if (plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface) {
+                        continue; // never fill oasis water
+                    }
+                    int extra = (int) Math.floor(f.apronThickness(x + 0.5, z + 0.5));
+                    if (extra <= 0) {
+                        continue;
+                    }
+                    int maxY = Math.min(LayeredPlateauField.MAX_Y, surface + extra);
+                    for (int y = surface + 1; y <= maxY; y++) {
+                        int material = y == maxY ? plan.sandMaterial() : field.sandstoneMaterial(x, y, z);
+                        setBlock(chunk, sections, lx, y, lz,
+                            ArchDesertChunkGenerator.blockState(material), FALLBACK);
+                    }
+                }
+            }
+        }
+        // Then simple hill/knob rock bodies.
+        for (int i = 0; i < relief.size(); i++) {
+            ArchDesertField.Formation f = relief.get(i);
+            int fromX = Math.max(minX, (int) Math.floor(f.minX));
+            int toX = Math.min(maxX, (int) Math.ceil(f.maxX));
+            int fromZ = Math.max(minZ, (int) Math.floor(f.minZ));
+            int toZ = Math.min(maxZ, (int) Math.ceil(f.maxZ));
+            int fromY = Math.max(LayeredPlateauField.MIN_Y, (int) Math.floor(f.minY));
+            int toY = Math.min(LayeredPlateauField.MAX_Y, (int) Math.ceil(f.maxY));
+            for (int x = fromX; x <= toX; x++) {
+                int lx = x - minX;
+                for (int z = fromZ; z <= toZ; z++) {
+                    int lz = z - minZ;
+                    LayeredPlateauField.ColumnPlan plan = plans[lx][lz];
+                    if (plan.archPlan() == null) {
+                        continue;
+                    }
+                    int surface = plan.topSolid();
+                    if (plan.waterLevel() != Integer.MIN_VALUE && plan.waterLevel() > surface) {
+                        surface = plan.waterLevel();
+                    }
+                    int startY = Math.max(fromY, surface + 1);
+                    for (int y = startY; y <= toY; y++) {
+                        if (f.contains(x + 0.5, y + 0.5, z + 0.5)) {
+                            setBlock(chunk, sections, lx, y, lz,
+                                ArchDesertChunkGenerator.blockState(field.sandstoneMaterial(x, y, z)), FALLBACK);
+                        }
+                    }
+                }
+            }
+        }
+    }
     private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int localX, int y, int localZ,
                                  BlockState state, BlockState fallback) {
         if (state == null) {
@@ -215,9 +289,18 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
         LayeredPlateauField field = new LayeredPlateauField(randomState.seed());
         LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
+        int reliefTop = plan.topSolid();
+        if (plan.archPlan() != null) {
+            List<ArchDesertField.Formation> relief = field.landscapeReliefNear(x, z, x, z);
+            reliefTop = field.lowlandReliefTop(plan, x, z, relief);
+        }
         int fromY = Math.max(minY, LayeredPlateauField.MIN_Y);
         int toY = Math.min(heightAccessor.getMaxY(), LayeredPlateauField.MAX_Y);
         for (int y = fromY; y <= toY; y++) {
+            if (y > plan.topSolid() && y <= reliefTop) {
+                column.setSolid(y);
+                continue;
+            }
             int material = field.terrainMaterial(plan, x, y, z);
             if (material == LayeredPlateauField.AIR) {
                 continue;
@@ -263,6 +346,6 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     @Override
     public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos,
                                    SamplerContext samplerContext) {
-        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + inner basins + bench ponds)");
+        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + bench ponds + Arch lowland relief/oases)");
     }
 }

@@ -119,6 +119,7 @@ public final class LayeredPlateauField {
 
     private final long seed;
     private final ArchDesertField.SeedNoise noise;
+    private final ArchDesertField landscape;
     private final ArchDesertField palette;
     private final ConcurrentHashMap<Long, Optional<PlateauSite>> siteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Pond>> pondCache = new ConcurrentHashMap<>();
@@ -126,7 +127,9 @@ public final class LayeredPlateauField {
     public LayeredPlateauField(long seed) {
         this.seed = seed;
         this.noise = new ArchDesertField.SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
-        this.palette = new ArchDesertField(seed);
+        // Ordinary lowland landscape (dunes, mountain-free relief, oases) comes from the previous Arch Desert biome.
+        this.landscape = new ArchDesertField(seed);
+        this.palette = this.landscape;
     }
 
     public long seed() {
@@ -137,18 +140,13 @@ public final class LayeredPlateauField {
     // Dunes / base terrain
     // ---------------------------------------------------------------------------------------------
 
-    /** Smooth rolling desert dunes. Plateau terraces are absolute stepped levels added on top. */
+    /**
+     * Base desert dunes come from {@link ArchDesertField#baseHeight(int, int)} so open lowlands and plateau bases
+     * share the ordinary mountain-free landscape of the previous biome. Plateau terraces are absolute stepped
+     * levels added on top.
+     */
     public double baseHeight(double x, double z) {
-        double wx = x + 26.0 * fbm2(x * 0.0030 + 11.3, z * 0.0030 - 7.1, 2);
-        double wz = z + 26.0 * fbm2(x * 0.0030 - 23.7, z * 0.0030 + 5.9, 2);
-        double macro = fbm2(wx * 0.0036 + 2.1, wz * 0.0036 - 1.4, 3);
-        double hills = fbm2(wx * 0.0092 + 41.7, wz * 0.0092 - 17.3, 2);
-        double dune = this.noise.noise2(wx * 0.019 + 9.1, wz * 0.019 + 3.3);
-        double ridge = 1.0 - Math.abs(dune);
-        double hum = this.noise.noise2(wx * 0.036 + 21.3, wz * 0.036 - 9.7);
-        double hum2 = this.noise.noise2(wx * 0.058 - 3.1, wz * 0.058 + 14.2);
-        return 68.0 + 10.5 * macro + 3.2 * hills + 2.0 * (ridge - 0.55)
-            + 1.3 * ((1.0 - Math.abs(hum)) * (1.0 - Math.abs(hum)) - 0.38) + 0.35 * hum2;
+        return this.landscape.baseHeight((int) Math.floor(x), (int) Math.floor(z));
     }
 
     private double fbm2(double x, double y, int octaves) {
@@ -540,11 +538,20 @@ public final class LayeredPlateauField {
         }
 
         boolean terrace = surface.terrace();
+        boolean pondColumn = activePond != null;
+        if (!terrace && !pondColumn && !shore) {
+            // Open lowland: exactly the ordinary terrain generator of the previous Arch Desert biome (dunes,
+            // hummocks, exposed strata and rare oases), without any large Arch mountain formations. Sandstone
+            // hills and knobs are added on top in a separate relief pass (see landscapeReliefNear).
+            List<ArchDesertField.Oasis> oases = this.landscape.oasesNear(x, z, x, z);
+            ArchDesertField.ColumnPlan archPlan = this.landscape.planColumn(x, z, oases);
+            return new ColumnPlan(surface.groundY(), archPlan.topSolid(), archPlan.waterLevel(),
+                false, false, false, archPlan.sandMaterial(), 0, archPlan.exposedRock(), archPlan);
+        }
         int topSolid;
         int waterLevel = Integer.MIN_VALUE;
         int sandMaterial = paleSandMaterial(x, z, surface.groundY());
         int sandCapDepth;
-        boolean pondColumn = activePond != null;
 
         if (activePond != null) {
             // Flush pond: water surface reaches the bench top block level; basin floor is 2-4 blocks lower.
@@ -585,11 +592,14 @@ public final class LayeredPlateauField {
         }
 
         return new ColumnPlan(surface.groundY(), topSolid, waterLevel, terrace, activePond != null, shore,
-            sandMaterial, sandCapDepth, exposedRock);
+            sandMaterial, sandCapDepth, exposedRock, null);
     }
 
     /** Material of one terrain column. Returns AIR above the surface and WATER in pond basins. */
     public int terrainMaterial(ColumnPlan plan, int x, int y, int z) {
+        if (plan.archPlan() != null) {
+            return this.landscape.terrainMaterial(plan.archPlan(), x, y, z);
+        }
         if (y > plan.topSolid()) {
             if (plan.waterLevel() != Integer.MIN_VALUE && y <= plan.waterLevel()) {
                 return WATER;
@@ -626,6 +636,46 @@ public final class LayeredPlateauField {
             return plan.sandMaterial();
         }
         return strataMaterial(x, y, z);
+    }
+
+    /** Simple ordinary relief (Arch sandstone hills + knobs, no large formations) near a box. */
+    public List<ArchDesertField.Formation> landscapeReliefNear(int minX, int minZ, int maxX, int maxZ) {
+        return this.landscape.simpleReliefNear(minX, minZ, maxX, maxZ);
+    }
+
+    /**
+     * Top solid Y of the ordinary lowland landscape at a column (Arch terrain + optional simple hill/knob relief),
+     * used by {@code getBaseColumn}. Returns the plain terrain top for plateau/pond columns or oasis water columns.
+     */
+    public int lowlandReliefTop(ColumnPlan plan, int x, int z, List<ArchDesertField.Formation> relief) {
+        if (plan.archPlan() == null) {
+            return plan.topSolid();
+        }
+        int baseTop = plan.archPlan().topSolid();
+        if (plan.archPlan().waterLevel() != Integer.MIN_VALUE && plan.archPlan().waterLevel() > baseTop) {
+            return baseTop;
+        }
+        int top = baseTop;
+        double px = x + 0.5;
+        double pz = z + 0.5;
+        for (int i = 0; i < relief.size(); i++) {
+            ArchDesertField.Formation f = relief.get(i);
+            if (px < f.minX || px > f.maxX || pz < f.minZ || pz > f.maxZ) {
+                continue;
+            }
+            int extra = (int) Math.floor(f.apronThickness(px, pz));
+            if (extra > 0 && baseTop + extra > top) {
+                top = baseTop + extra;
+            }
+            int maxY = Math.min(MAX_Y, (int) Math.ceil(f.maxY));
+            for (int y = maxY; y >= baseTop + 1 && y > top; y--) {
+                if (f.contains(px, y + 0.5, pz)) {
+                    top = y;
+                    break;
+                }
+            }
+        }
+        return top;
     }
 
     private boolean isBedrock(int x, int y, int z) {
@@ -906,7 +956,9 @@ public final class LayeredPlateauField {
         boolean pondShore,
         int sandMaterial,
         int sandCapDepth,
-        boolean exposedRock
+        boolean exposedRock,
+        /** Non-null only in open lowlands; carries the ordinary Arch Desert column plan (dunes, strata, oases). */
+        ArchDesertField.ColumnPlan archPlan
     ) {
     }
 
