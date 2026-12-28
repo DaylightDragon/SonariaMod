@@ -744,18 +744,26 @@ uses Minecraft's biome tint path and can follow its palette.
   - **Lakes** on `LAKE_CELL=160`, chance `0.36*density`: round/medium (32%, radius 8..13), elongated (38%, long
     radius 18..32, aspect 0.32..0.52) or big (30%, radius 15..24, aspect 0.72..1.02). Organic noise+3-lobe outline,
     one flat water level per lake (median of 24 rim terrain samples - 1); small noise islands in larger lakes.
-  - **Finite rivers** on `RIVER_CELL=256`, chance `0.84*density`: 120..225 block cubic-Bezier meandering segments
-    with rounded end pools; widths 55% half-width 2.0..3.2, 31% 3.2..4.7, 14% wide 4.8..6.6 (diameters ~4..13);
-    water surface per vertex = smoothed terrain height at that vertex - smoothly varying offset `0.85..2.2` blocks
-    (near ground, sometimes lower; smooth height transitions along river). No fixed `WATER_Y`. Rivers may cross
-    biome borders rather than being clamped inside a biome.
-  - **Lake outlets** (`OUTLET_CHANCE=0.42*density`): narrow rivers flowing out of a lake; surface starts exactly at
-    the flat lake level and blends smoothly over the first ~58% of the outlet toward local terrain-based river level.
-    This gives independent river-lake connections; lakes/rivers otherwise remain separate features.
+  - **Finite rivers** on `RIVER_CELL=384`, chance `0.64*density` (fewer rivers per area than before, but each much
+    longer: 180..340 blocks, ~25 arc-uniform vertices): procedural multi-octave heading meander (three sinusoidal
+    heading modes + drift, resampled evenly) gives varied asymmetric bends/elbows instead of a two-bend cubic. Width
+    varies strongly along the course: base half-width 1.8..5.8 (50% 1.8..2.8, 35% 2.8..4.2, 15% 4.2..5.8) times
+    multi-scale longitudinal pools/riffles noise (`0.62..1.48`) and a gentle downstream trend, with rounded ends.
+    `RIVER_BASIN_CHANCE=0.45` of rivers swell over a 32..80 block stretch into a whole lake-like basin (+6..16
+    half-width, up to ~40 blocks across; skewed, noisy lobes, irregular noise-warped shoreline); its water plane
+    blends 82% toward one level instead of sloping through the bulge. Depth matches width: 2 blocks in narrow reaches
+    up to 8 blocks (capped) in wide lake basins/large pools (`~1.15 + 0.42*hw + noise`), and islands appear only in
+    wide stretches (`hw >= 3.6`). Water surface per vertex = smoothed terrain height - smoothly varying offset
+    `0.85..2.2` blocks; no fixed `WATER_Y`. Rivers may cross biome borders rather than being clamped inside a biome.
+  - **Lake outlets** (`OUTLET_CHANCE=0.42*density`): narrow meandering rivers (52..110 blocks, varied width, no
+    basin) flowing out of a lake; surface starts exactly at the flat lake level and blends smoothly over the first
+    ~58% of the outlet toward local terrain-based river level. Independent river-lake connections; lakes/rivers
+    otherwise remain separate features.
   - `Density` is 1.0 in Redwoods/standalone Redwoods, but only 0.25 in Arch/Layered desert regions of `all_biomes`,
     so hydrology is common in forest and present but rarer in deserts. `TerrainHeight` in combined mode uses Redwoods base height
     inside Redwoods regions and Arch desert base height elsewhere, so water levels follow real terrain and avoid fixed-Y
-    abysses; river banks use `bankExtra = 4.5 + halfWidth*1.4` and `RiverCarver` cuts/fills smooth slopes preserving
+    abysses; river banks use tapered `bankExtra = 4.5 + min(hw,4.2)*1.4 + max(0,hw-4.2)*0.5` and `RiverCarver`
+    cuts/fills smooth slopes preserving
     style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone) with shoreY = waterY so banks are often flush
     with the water instead of one block higher. Bank fill uses scattered hash-based gravel/mossy/stone inclusions
     (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay/mud, forest

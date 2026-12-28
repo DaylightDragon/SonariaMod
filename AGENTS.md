@@ -144,14 +144,18 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   grass/foliage effects. Seasonal tint is a future layer.
 - Shared hydrology `RiverField`/`RiverCarver` is feature-based, not one endless contour: lakes on
   `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big
-  radius 15..24; one flat water level per lake from median rim terrain -1; lake islands); finite meandering cubic
-  rivers on `RIVER_CELL=256` chance 0.84*density (length 120..225, 17 vertices, rounded end pools; widths 55%
-  half-width 2.0..3.2, 31% 3.2..4.7, 14% 4.8..6.6; water surface follows smoothed local terrain minus smoothly varying
-  0.85..2.2 offset; smooth height changes); lake outlets chance 0.42*density start at flat lake level and blend
-  smoothly to terrain-based river level over ~58% of outlet length (lake-river connections; transitions in narrow
-  channel). `RiverField(seed, TerrainHeight, Density)` gets density 1.0 in Redwoods and 0.25 in desert regions of
+  radius 15..24; one flat water level per lake from median rim terrain -1; lake islands); finite meandering rivers on
+  `RIVER_CELL=384` chance 0.64*density (fewer but much longer: 180..340 blocks, ~25 arc-uniform vertices;
+  multi-octave sinusoidal heading meander + drift resampled evenly; width half-width base 1.8..5.8 modulated strongly
+  along course by pools/riffles noise 0.62..1.48 + downstream trend; `RIVER_BASIN_CHANCE=0.45` swell into a 32..80
+  block lake-like basin, +6..16 half-width up to ~40 blocks across, skewed noisy lobes, flattened water plane;
+  depth from `~1.15+0.42*hw+noise` 2..8 matching width, islands only where hw>=3.6; water surface follows smoothed
+  local terrain minus 0.85..2.2 offset); lake outlets chance 0.42*density (52..110 blocks, varied width, meander)
+  start at flat lake level and blend smoothly to terrain-based river level over ~58% of outlet length (lake-river
+  connections; transitions in narrow channel). `RiverField(seed, TerrainHeight, Density)` gets density 1.0 in
+  Redwoods and 0.25 in desert regions of
   combined world, terrain = Redwoods base in forest / Arch base in desert; RiverField instances cached per seed in
-  generators. RiverCarver cuts/fills smooth banks (`bankExtra=4.5+hw*1.4`), forest/desert surfaces; sparse rock
+  generators. RiverCarver cuts/fills smooth banks (tapered `bankExtra`), forest/desert surfaces; sparse rock
   bridges per standalone river (chance 0.14, narrow vertices only). Standalone desert presets stay river-free.
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses six climate-noise
   octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, weights
