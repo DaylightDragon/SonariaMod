@@ -674,8 +674,15 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   that local biome's cached field (`RedwoodsField`/`ArchDesertField`/`TundraField`), top 6 layers, matching
   palettes seamlessly instead of hash-random sand/soil; runs after river carving so river/lake banks also match the
   local biome. No material-only dithering: biome patches are real
-  biome cells with their own vegetation/features. `getBaseColumn` uses the low-frequency delegate path. Rivers cross
-  borders continuously. Standalone presets keep `borderGrid=0`.
+  biome cells with their own vegetation/features. **Tundra ridge delegate priority (root-cause fix for sliced
+  mountains):** `useTundraDelegate(seed, chunkMinX, chunkMinZ, lowBiomePath)` returns true when chunk-centre low
+  biome is Tundra OR the 16x16 chunk bbox intersects any Tundra ridge bbox; `buildTerrain` and `getBaseColumn` both
+  call this same chunk-level helper BEFORE layered/redwoods/arch routing. Previously redwoods chunks bypassed the
+  ridge check (`!tundra && !redwoods`), and `getBaseColumn` tested layered/redwoods before ridges, slicing mountains
+  along chunk walls at biome borders (seed16 border ridge at `(1402.3,-2214.5)` lost 92 redwood-side mountain
+  chunks). Tundra ponds in ridge-routed chunks whose smooth biome is not Tundra are suppressed. Future
+  border-straddling features must add their override to this same single delegate helper so `buildTerrain` and
+  `getBaseColumn` cannot diverge. Rivers cross borders continuously. Standalone presets keep `borderGrid=0`.
 
 - `WorldgenRegistry` now registers `BIOMES_SOURCES` (`Registries.BIOME_SOURCE`) alongside chunk generators; both
   `ArchDesertChunkGenerator.buildChunk` and `LayeredPlateauChunkGenerator.buildChunk` were made package-private static
@@ -833,7 +840,7 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
   `heightFactor(theta) = 0.92 + 0.05cos(2θ+h2) + 0.03cos(3θ+h3)`, plus small tilt ±0.045/±0.030. The ramp bands
   therefore form broad wavy contour-following ~20° slopes along the mountain sides (descents wrap around flanks,
   not radial ribs from the centre), while cliff levels keep layered rocky faces. **Arc balconies:** every cliff
-  riser gets a thick curved overhanging shelf (thickness 3.0..4.6, protruding 8..17 blocks over broad angular arcs
+  riser gets a thick curved overhanging shelf (thickness 4.5..7.0, protruding 8..17 blocks over broad angular arcs
   `cos(freq*theta+phase) > threshold`, freq 1 45% / freq 2 55%, threshold -0.20..0.30), attached at the cliff top
   (`innerD` from profile) with top aligned to the upper bench, leaving flat-floored cavities beneath. Combined-mode
   ridges exist wherever their center is low-frequency Tundra (may protrude past border);
@@ -873,8 +880,14 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
   uncommitted at `archpreview/ref_tundra1..3.png` (+ crops); user-attached chat images are not stored on disk and
   must be reattached by the user if exact comparison is needed after context compaction. Latest user examples
   (Minecraft red diagonals + Roblox Studio wavy red contour lines) show the wanted descent language: broad smooth
-  ~20° contour-following terrace slopes wrapping the mountain sides, not radial ramps. Never commit third-party
-  reference images.
+  ~20° contour-following terrace slopes wrapping the mountain sides, not radial ramps. Combined-world border
+  verification uses `CombinedTundraRender.java seed cx cz half step borderGrid yaw pitch scale outName [w] [h]
+  [old|new]` (simulates real 16x16 chunk delegate routing; foreign delegate chunks show as simple base-height
+  ground, making chunk-wall cuts obvious; `old` reproduces the redwoods bypass bug, `new` verifies the fix) plus
+  `TundraBorderRidgeProbe.java` / `TundraBorderChunkDump.java`. Seed16 border ridge `(1402.3,-2214.5)` test renders:
+  `combined_border_old_y25.png` / `combined_border_new_y25.png`, `border_old_zoom.png` / `border_new_zoom.png`,
+  `border_fixed_zoom_a/b.png`. Zoom by lowering `half` and raising `scale` (half 200-230, step 2, scale 1.9-2.2).
+  Never commit third-party reference images.
 
 ## 18. Change history highlights (worldgen)
 

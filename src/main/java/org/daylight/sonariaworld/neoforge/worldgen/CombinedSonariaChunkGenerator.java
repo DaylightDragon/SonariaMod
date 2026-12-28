@@ -124,13 +124,13 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int centerX = pos.getMinBlockX() + 8;
         int centerZ = pos.getMinBlockZ() + 8;
         String biomePath = biomePathAtLow(centerX, centerZ);
-        boolean layered = biomePath.equals("layered_plateau_desert");
-        boolean redwoods = biomePath.equals("redwoods");
-        boolean tundra = biomePath.equals("tundra");
-        if (!tundra && !redwoods && this.intersectsTundraRidge(seed, pos.getMinBlockX(), pos.getMinBlockZ(),
-            pos.getMaxBlockX(), pos.getMaxBlockZ())) {
-            tundra = true;
-        }
+        // Tundra ridge mountains can legally straddle biome borders and are much larger than other features: any
+        // chunk intersecting a ridge bbox MUST use the Tundra delegate, regardless of its low-frequency biome
+        // (including redwoods and layered plateau). Otherwise the neighbour chunks continue with another delegate
+        // and slice the mountain along chunk walls.
+        boolean tundra = this.useTundraDelegate(seed, pos.getMinBlockX(), pos.getMinBlockZ(), biomePath);
+        boolean layered = !tundra && biomePath.equals("layered_plateau_desert");
+        boolean redwoods = !tundra && biomePath.equals("redwoods");
         if (tundra) {
             layered = false;
             redwoods = false;
@@ -158,18 +158,34 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     @Override
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
-        String biomePath = biomePathAtLow(x, z);
-        if (biomePath.equals("layered_plateau_desert")) {
-            return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
-        }
-        if (biomePath.equals("redwoods")) {
-            return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
-        }
-        if (biomePath.equals("tundra")
-            || this.intersectsTundraRidge(randomState.seed(), x, z, x, z)) {
+        // Resolve the chunk-level delegate exactly like buildTerrain (same chunk centre biome + ridge bbox rule).
+        int chunkMinX = Math.floorDiv(x, 16) * 16;
+        int chunkMinZ = Math.floorDiv(z, 16) * 16;
+        long seed = randomState.seed();
+        String chunkBiomePath = biomePathAtLow(chunkMinX + 8, chunkMinZ + 8);
+        if (this.useTundraDelegate(seed, chunkMinX, chunkMinZ, chunkBiomePath)) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
+        if (chunkBiomePath.equals("layered_plateau_desert")) {
+            return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (chunkBiomePath.equals("redwoods")) {
+            return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+    }
+
+    /**
+     * Single source of truth for combined chunk delegation: Tundra ridges may straddle biome borders and are far
+     * larger than other features, so any chunk intersecting a ridge bbox MUST use the Tundra delegate before any
+     * other biome routing. Keeping buildTerrain, getBaseColumn and future callers on this helper prevents the
+     * mountain-slicing-at-biome-border bug from coming back.
+     */
+    private boolean useTundraDelegate(long seed, int chunkMinX, int chunkMinZ, String chunkLowBiomePath) {
+        if (chunkLowBiomePath.equals("tundra")) {
+            return true;
+        }
+        return this.intersectsTundraRidge(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
     }
 
     /**

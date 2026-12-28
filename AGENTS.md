@@ -141,6 +141,17 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
     step 3); for block detail use half 105-170, step 1-2, scale 2-4. `TundraIsoPreview.java <seed> <centerX>
     <centerZ> <halfSpan> <borderGrid> <outName>` is a legacy heightmap-only renderer (no overhang gaps; earlier
     yScale=5 made ridges look like spires) - prefer `TundraVoxelRender`.
+  - **Combined-world / biome-border inspection (must-use for cuts):**
+    `CombinedTundraRender.java <seed> <centerX> <centerZ> <halfBlocks> <step> <borderGrid> <yawDeg> <pitchDeg> <scale> <outName> [width] [height] [mode old|new]`
+    simulates the real `CombinedSonariaChunkGenerator` 16x16-chunk delegate routing (Tundra delegate renders full
+    voxels; foreign delegates render simple base-height ground) so missing mountain wedges / chunk-wall cuts are
+    obvious. `mode old` reproduces the historical bug (redwoods chunks skip ridge routing); `mode new` verifies the
+    current unified `useTundraDelegate` rule. Zoom by lowering `halfBlocks`/raising `scale` (e.g. half 200-230, step
+    2, scale 1.9-2.2) or use `TundraVoxelRender` for pure Tundra geometry. `TundraBorderRidgeProbe.java` finds seed16
+    border ridge center `(1402.3,-2214.5)` (`bbox 1092..1713, -2484..-1945`) with foreign mountain chunks
+    `arch=64 layered=0 redwoods=92 tundra=108`; `TundraBorderChunkDump.java` lists the foreign chunks. Old/new test
+    renders: `combined_border_old_y25.png` vs `combined_border_new_y25.png`, `border_old_zoom.png` vs
+    `border_new_zoom.png`, `border_fixed_zoom_a/b.png`.
   - **Reference images:** legacy Tundra reference screenshots downloaded for local comparison are cached
     (uncommitted) at `archpreview/ref_tundra1.png`, `ref_tundra2.png`, `ref_tundra3.png` (plus crops
     `ref_tundra1_crop.png`, `ref_tundra3_cliff.png`; source: Creatures of Sonaria wiki legacy Main World page).
@@ -191,7 +202,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   0.05cos(4.4πu+φ2)` and `heightFactor(theta)=0.92+0.05cos(2θ+h2)+0.03cos(3θ+h3)` plus small tilt ±0.045/±0.030,
   so ramp bands form wavy contour-following ~20° slopes along the mountain flanks (not radial ribs from center),
   matching the smooth-terrace look. **Arc balconies:** each cliff riser gets an overhanging curved shelf
-  (thickness 3.0..4.6, protrude 8..17 blocks, arc mask `cos(freq*theta+phase)>threshold`, freq 1 45% / freq 2 55%,
+  (thickness 4.5..7.0, protrude 8..17 blocks, arc mask `cos(freq*theta+phase)>threshold`, freq 1 45% / freq 2 55%,
   threshold -0.20..0.30) attached at the cliff top (`innerD` from profile) with top aligned to the upper bench; gaps
   beneath give flat-floored shelters and sparse GLOWSTONE 1.6% in ceilings. Combined-mode ridges exist whenever
   their center is low-frequency Tundra; they may protrude across border and `CombinedSonariaChunkGenerator`
@@ -258,6 +269,14 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `arch + (rawRedwoods-arch)*wRed + (rawTundra-arch)*wTun` and is used by ArchDesertField/RedwoodsField/TundraField
   when borderGrid>0 (cached raw samplers), and Combined chunk delegate path uses `biomePathAtLow` (low-freq biome).
   This removes jagged-border height churn/cliffs no matter which actual biomes fall in a chunk.
+  **Tundra ridge delegate priority (root-cause fix for sliced mountains):** `CombinedSonariaChunkGenerator.useTundraDelegate(seed, chunkMinX, chunkMinZ, lowBiomePath)`
+  returns true if chunk-center low biome is Tundra OR the chunk bbox intersects any Tundra ridge bbox; it is checked
+  BEFORE layered/redwoods/arch routing in both `buildTerrain` and `getBaseColumn` (latter now resolves the same
+  chunk-level decision, not a column-level path). Previously redwoods chunks were excluded from the ridge check
+  (`!tundra && !redwoods`) and `getBaseColumn` checked layered/redwoods before ridges, so mountains straddling into
+  redwoods/layered were cut along chunk walls (seed16 border ridge `(1402.3,-2214.5)`: 92 redwood mountain chunks
+  missing). Tundra ponds in ridge-routed chunks outside smooth Tundra biome are suppressed (`biomeIndexAt` must be
+  Tundra). Any future border-straddling feature must follow this same single delegate-resolution helper.
   `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
   fills mixed-chunk columns from the exact terrain-material formulas of the smooth local biome's cached field
   (`RedwoodsField`/`ArchDesertField`/`TundraField`, top 6 layers, no hash sand palette); runs after

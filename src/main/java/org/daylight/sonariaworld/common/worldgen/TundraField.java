@@ -507,7 +507,7 @@ public final class TundraField {
                 double freq = (rng.nextDouble() < 0.45) ? 1.0 : 2.0;
                 double phase = rng.nextDouble() * Math.PI * 2.0;
                 double threshold = -0.20 + rng.nextDouble() * 0.50;
-                double thickness = 3.0 + rng.nextDouble() * 1.6;
+                double thickness = 4.5 + rng.nextDouble() * 2.5;
                 cliffShelfSpecs.add(new double[]{k, totalWidth, protrude, freq, phase, threshold, thickness});
             }
             if (k < layers - 1) {
@@ -723,8 +723,18 @@ public final class TundraField {
         }
         double aspect = 0.55 + rng.nextDouble() * 0.42;
         double reach = Math.max(radius, radius * aspect) * 2.6 + 22.0;
-        if (this.borderGrid > 0 && BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, reach)) {
-            return null;
+        if (this.borderGrid > 0) {
+            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, reach)) {
+                return null;
+            }
+            // Combined mode may route a ridge-intersecting chunk to the Tundra delegate even outside the Tundra
+            // biome; do not spawn Tundra-only ponds in those foreign-biome chunks.
+            int tundraIdx = BiomeBorderField.tundraIndex();
+            int biomeCount = BiomeBorderField.biomeCount();
+            if (tundraIdx >= 0 && biomeCount > 1
+                && BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, biomeCount) != tundraIdx) {
+                return null;
+            }
         }
         double angle = rng.nextDouble() * Math.PI;
         double cos = Math.cos(angle);
