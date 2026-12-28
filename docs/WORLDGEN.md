@@ -780,9 +780,16 @@ uses Minecraft's biome tint path and can follow its palette.
     ~0.38..1.56x, wavelengths ~31/12/6.5 blocks) plus a gentle downstream trend and 0.75..1 end fade.
     `RIVER_BASIN_CHANCE=0.50` of rivers swell over a 30..80 block stretch into a whole lake-like basin (+5.5..17
     half-width, up to ~50 blocks across; skewed, noisy lobes, irregular noise-warped shoreline); its water plane
-    blends 82% toward one level instead of sloping through the bulge. Depth matches width: 2 blocks in narrow reaches
-    up to 8 blocks (capped) in wide lake basins/large pools (`~1.15 + 0.42*hw + noise`), and islands appear only in
-    wide stretches (`hw >= 3.6`). Water surface per vertex = smoothed terrain height - smoothly varying offset
+    blends 82% toward one level instead of sloping through the bulge. **Organic center-deep beds:** river depth is
+    shallow at the banks (`shallow=1.05+0.10*hw+0.65*riffle`) and much deeper in a wandering central trough
+    (`deep=shallow+(1.8+0.42*hw+widthBonus)*(0.78+0.30*poolNoise)+0.9*riffle+0.75*detail+0.55*fineNoise`), weighted
+    by `crossProfile=(1-|signedAcross-troughShift|/1.05)^1.55 * (1-acrossNorm^2.4)` (`signedAcross` = signed
+    perpendicular distance from centerline including shoreline edge noise; `troughShift` = ±~0.3 noise-driven wander
+    from centerline). Noise scales: pools ~45 blocks, detail ~8, fine ~4. Depth uses a soft saturation
+    `floor(2 + 12.5*(1-exp(-(raw-1)/8.5)))` clamped 2..12 (no wide flat max-depth plateau); lake beds use the same
+    soft 2..12 depth with warped radial falloff `(1-clamp(sd+0.35*warp))^0.9` times pool/ripple/fine noise, so lake
+    centers are deep and irregular too. Island columns keep shallow `bedY`, islands appear only in wide stretches
+    (`hw >= 3.6`). River bounds `minY=minS-16`. Water surface per vertex = smoothed terrain height - smoothly varying offset
     `0.85..2.2` blocks; no fixed `WATER_Y`. Rivers may cross biome borders rather than being clamped inside a biome.
     **Y-forks:** `RIVER_BRANCH_CHANCE=0.45` of rivers spawn one narrower Y-branch (19 samples, 48..150 blocks long)
     from a fork point at 28..68% of the main course, deflected +-26..52 deg with its own meander; branch width is

@@ -246,8 +246,14 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   +5.5..17 half-width up to ~50 blocks across, skewed noisy lobes, flattened water plane;
   `RIVER_BRANCH_CHANCE=0.45` Y-branches (19 samples, 48..150 blocks, 50..72% width, starts at fork water level,
   slopes to terrain over 35%; query margin 180);
-  depth from `~1.15+0.42*hw+noise` 2..8 matching width, islands only where hw>=3.6; water surface follows smoothed
-  local terrain minus 0.85..2.2 offset); lake outlets chance 0.42*density (52..110 blocks, varied width, meander)
+  **organic center-deep beds:** river channels are shallow at the banks (`shallow=1.05+0.10*hw+0.65*riffle`) and much
+  deeper in a wandering central trough (`deep=shallow+(1.8+0.42*hw+widthBonus)*(0.78+0.30*poolNoise)+0.9*riffle+
+  0.75*detail+0.55*fineNoise`), weighted by `crossProfile=(1-|signedAcross-troughShift|/1.05)^1.55 *
+  (1-acrossNorm^2.4)` where `troughShift` wanders ~±0.3 across the channel (16/29-block noises, pool noise 45-block,
+  detail/fine 8/4-block); depth `= floor(2 + 12.5*(1-exp(-(raw-1)/8.5)))`, clamped 2..12. Lake beds use the same
+  soft-capped 2..12 depth with warped radial profile `(1-clamp(sd+0.35*warp))^0.9` times pool/ripple/fine noise so
+  centers are deep and irregular; river bounds `minY=minS-16`. Islands only where hw>=3.6; water surface follows
+  smoothed local terrain minus 0.85..2.2 offset); lake outlets chance 0.42*density (52..110 blocks, varied width,
   start at flat lake level and blend smoothly to terrain-based river level over ~58% of outlet length (lake-river
   connections; transitions in narrow channel). `RiverField(seed, TerrainHeight, Density)` gets density 1.0 in
   Redwoods and 0.25 in desert regions of

@@ -249,8 +249,20 @@ public final class RiverField {
                         return new ColumnSample(Mode.ISLAND, 0.0, bedY, islandTop, this.waterY);
                     }
                 }
-                double depth = 2.2 + (1.0 - Math.min(1.0, sd)) * (1.8 + Math.min(3.2, this.radius * 0.12));
-                int bedY = this.waterY - Math.max(2, (int) Math.floor(depth));
+                // Organic center-deep lake bed: deeper in a wandering central trough, shallower toward the shore,
+                // with broad pool + medium ripple noise breaking up a clean bowl shape.
+                double warp = 0.16 * RiverField.this.noise.noise2(px * 0.034 + 31.7, pz * 0.034 - 17.3);
+                double radial = 1.0 - clamp(sd + warp * 0.35, 0.0, 1.0);
+                double poolNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                    px * 0.026 + 19.4, pz * 0.026 - 8.7), 0.0, 1.0);
+                double rippleNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                    px * 0.075 - 5.1, pz * 0.075 + 12.6), 0.0, 1.0);
+                double fineNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                    px * 0.22 - 9.2, pz * 0.22 + 4.6), 0.0, 1.0);
+                double depth = 1.8 + Math.pow(radial, 0.90)
+                    * (1.4 + Math.min(4.0, this.radius * 0.15) + 1.8 * poolNoise + 0.9 * rippleNoise
+                    + 0.6 * fineNoise);
+                int bedY = this.waterY - softBedDepth(depth);
                 return new ColumnSample(Mode.CHANNEL, 0.0, bedY, 0, this.waterY);
             }
             double avgRadius = Math.max(this.radius * 0.62, this.radius * this.aspect);
@@ -667,7 +679,7 @@ public final class RiverField {
             this.maxX = x1 + pad;
             this.minZ = z0 - pad;
             this.maxZ = z1 + pad;
-            this.minY = minS - 9.0;
+            this.minY = minS - 16.0;
             this.maxY = maxS + 9.0;
         }
 
@@ -738,10 +750,36 @@ public final class RiverField {
                 return null;
             }
             int waterY = (int) Math.floor(surf);
-            double depthNoise = 0.5 + 0.5 * RiverField.this.noise.noise2(px * 0.045 + 37.1, pz * 0.045 - 21.3);
-            double depthRaw = 1.15 + hw * 0.42 + (hw > 5.0 ? (hw - 5.0) * 0.06 : 0.0)
-                + depthNoise * (0.55 + Math.min(1.0, hw * 0.06));
-            int depth = Math.max(2, Math.min(8, (int) Math.floor(depthRaw)));
+            double bx0 = this.xs[bestSeg];
+            double bz0 = this.zs[bestSeg];
+            double bdx = this.xs[bestSeg + 1] - bx0;
+            double bdz = this.zs[bestSeg + 1] - bz0;
+            double bqx = px - (bx0 + bdx * bestT);
+            double bqz = pz - (bz0 + bdz * bestT);
+            double sideSign = (bdx * bqz - bdz * bqx) >= 0.0 ? 1.0 : -1.0;
+            double signedD = sideSign * d;
+            double acrossNorm = clamp(dEff / Math.max(1.0, hw), 0.0, 1.0);
+            double acrossSigned = clamp((signedD + sideSign * edge) / Math.max(1.0, hw), -1.35, 1.35);
+            // Deep channel trough wanders slightly left/right of centerline instead of a perfect symmetric V.
+            double troughShift = 0.24 * RiverField.this.noise.noise2(px * 0.034 + 5.7, pz * 0.034 - 9.1)
+                + 0.10 * RiverField.this.noise.noise2(px * 0.090 - 14.3, pz * 0.090 + 6.2);
+            double distFromTrough = clamp(Math.abs(acrossSigned - troughShift) / 1.05, 0.0, 1.0);
+            double crossProfile = clamp((1.0 - Math.pow(distFromTrough, 1.55))
+                * (1.0 - Math.pow(acrossNorm, 2.4)), 0.0, 1.0);
+            // Broad pools/riffles along the river + medium/large detail noise: organic, irregular center depth.
+            double poolNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                px * 0.022 + 37.1, pz * 0.022 - 21.3), 0.0, 1.0);
+            double riffleNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                px * 0.060 + 13.7, pz * 0.060 + 7.4), 0.0, 1.0);
+            double detailNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                px * 0.130 - 6.3, pz * 0.130 + 2.8), 0.0, 1.0);
+            double fineNoise = clamp(0.5 + 0.5 * RiverField.this.noise.noise2(
+                px * 0.23 + 9.1, pz * 0.23 - 3.7), 0.0, 1.0);
+            double shallow = 1.05 + hw * 0.10 + riffleNoise * 0.65;
+            double deep = shallow + (1.8 + hw * 0.42 + (hw > 5.0 ? (hw - 5.0) * 0.075 : 0.0))
+                * (0.78 + 0.30 * poolNoise) + 0.9 * riffleNoise + 0.75 * detailNoise + 0.55 * fineNoise;
+            double depthRaw = shallow + (deep - shallow) * crossProfile;
+            int depth = softBedDepth(depthRaw);
             int bedY = waterY - depth;
             if (dEff < hw) {
                 if (hw >= 3.6 && d < hw * 0.62) {
@@ -975,6 +1013,11 @@ public final class RiverField {
         return t * t * (3.0 - 2.0 * t);
     }
 
+    /** Soft-saturating organic depth: 2 at shallow edge, smoothly approaching ~12 in the deepest basin centers. */
+    private static int softBedDepth(double depthRaw) {
+        double soft = 2.0 + 12.5 * (1.0 - Math.exp(-Math.max(0.0, depthRaw - 1.0) / 8.5));
+        return Math.max(2, Math.min(12, (int) Math.floor(soft)));
+    }
     private static double clamp(double value, double min, double max) {
         return value < min ? min : (value > max ? max : value);
     }
