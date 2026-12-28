@@ -62,6 +62,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final RedwoodsChunkGenerator redwoodsDelegate;
     private final TundraChunkGenerator tundraDelegate;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, TundraField> tundraFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
 
     private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods,
@@ -126,17 +127,29 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         boolean layered = biomePath.equals("layered_plateau_desert");
         boolean redwoods = biomePath.equals("redwoods");
         boolean tundra = biomePath.equals("tundra");
+        if (!tundra && !redwoods && this.intersectsTundraRidge(seed, pos.getMinBlockX(), pos.getMinBlockZ(),
+            pos.getMaxBlockX(), pos.getMaxBlockZ())) {
+            tundra = true;
+        }
+        if (tundra) {
+            layered = false;
+            redwoods = false;
+        }
+        final boolean useTundra = tundra;
+        final boolean useRedwoods = redwoods;
+        final boolean useLayered = layered;
+        final String delegatePath = useTundra ? "tundra" : biomePath;
         return CompletableFuture.supplyAsync(
             () -> {
-                ChunkAccess built = redwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
-                    : (tundra ? this.tundraDelegate.buildOwnChunk(chunk, seed)
-                        : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
+                ChunkAccess built = useRedwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
+                    : (useTundra ? this.tundraDelegate.buildOwnChunk(chunk, seed)
+                        : (useLayered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                             : this.archDelegate.buildOwnChunk(chunk, seed)));
                 RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 RiverCarver.carveChunk(built, rivers,
-                    redwoods ? RiverCarver.BankStyle.FOREST
-                        : (tundra ? RiverCarver.BankStyle.TUNDRA : RiverCarver.BankStyle.DESERT));
-                this.applyBorderSurfaceOverride(built, biomePath, seed);
+                    useRedwoods ? RiverCarver.BankStyle.FOREST
+                        : (useTundra ? RiverCarver.BankStyle.TUNDRA : RiverCarver.BankStyle.DESERT));
+                this.applyBorderSurfaceOverride(built, delegatePath, seed);
                 return built;
             },
             Util.backgroundExecutor().forName("sonariaCombined")
@@ -152,7 +165,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (biomePath.equals("redwoods")) {
             return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
-        if (biomePath.equals("tundra")) {
+        if (biomePath.equals("tundra")
+            || this.intersectsTundraRidge(randomState.seed(), x, z, x, z)) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
@@ -318,6 +332,12 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         }
         sections[chunk.getSectionIndex(y)].setBlockState(lx, SectionPos.sectionRelative(y), lz, state, false);
     }
+    private boolean intersectsTundraRidge(long seed, int minX, int minZ, int maxX, int maxZ) {
+        TundraField field = this.tundraFields.computeIfAbsent(seed,
+            s -> new TundraField(s, AllModBiomesBiomeSource.REGION_BLOCKS));
+        return !field.ridgesNear(minX, minZ, maxX, maxZ).isEmpty();
+    }
+
     private RiverField createRiverField(long seed) {
         ArchDesertField arch = new ArchDesertField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);
         RedwoodsField forest = new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);

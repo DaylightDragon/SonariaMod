@@ -36,12 +36,12 @@ public final class TundraField {
     public static final int MATERIAL_COUNT = 16;
 
     public static final int RIDGE_CELL = 240;
-    public static final double RIDGE_CHANCE = 0.68;
+    public static final double RIDGE_CHANCE = 0.72;
     public static final int POND_CELL = 176;
     public static final double POND_CHANCE = 0.26;
     private static final double POND_INFLUENCE = 1.6;
     private static final double POND_HEIGHT_INFLUENCE = 2.3;
-    private static final int RIDGE_QUERY_MARGIN = 135;
+    private static final int RIDGE_QUERY_MARGIN = 160;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long SALT = 0x7D4A2C19L;
@@ -258,42 +258,26 @@ public final class TundraField {
         if (rng.nextDouble() > RIDGE_CHANCE) {
             return null;
         }
-        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
-        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
-        // Strongly elongated ridges (roughly 3..6:1 length:width) so neighbouring sites read as long mountain ranges.
-        double halfLen = 75.0 + rng.nextDouble() * 45.0;
-        double halfWid = 20.0 + rng.nextDouble() * 15.0;
-        double yaw = rng.nextDouble() * Math.PI;
+        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
+        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
+        // Broad, strongly elongated ridges (~3..5:1) with wide tops: long stepped mesa/range shapes, not spires.
+        double halfLen = 85.0 + rng.nextDouble() * 45.0;
+        double halfWid = 26.0 + rng.nextDouble() * 18.0;
         if (this.borderGrid > 0) {
             int tundraIdx = BiomeBorderField.tundraIndex();
             int count = BiomeBorderField.biomeCount();
-            if (tundraIdx >= 0 && count > 1) {
-                // Keep the full ridge inside chunks that will actually pick the Tundra delegate (low-frequency
-                // biome at chunk centres), with a 24-block extra margin for chunk centres/edge footprint.
-                double cos = Math.cos(yaw);
-                double sin = Math.sin(yaw);
-                double a = halfLen + 24.0;
-                double b = halfWid + 24.0;
-                boolean inside = BiomeBorderField.lowBiomeIndexAt(centerX, centerZ, this.borderGrid, count) == tundraIdx;
-                for (int k = 0; k < 12 && inside; k++) {
-                    double ang = k * (Math.PI * 2.0 / 12.0);
-                    double ru = Math.cos(ang) * a;
-                    double rv = Math.sin(ang) * b;
-                    double px = centerX + ru * cos - rv * sin;
-                    double pz = centerZ + ru * sin + rv * cos;
-                    if (BiomeBorderField.lowBiomeIndexAt(px, pz, this.borderGrid, count) != tundraIdx) {
-                        inside = false;
-                    }
-                }
-                if (!inside) {
-                    return null;
-                }
+            if (tundraIdx >= 0 && count > 1
+                && BiomeBorderField.lowBiomeIndexAt(centerX, centerZ, this.borderGrid, count) != tundraIdx) {
+                return null;
             }
+            // Ridges may protrude a little past the smooth Tundra border; CombinedSonariaChunkGenerator routes any
+            // chunk intersecting a ridge to the Tundra delegate, so the complete ridge is always generated.
         }
+        double yaw = rng.nextDouble() * Math.PI;
         double base = this.rawBaseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
         int baseFloor = (int) Math.floor(base);
-        int count = 5 + rng.nextInt(4);
-        double step = 5.5 + rng.nextDouble() * 3.0;
+        int count = 5 + rng.nextInt(3);
+        double step = 5.0 + rng.nextDouble() * 3.0;
         Layer[] layers = new Layer[count];
         double ru = halfLen;
         double rv = halfWid;
@@ -301,21 +285,22 @@ public final class TundraField {
         double offV = 0.0;
         for (int k = 0; k < count; k++) {
             if (k > 0) {
-                ru = Math.max(10.0, ru * (0.77 + rng.nextDouble() * 0.11));
-                rv = Math.max(8.0, rv * (0.77 + rng.nextDouble() * 0.11));
-                if (rng.nextDouble() < 0.36) {
-                    // Caprock / shelf flare wider than the layer below creates an overhang.
-                    double flare = 1.06 + rng.nextDouble() * 0.12;
+                // Slow footprint shrink keeps broad mesa/ridge tops instead of needle spires; flares add caprock
+                // overhangs/shelves on selected levels.
+                ru = Math.max(18.0, ru * (0.88 + rng.nextDouble() * 0.08));
+                rv = Math.max(12.0, rv * (0.88 + rng.nextDouble() * 0.08));
+                if (rng.nextDouble() < 0.30) {
+                    double flare = 1.05 + rng.nextDouble() * 0.10;
                     ru = Math.min(halfLen, ru * flare);
                     rv = Math.min(halfWid, rv * flare);
                 }
-                offU = clamp(offU + (rng.nextDouble() * 2.0 - 1.0) * 5.0, -14.0, 14.0);
-                offV = clamp(offV + (rng.nextDouble() * 2.0 - 1.0) * 4.0, -10.0, 10.0);
+                offU = clamp(offU + (rng.nextDouble() * 2.0 - 1.0) * 4.0, -10.0, 10.0);
+                offV = clamp(offV + (rng.nextDouble() * 2.0 - 1.0) * 3.0, -8.0, 8.0);
             }
             double topCenterY = baseFloor + 2.0 + (k + 1) * step;
             double thickness = step + 2.6;
-            double tiltU = (rng.nextDouble() * 2.0 - 1.0) * 0.10;
-            double tiltV = (rng.nextDouble() * 2.0 - 1.0) * 0.08;
+            double tiltU = (rng.nextDouble() * 2.0 - 1.0) * 0.07;
+            double tiltV = (rng.nextDouble() * 2.0 - 1.0) * 0.06;
             layers[k] = new Layer(offU, offV, ru, rv, topCenterY, thickness, tiltU, tiltV);
         }
         return new LayeredRidge(cellX, cellZ, centerX, centerZ, yaw, layers);

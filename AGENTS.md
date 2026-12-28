@@ -126,7 +126,17 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `normal.json` replaces the tag with order `all_biomes`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`,
   then vanilla normal presets; future presets go after `all_biomes` in reverse creation-date order. Smoke-tested via dedicated server
   with `level-type=sonariaworld\:all_biomes` (spawn area prepared, `Done`, no errors).
-- Temp offline preview tools: `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java` (uncommitted).
+- Temp offline preview/debug tools (uncommitted, under `C:\Users\Ivan\AppData\Local\Temp\opencode\archpreview`;
+  compile with `javac -cp D:\Stuff\Development\Mods\General\SonariaMod\versions\26.4-neoforge\build\classes\java\main;<tempdir>\classes -d <tempdir>\classes <Tool>.java`,
+  run with `java -cp <same classpath> <Tool> [args]`; static last-case blockers jar may be stale, run `gradlew :26.4-neoforge:compileJava -x createMinecraftArtifacts` first):
+  `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java`, `RedwoodsPreview.java`, `TundraPreview.java`
+  (top-down Tundra map + stats), `TundraIsoPreview.java <seed> <centerX> <centerZ> <halfSpan> <borderGrid> <outName>`
+  (isometric Tundra terrain render; note horizontal sx=1.25/sy=0.625 and yScale=1.35 are true-ish proportions - earlier
+  yScale=5 made 50-block ridges look like spires), `TundraRidgeProbe.java` (raw vs combined ridge counts),
+  `TundraRegionProbe.java`, `RiverPreview2.java <seed>` (river/lake map), `RiverDetailProbe.java`, `RiverStepProbe.java`,
+  `SmoothBorderPreview.java`, `BorderBlendProbe.java`, `BorderHeightProbe.java`, `MixedChunkProbe.java`,
+  `SlopeCompare.java` (height-churn guard), `BiomeJagLab.java`/`BiomeFractalLab.java`/`BorderTransitionLab.java`
+  (border noise tuning maps).
 - Redwoods forest biome `sonariaworld:redwoods` (preset `sonariaworld:redwoods`, generator codec `redwoods`,
   `RedwoodsField`/`RedwoodsChunkGenerator`): rolling brown-green hills (grass/podzol/moss/coarse/rooted dirt surfaces;
   ordinary rolling hills are always soil-covered — slope-based `exposedRock` on ordinary hills was removed because it
@@ -148,15 +158,17 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   grass/foliage effects. Seasonal tint is a future layer.
 - Tundra biome `sonariaworld:tundra` (preset `sonariaworld:tundra`, generator codec `tundra`,
   `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), dense
-  elongated layered mountain ranges on `RIDGE_CELL=240` chance 0.68 (center jitter ±18, half-length 75..120,
-  half-width 20..35 ~3-6:1, 5..8 stacked tilted rounded-ellipse rock shelves step 5.5..8.5 / thickness step+2.6,
-  layers shrink 0.77..0.88 with 36% chance of a 1.06..1.18 caprock flare wider than below -> overhang/shelf gaps
-  and flat walkable shelf/ground floors). Combined-mode ridge filter checks a 12-point ellipse footprint +24 blocks
-  against low-frequency biome==tundra (not jagged distance) so ranges actually survive across tundra interior while
-  staying inside Tundra-delegate chunks. Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds
-  `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1 with gravel/clay banks (no mud); broad snow patches
-  via 0.018/0.045/0.12 noise + 0.55*altitude over 78..98 > 0.34 (snow block tops accepted by trees), sparse
-  GLOWSTONE 1.6% in overhang ceilings. Feature
+  broad elongated layered mountain ranges on `RIDGE_CELL=240` chance 0.72 (center jitter ±16, half-length 85..130,
+  half-width 26..44 ~3-5:1, 5..7 stacked tilted rounded-ellipse rock shelves step 5..8 / thickness step+2.6, slow
+  0.88..0.96 footprint shrink so wide mesa/ridge tops remain broad instead of spires, 30% chance of a 1.05..1.15
+  caprock flare wider than below -> overhang/shelf gaps and flat walkable shelf/ground floors). Combined-mode ridges
+  are generated whenever the ridge **center** is low-frequency Tundra; they may protrude across the smooth border and
+  `CombinedSonariaChunkGenerator` routes every chunk intersecting a Tundra ridge bbox to `TundraChunkGenerator`
+  (isTundra route), so the complete ridge is always generated (seed16/12345: ~100 combined ridges in 4096², ~19
+  within 700 blocks of deep interior; earlier jagged-border clearance left only ~3 total). Gray-green strata
+  stone/tuff/andesite/deepslate/mossy-cobble; ponds `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1
+  with gravel/clay banks (no mud); broad snow patches via 0.018/0.045/0.12 noise + 0.55*altitude over 78..98 > 0.34
+  (snow block tops accepted by trees), sparse GLOWSTONE 1.6% in overhang ceilings. Feature
   `TundraTreeFeature` codec `tundra_tree` (placed count 4) + reused `redwood_bush`: 52% snow-dusted layered spruce
   8..14, 34% birch/aspen with rounded birch/oak crown 6..10, 14% low wind-bent spruce 4..6. New biome JSON (olive
   `grass_color` #6d7a46, cold fog/sky/water, temp 0.25, taiga/fern/flower/berry/firefly/sugar-cane features), preset

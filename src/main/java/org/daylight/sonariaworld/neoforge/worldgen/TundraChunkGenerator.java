@@ -59,6 +59,7 @@ public final class TundraChunkGenerator extends ChunkGenerator {
     private final int borderGrid;
     private final boolean applyRivers;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, TundraField> fieldCache = new ConcurrentHashMap<>();
 
     private static BlockState[] createStates() {
         BlockState[] states = new BlockState[TundraField.MATERIAL_COUNT];
@@ -144,18 +145,27 @@ public final class TundraChunkGenerator extends ChunkGenerator {
     }
 
     ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, this.borderGrid, this.applyRivers ? this.riverField(seed) : null);
+        return buildChunk(chunk, seed, this.borderGrid, this.applyRivers ? this.riverField(seed) : null,
+            this.field(seed));
+    }
+
+    TundraField field(long seed) {
+        return this.fieldCache.computeIfAbsent(seed, s -> new TundraField(s, this.borderGrid));
     }
 
     private RiverField riverField(long seed) {
         return this.riverFields.computeIfAbsent(seed, s -> {
-            TundraField field = new TundraField(s, this.borderGrid);
+            TundraField field = this.field(s);
             return new RiverField(s, field::baseHeight, (x, z) -> 0.65);
         });
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, RiverField rivers) {
-        TundraField field = new TundraField(seed, borderGrid);
+        return buildChunk(chunk, seed, borderGrid, rivers, new TundraField(seed, borderGrid));
+    }
+
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, RiverField rivers,
+                                  TundraField field) {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -270,7 +280,7 @@ public final class TundraChunkGenerator extends ChunkGenerator {
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
         int minY = heightAccessor.getMinY();
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
-        TundraField field = new TundraField(randomState.seed(), this.borderGrid);
+        TundraField field = this.field(randomState.seed());
         List<TundraField.TundraPond> ponds = field.pondsNear(x, z, x, z);
         List<TundraField.LayeredRidge> ridges = field.ridgesNear(x, z, x, z);
         TundraField.ColumnPlan plan = field.planColumn(x, z, ponds, ridges);
