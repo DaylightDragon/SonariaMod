@@ -765,6 +765,10 @@ uses Minecraft's biome tint path and can follow its palette.
     up to 8 blocks (capped) in wide lake basins/large pools (`~1.15 + 0.42*hw + noise`), and islands appear only in
     wide stretches (`hw >= 3.6`). Water surface per vertex = smoothed terrain height - smoothly varying offset
     `0.85..2.2` blocks; no fixed `WATER_Y`. Rivers may cross biome borders rather than being clamped inside a biome.
+    **Y-forks:** `RIVER_BRANCH_CHANCE=0.45` of rivers spawn one narrower Y-branch (19 samples, 48..150 blocks long)
+    from a fork point at 28..68% of the main course, deflected +-26..52 deg with its own meander; branch width is
+    50..72% of the main width at the fork, surface starts at the fork's exact water level and blends to terrain over
+    the first 35% with slope cap; branch is queried together with its parent river (river query margin 180).
   - **Lake outlets** (`OUTLET_CHANCE=0.42*density`): narrow meandering rivers (52..110 blocks, 41-point varied
     width, no basin) flowing out of a lake; surface starts exactly at the flat lake level and blends smoothly over the
     first ~58% of the outlet toward local terrain-based river level. Independent river-lake connections; lakes/rivers
@@ -775,9 +779,11 @@ uses Minecraft's biome tint path and can follow its palette.
     abysses; river banks use tapered `bankExtra = 4.5 + min(hw,4.2)*1.4 + max(0,hw-4.2)*0.5` and `RiverCarver`
     cuts/fills smooth slopes preserving
     style-appropriate surface (forest grass/podzol/moss, desert sand/sandstone) with shoreY = waterY so banks are often flush
-    with the water instead of one block higher. Forest river palettes avoid bright sand: forest beds are 42% gravel /
-    24% clay / 20% mud / 10% coarse dirt / 4% sand, forest inner shores 34% gravel / 24% clay / 22% mud / 12% coarse
-    dirt / 5% moss / 3% sand (grass/podzol/moss/coarse bank tops and dirt bank fill); desert keeps sand/sandstone.
+    with the water instead of one block higher. Forest river palettes avoid bright sand and MUD/CLAY noise: forest
+    beds are 42% gravel / 12% clay / 26% coarse dirt / 16% dirt / 8% sand / no mud; forest inner shores 26% dirt /
+    24% coarse dirt / 16% moss / 14% podzol / 16% gravel / 2% clay / 2% sand / no mud (grass/podzol/moss/coarse bank
+    tops and dirt bank fill); Redwoods pond shores also use normal forest soil instead of MUD, pond rims use gravel/
+    clay only underwater. Desert keeps sand/sandstone.
     River water profiles are slope-capped (`limitSurfaceSlope`, 0.85
     blocks/block) so neighbouring water columns differ by at most one water level. `RiverCarver` builds a 20x20
     sample grid per chunk (margin 2) and pre-bakes terrain-following height transitions without relying on fluid
@@ -786,8 +792,11 @@ uses Minecraft's biome tint path and can follow its palette.
     by >=2 higher sources (bootstrap cascade around corners). Banks are raised to at least the highest nearby water
     level (5x5 sample window) so lip water never hangs over land. Bank fill uses scattered hash-based
     gravel/mossy/stone inclusions
-    (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay/mud, forest
-    lakes/rivers get sparse seagrass/lily pads.
+    (9-12% forest, 22% desert), never a periodic `(x+y+z)&3` checkerboard. Beds mix sand/gravel/clay, forest
+    lakes/rivers get sparse seagrass/lily pads. **Cave/overhang lighting:** Redwoods mountain cave ceilings embed
+    sparse `SHROOMLIGHT` (1.4% hash of air cells under rock, only when >=2 solid roof blocks); Arch formation
+    overhang/cup-cave ceilings and Layered rim-tunnel ceilings embed sparse `GLOWSTONE` (1.5% hash, same 2-block
+    roof guard).
   - **Bridges**: each standalone river has chance 0.14 to place one low natural land-bridge/causeway flush with the
     banks at a narrow, locally flat stretch (half-width 1.6..5.2, adjacent floor waterY difference <=1). The deck
     occupies the bank-top block layer (`waterY`, superellipse across `width+1.8..2.6`, 2.3..3.4 blocks wide along

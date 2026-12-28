@@ -875,7 +875,7 @@ public final class RedwoodsField {
                     if (plan.pondDistance < 0.55 && plan.waterLevel != Integer.MIN_VALUE) {
                         return CLAY;
                     }
-                    return MUD;
+                    return GRAVEL;
                 }
                 if (depth <= 2) {
                     return SAND;
@@ -886,7 +886,7 @@ public final class RedwoodsField {
                 return rockBandMaterial(x, y, z);
             }
             if (depth == 0) {
-                return plan.pondDistance < 1.35 ? MUD : surfaceGroundMaterial(x, z);
+                return surfaceGroundMaterial(x, z);
             }
             if (depth <= 2) {
                 return DIRT;

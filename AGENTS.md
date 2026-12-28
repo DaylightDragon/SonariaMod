@@ -152,6 +152,8 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   along course by an 81-point 3-scale profile `0.38+0.58v1+0.36v2+0.24v3` (~0.38..1.56x, wavelengths ~31/12/6.5)
   + downstream trend + 0.75..1 end fade; `RIVER_BASIN_CHANCE=0.50` swell into a 30..80 block lake-like basin,
   +5.5..17 half-width up to ~50 blocks across, skewed noisy lobes, flattened water plane;
+  `RIVER_BRANCH_CHANCE=0.45` Y-branches (19 samples, 48..150 blocks, 50..72% width, starts at fork water level,
+  slopes to terrain over 35%; query margin 180);
   depth from `~1.15+0.42*hw+noise` 2..8 matching width, islands only where hw>=3.6; water surface follows smoothed
   local terrain minus 0.85..2.2 offset); lake outlets chance 0.42*density (52..110 blocks, varied width, meander)
   start at flat lake level and blend smoothly to terrain-based river level over ~58% of outlet length (lake-river
@@ -163,12 +165,15 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   source-adjacent air at the same Y above lower water becomes flowing block `LEVEL=1` (one higher source) or a
   source block (>=2 higher sources, iterative bootstrap for corner variants); banks are raised to at least the
   highest nearby water level within 5x5 so lip water never hangs over land. `RiverCarver` cuts/fills smooth banks
-  (tapered `bankExtra`), forest/desert surfaces; forest beds/shorelines are gravel/clay/mud/coarse-dirt dominated
-  (only 3-4% sand) so forest rivers no longer stand out as sand, desert keeps sand/sandstone; sparse low natural
+  (tapered `bankExtra`), forest/desert surfaces; forest beds/shorelines are gravel/clay/dirt/coarse-dirt/moss/podzol
+  dominated with no mud and only 2-8% sand/2-12% clay (Redwoods pond shores also use soil, not mud) so forest water
+  edges no longer look noisy/white/dark, desert keeps sand/sandstone; sparse low natural
   land-bridge/causeway decks flush with banks (`waterY` layer, superellipse across river, only air/water replaced,
   local ground/bank mix: grass/moss/podzol/coarse dirt/gravel/dirt/some mossy cobble+stone in forest, sand/red
   sand/sandstone/smooth sandstone/gravel/stone in desert) per standalone river (chance 0.14, narrow flat stretches).
-  Standalone desert presets stay river-free.
+  Standalone desert presets stay river-free. Darkness fix: Redwoods mountain cave ceilings embed sparse SHROOMLIGHT;
+  Arch formation overhangs/cup caves and Layered rim tunnels embed sparse GLOWSTONE (hash ~1.4-1.5%, requires >=2
+  solid roof blocks, only replaces ceiling rock under air).
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses seven climate-noise
   octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`,
   weights 0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006; broad 230/680 regions, 64-block ragged lobes and

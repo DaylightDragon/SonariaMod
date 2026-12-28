@@ -324,14 +324,14 @@ public final class RiverCarver {
             if (roll < 0.42) {
                 return GRAVEL;
             }
-            if (roll < 0.66) {
+            if (roll < 0.54) {
                 return CLAY;
             }
-            if (roll < 0.86) {
-                return MUD;
-            }
-            if (roll < 0.96) {
+            if (roll < 0.76) {
                 return COARSE_DIRT;
+            }
+            if (roll < 0.92) {
+                return DIRT;
             }
             return SAND;
         }
@@ -384,20 +384,23 @@ public final class RiverCarver {
         long h = mix(seed ^ 0x0BAA4C0L, x, z, 0L);
         double roll = (h >>> 11) * 0x1.0p-53;
         if (style == BankStyle.FOREST) {
-            if (roll < 0.34) {
-                return GRAVEL;
+            if (roll < 0.26) {
+                return DIRT;
             }
-            if (roll < 0.58) {
-                return CLAY;
-            }
-            if (roll < 0.80) {
-                return MUD;
-            }
-            if (roll < 0.92) {
+            if (roll < 0.50) {
                 return COARSE_DIRT;
             }
-            if (roll < 0.97) {
+            if (roll < 0.64) {
                 return MOSS;
+            }
+            if (roll < 0.76) {
+                return PODZOL;
+            }
+            if (roll < 0.92) {
+                return GRAVEL;
+            }
+            if (roll < 0.96) {
+                return CLAY;
             }
             return SAND;
         }

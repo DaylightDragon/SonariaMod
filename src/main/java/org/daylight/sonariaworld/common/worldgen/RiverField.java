@@ -35,10 +35,13 @@ public final class RiverField {
     public static final double OUTLET_CHANCE = 0.42;
     public static final double BRIDGE_CHANCE = 0.14;
     public static final double RIVER_BASIN_CHANCE = 0.50;
+    public static final double RIVER_BRANCH_CHANCE = 0.45;
     private static final int RIVER_SAMPLES = 25;
     private static final int RIVER_WIDTH_SAMPLES = 81;
+    private static final int RIVER_BRANCH_SAMPLES = 19;
     private static final int OUTLET_SAMPLES = 21;
     private static final int OUTLET_WIDTH_SAMPLES = 41;
+    private static final int RIVER_QUERY_MARGIN = 180;
     private static final double TAU = Math.PI * 2.0;
 
     private static final long LAKE_SALT = 0x51E1A9D3L;
@@ -515,10 +518,68 @@ public final class RiverField {
         }
         limitSurfaceSlope(surface, length);
         River river = new River(cellX, cellZ, xs, zs, surface, width, -1, null);
+        if (rng.nextDouble() < RIVER_BRANCH_CHANCE) {
+            river.branch = this.createBranch(river, rng, length);
+        }
         if (rng.nextDouble() < BRIDGE_CHANCE) {
             river.bridge = this.createBridge(river, rng);
         }
         return river;
+    }
+
+    /** A narrower Y-fork tributary splitting from the main river channel at a shared water level. */
+    private River createBranch(River main, SiteRandom rng, double mainLength) {
+        int n = RIVER_BRANCH_SAMPLES;
+        int mainN = main.xs.length;
+        int idx = Math.max(2, Math.min(mainN - 3,
+            (int) Math.round((0.28 + rng.nextDouble() * 0.40) * (mainN - 1))));
+        double fx = main.xs[idx];
+        double fz = main.zs[idx];
+        double tx = main.xs[idx + 1] - main.xs[idx - 1];
+        double tz = main.zs[idx + 1] - main.zs[idx - 1];
+        double tlen = Math.hypot(tx, tz);
+        if (tlen < 1.0e-4) {
+            return null;
+        }
+        double baseAngle = Math.atan2(tz, tx);
+        double side = rng.nextDouble() < 0.5 ? -1.0 : 1.0;
+        double branchAngle = baseAngle + side * (0.45 + rng.nextDouble() * 0.45);
+        double branchLen = Math.min(150.0, mainLength * (0.26 + rng.nextDouble() * 0.24));
+        double[][] rel = meanderPath(rng, branchAngle, branchLen, 0.55 + rng.nextDouble() * 0.25, n);
+        double[] xs = new double[n];
+        double[] zs = new double[n];
+        for (int i = 0; i < n; i++) {
+            xs[i] = fx + rel[0][i];
+            zs[i] = fz + rel[1][i];
+        }
+        double[] raw = new double[n];
+        for (int i = 0; i < n; i++) {
+            raw[i] = this.terrain.height((int) Math.floor(xs[i]), (int) Math.floor(zs[i]));
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            double[] next = raw.clone();
+            for (int i = 1; i < n - 1; i++) {
+                next[i] = raw[i - 1] * 0.25 + raw[i] * 0.5 + raw[i + 1] * 0.25;
+            }
+            next[0] = raw[0] * 0.72 + raw[1] * 0.28;
+            next[n - 1] = raw[n - 1] * 0.72 + raw[n - 2] * 0.28;
+            raw = next;
+        }
+        double offX = rng.nextDouble() * 200.0 - 100.0;
+        double offZ = rng.nextDouble() * 200.0 - 100.0;
+        double forkSurf = sampleArray(main.surface, idx / (double) (mainN - 1));
+        double[] surface = new double[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) (n - 1);
+            double target = raw[i] - this.riverSurfaceOffset(xs[i], zs[i], offX, offZ);
+            double w = smoothstep(0.0, 0.35, t);
+            surface[i] = forkSurf + (target - forkSurf) * w;
+        }
+        limitSurfaceSlope(surface, branchLen);
+        double mainWidth = main.widthAtT(idx / (double) (mainN - 1));
+        double baseWidth = Math.max(1.35, mainWidth * (0.50 + rng.nextDouble() * 0.22));
+        double[] widths = this.buildRiverWidths(rng, 41, baseWidth, branchLen, false, null);
+        return new River(main.cellX, main.cellZ, xs, zs, surface, widths, -1, null);
     }
     private double riverSurfaceOffset(double x, double z, double offX, double offZ) {
         double n = clamp(0.5 + 0.5 * this.noise.noise2(x * 0.028 + offX, z * 0.028 + offZ), 0.0, 1.0);
@@ -569,6 +630,7 @@ public final class RiverField {
         final int forcedWaterY;
         final Lake sourceLake;
         RiverBridge bridge;
+        River branch;
         final double minX;
         final double maxX;
         final double minY;
@@ -614,6 +676,27 @@ public final class RiverField {
         }
 
         private ColumnSample sampleAt(double px, double pz) {
+            ColumnSample own = this.sampleOwnPathAt(px, pz);
+            if (this.branch == null) {
+                return own;
+            }
+            ColumnSample b = this.branch.sampleAt(px, pz);
+            if (b == null) {
+                return own;
+            }
+            if (own == null) {
+                return b;
+            }
+            if (b.isWater() && !own.isWater()) {
+                return b;
+            }
+            if (own.isWater()) {
+                return own;
+            }
+            return b.bankFactor() < own.bankFactor() ? b : own;
+        }
+
+        private ColumnSample sampleOwnPathAt(double px, double pz) {
             if (px < this.minX || px > this.maxX || pz < this.minZ || pz > this.maxZ) {
                 return null;
             }
@@ -726,10 +809,10 @@ public final class RiverField {
         }
 
         // Standalone finite rivers.
-        int riverMinX = Math.floorDiv(blockX - 122, RIVER_CELL);
-        int riverMaxX = Math.floorDiv(blockX + 122, RIVER_CELL);
-        int riverMinZ = Math.floorDiv(blockZ - 122, RIVER_CELL);
-        int riverMaxZ = Math.floorDiv(blockZ + 122, RIVER_CELL);
+        int riverMinX = Math.floorDiv(blockX - RIVER_QUERY_MARGIN, RIVER_CELL);
+        int riverMaxX = Math.floorDiv(blockX + RIVER_QUERY_MARGIN, RIVER_CELL);
+        int riverMinZ = Math.floorDiv(blockZ - RIVER_QUERY_MARGIN, RIVER_CELL);
+        int riverMaxZ = Math.floorDiv(blockZ + RIVER_QUERY_MARGIN, RIVER_CELL);
         for (int cx = riverMinX; cx <= riverMaxX; cx++) {
             for (int cz = riverMinZ; cz <= riverMaxZ; cz++) {
                 River river = this.riverAt(cx, cz);

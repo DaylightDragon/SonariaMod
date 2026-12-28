@@ -57,6 +57,7 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
     private static final BlockState SEAGRASS = Blocks.SEAGRASS.defaultBlockState();
     private static final BlockState LILY_PAD = Blocks.LILY_PAD.defaultBlockState();
+    private static final BlockState SHROOMLIGHT = Blocks.SHROOMLIGHT.defaultBlockState();
 
     private final int borderGrid;
     private final boolean applyRivers;
@@ -210,6 +211,7 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
                     }
                 }
             }
+            placeMountainCaveLights(chunk, sections, plans, seed, minX, minZ);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
@@ -221,6 +223,48 @@ public final class RedwoodsChunkGenerator extends ChunkGenerator {
         }
         placePondPlants(chunk, plans, seed, minX, minZ);
         return chunk;
+    }
+
+    /**
+     * Embeds sparse shroomlight clusters in mountain cave ceilings so cave mouths/tunnels/pools are not pitch dark.
+     * Replaces ceiling rock (never surface soil), deterministic hash-based with at most occasional adjacency.
+     */
+    private static void placeMountainCaveLights(ChunkAccess chunk, LevelChunkSection[] sections,
+                                                RedwoodsField.ColumnPlan[][] plans, long seed, int minX, int minZ) {
+        for (int lx = 0; lx < 16; lx++) {
+            int x = minX + lx;
+            for (int lz = 0; lz < 16; lz++) {
+                int z = minZ + lz;
+                RedwoodsField.ColumnPlan plan = plans[lx][lz];
+                if (plan == null || plan.mountains().length == 0) {
+                    continue;
+                }
+                int top = Math.min(RedwoodsField.MAX_Y - 2, plan.topSolid() + 1);
+                for (int y = plan.groundTop() + 1; y <= top; y++) {
+                    if (!getBlock(chunk, sections, lx, y, lz).isAir()) {
+                        continue;
+                    }
+                    BlockState ceil = getBlock(chunk, sections, lx, y + 1, lz);
+                    if (!isMountainRock(ceil)) {
+                        continue;
+                    }
+                    BlockState above = getBlock(chunk, sections, lx, y + 2, lz);
+                    if (above.isAir() || above.is(Blocks.WATER)) {
+                        continue; // keep thin surface roof faces untouched
+                    }
+                    long h = mix(seed ^ 0x5A17C0DEL, x, y, z);
+                    double roll = (h >>> 11) * 0x1.0p-53;
+                    if (roll < 0.014) {
+                        setBlock(chunk, sections, lx, y + 1, lz, SHROOMLIGHT, FALLBACK);
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isMountainRock(BlockState state) {
+        return state.is(Blocks.STONE) || state.is(Blocks.TUFF) || state.is(Blocks.DEEPSLATE)
+            || state.is(Blocks.ANDESITE) || state.is(Blocks.MOSSY_COBBLESTONE);
     }
 
     /** Adds seagrass and lily pads to forest pond water after river carving. */

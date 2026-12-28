@@ -56,6 +56,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
 
     private static final BlockState[] STATES = createStates();
     private static final BlockState ARCH_STATE_FALLBACK = Blocks.SANDSTONE.defaultBlockState();
+    private static final BlockState GLOWSTONE = Blocks.GLOWSTONE.defaultBlockState();
     /** Lowland corridor kept free of large biome-specific formations along combined-world biome borders. */
     static final double BORDER_FORMATION_CLEARANCE = 12.0;
     private final int borderGrid;
@@ -272,6 +273,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
             // 4. Occasional low oasis rock arches bridging the water between two banks.
             List<ArchDesertField.OasisArch> arches = archesNear(oases, minX, minZ, maxX, maxZ);
             applyOasisArches(chunk, sections, arches, minX, minZ, maxX, maxZ, null);
+            placeFormationLights(chunk, sections, formations, minX, minZ, seed);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
@@ -316,6 +318,67 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+    }
+
+    /**
+     * Embeds sparse glowstone in dark sandstone formation ceilings/overhang undersides (under-cup caves and
+     * overhanging shelves) so those spaces are not pitch-black. Only air under a solid rock roof is considered and
+     * the light replaces a rock block set back from thin exposed surfaces.
+     */
+    private static void placeFormationLights(ChunkAccess chunk, LevelChunkSection[] sections,
+                                             List<ArchDesertField.Formation> formations, int minX, int minZ, long seed) {
+        if (formations.isEmpty()) {
+            return;
+        }
+        for (int fi = 0; fi < formations.size(); fi++) {
+            ArchDesertField.Formation f = formations.get(fi);
+            int fromX = Math.max(minX, (int) Math.floor(f.minX));
+            int toX = Math.min(minX + 15, (int) Math.ceil(f.maxX));
+            int fromZ = Math.max(minZ, (int) Math.floor(f.minZ));
+            int toZ = Math.min(minZ + 15, (int) Math.ceil(f.maxZ));
+            int fromY = Math.max(ArchDesertField.MIN_Y, (int) Math.floor(f.minY));
+            int toY = Math.min(ArchDesertField.MAX_Y - 2, (int) Math.ceil(f.maxY));
+            for (int x = fromX; x <= toX; x++) {
+                int lx = x - minX;
+                for (int z = fromZ; z <= toZ; z++) {
+                    int lz = z - minZ;
+                    for (int y = fromY; y <= toY; y++) {
+                        BlockState here = getBlock(chunk, sections, lx, y, lz);
+                        if (!here.isAir()) {
+                            continue;
+                        }
+                        BlockState ceiling = getBlock(chunk, sections, lx, y + 1, lz);
+                        if (ceiling.isAir() || ceiling.is(Blocks.WATER) || ceiling.is(Blocks.LAVA)) {
+                            continue;
+                        }
+                        BlockState above = getBlock(chunk, sections, lx, y + 2, lz);
+                        if (above.isAir() || above.is(Blocks.WATER)) {
+                            continue;
+                        }
+                        if (lightRoll(seed ^ 0x6A0F57A9L, x, y, z) < 0.015) {
+                            setBlock(chunk, sections, lx, y + 1, lz, GLOWSTONE, ARCH_STATE_FALLBACK);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static BlockState getBlock(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz) {
+        if (chunk.isOutsideBuildHeight(y)) {
+            return Blocks.AIR.defaultBlockState();
+        }
+        return sections[chunk.getSectionIndex(y)].getBlockState(lx, SectionPos.sectionRelative(y), lz);
+    }
+
+    private static double lightRoll(long seed, int x, int y, int z) {
+        long h = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        return (h >>> 11) * 0x1.0p-53;
     }
 
     private static List<ArchDesertField.OasisArch> archesNear(List<ArchDesertField.Oasis> oases,

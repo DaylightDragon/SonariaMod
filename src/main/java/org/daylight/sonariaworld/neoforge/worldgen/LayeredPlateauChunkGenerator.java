@@ -58,6 +58,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
+    private static final BlockState GLOWSTONE = Blocks.GLOWSTONE.defaultBlockState();
     private final int borderGrid;
 
     public LayeredPlateauChunkGenerator(BiomeSource biomeSource) {
@@ -262,6 +263,56 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+        // Sparse glowstone recessed in tunnel ceilings so rim tunnels are not pitch black.
+        long lightSeed = field.seed() ^ 0x7717E11L;
+        for (int c = 0; c < caves.size(); c++) {
+            LayeredPlateauField.RimTunnel cave = caves.get(c);
+            int fromX = Math.max(minX, (int) Math.floor(cave.minX()));
+            int toX = Math.min(maxX, (int) Math.ceil(cave.maxX()));
+            int fromZ = Math.max(minZ, (int) Math.floor(cave.minZ()));
+            int toZ = Math.min(maxZ, (int) Math.ceil(cave.maxZ()));
+            int fromY = Math.max(LayeredPlateauField.MIN_Y, (int) Math.floor(cave.minY()));
+            int toY = Math.min(LayeredPlateauField.MAX_Y - 2, (int) Math.ceil(cave.maxY()));
+            for (int x = fromX; x <= toX; x++) {
+                int lx = x - minX;
+                for (int z = fromZ; z <= toZ; z++) {
+                    int lz = z - minZ;
+                    for (int y = fromY; y <= toY; y++) {
+                        if (!getBlock(chunk, sections, lx, y, lz).isAir()) {
+                            continue;
+                        }
+                        BlockState ceiling = getBlock(chunk, sections, lx, y + 1, lz);
+                        if (ceiling.isAir() || ceiling.is(Blocks.WATER) || ceiling.is(Blocks.LAVA)) {
+                            continue;
+                        }
+                        BlockState above = getBlock(chunk, sections, lx, y + 2, lz);
+                        if (above.isAir() || above.is(Blocks.WATER)) {
+                            continue;
+                        }
+                        if (lightRoll(lightSeed, x, y, z) < 0.015) {
+                            setBlock(chunk, sections, lx, y + 1, lz, GLOWSTONE, FALLBACK);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static BlockState getBlock(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz) {
+        if (chunk.isOutsideBuildHeight(y)) {
+            return AIR;
+        }
+        return sections[chunk.getSectionIndex(y)].getBlockState(lx, SectionPos.sectionRelative(y), lz);
+    }
+
+    private static double lightRoll(long seed, int x, int y, int z) {
+        long h = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        return (h >>> 11) * 0x1.0p-53;
     }
 
     /** Carves and fills contained bench-pond waterfall channels (water, full-height fall slot, solid banks). */
