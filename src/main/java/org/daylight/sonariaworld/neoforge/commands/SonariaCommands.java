@@ -154,7 +154,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("tunnel")
                         .executes(ctx -> gotoRimTunnel(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoRimTunnel(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoRimTunnel(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("waterfall")
+                        .executes(ctx -> gotoWaterfall(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoWaterfall(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -163,7 +167,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -488,6 +492,42 @@ public final class SonariaCommands {
             "Plateau (%.0f, %.0f) has %d rim tunnel(s); mouth near (%.0f, y=%.0f, %.0f). Teleported to (%.0f, %.0f).",
             site.centerX, site.centerZ, site.rimTunnels.length, tunnel.outerMouthX, tunnel.centerY,
             tunnel.outerMouthZ, viewX, viewZ
+        )), false);
+        return 1;
+    }
+    private static int gotoWaterfall(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        LayeredPlateauField field = new LayeredPlateauField(level.getSeed());
+        LayeredPlateauField.Waterfall fall = field.nearestWaterfall(player.getBlockX(), player.getBlockZ(),
+            Math.max(0, cellRadius));
+        if (fall == null) {
+            source.sendFailure(Component.literal("No bench-pond waterfall found within " + cellRadius + " pond cells"));
+            return 0;
+        }
+        double lipX = fall.lipX + 0.5;
+        double lipZ = fall.lipZ + 0.5;
+        double lx = fall.lowerPond.centerX;
+        double lz = fall.lowerPond.centerZ;
+        double dx = lx - lipX;
+        double dz = lz - lipZ;
+        double len = Math.max(1.0e-3, Math.hypot(dx, dz));
+        double mx = (lipX + lx) * 0.5;
+        double mz = (lipZ + lz) * 0.5;
+        double perpX = -dz / len;
+        double perpZ = dx / len;
+        double viewX = mx + perpX * 11.0;
+        double viewZ = mz + perpZ * 11.0;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        double viewY = Math.max(ground + 1.0, fall.lowerLevel + 2.0);
+        float yaw = (float) Math.toDegrees(Math.atan2(lipZ - viewZ, lipX - viewX)) - 90.0F;
+        float pitch = (float) Math.toDegrees(Math.atan2((fall.upperLevel + fall.lowerLevel) * 0.5 - viewY,
+            Math.hypot(lipX - viewX, lipZ - viewZ)));
+        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yaw, pitch, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Waterfall lip at (%.0f, y=%d..%d, %.0f) into lower pond at (%.0f, y=%d, %.0f). Teleported to (%.0f, %.0f).",
+            lipX, fall.upperLevel, fall.lowerLevel, lipZ, lx, fall.lowerLevel, lz, viewX, viewZ
         )), false);
         return 1;
     }

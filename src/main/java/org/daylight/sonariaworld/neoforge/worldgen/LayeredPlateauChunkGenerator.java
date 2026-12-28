@@ -32,6 +32,7 @@ import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -43,7 +44,8 @@ import java.util.stream.Stream;
  *
  * <p>Uses {@link LayeredPlateauField}: dunes plus stair-stepped sandstone plateaus with inner terrace descents,
  * small flush ponds on flat benches, ordinary Arch Desert lowland relief/oases, near-top vertical erosion and
- * multiple worm-like tunnels from the outside into every real inner terrace floor. Vanilla structures and carvers are disabled; terrain columns are analytic and
+ * multiple worm-like tunnels from the outside into every real inner terrace floor and contained pond-to-pond waterfalls.
+ * Vanilla structures and carvers are disabled; terrain columns are analytic and
  * chunk-boundary safe.</p>
  */
 public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
@@ -55,6 +57,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
 
     private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+    private static final BlockState WATER = Blocks.WATER.defaultBlockState();
 
     public LayeredPlateauChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
@@ -237,6 +240,97 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         }
     }
 
+    /** Carves and fills contained bench-pond waterfall channels (water, full-height fall slot, solid banks). */
+    private static void applyWaterfalls(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
+                                        int minX, int minZ, int maxX, int maxZ, BlockPos.MutableBlockPos postPos) {
+        List<LayeredPlateauField.Waterfall> falls = field.waterfallsNear(minX, minZ, maxX, maxZ);
+        for (int fi = 0; fi < falls.size(); fi++) {
+            LayeredPlateauField.Waterfall fall = falls.get(fi);
+            HashSet<Long> pathKeys = new HashSet<>();
+            for (LayeredPlateauField.StreamCell c : fall.cells) {
+                pathKeys.add(pack(c.x(), c.z()));
+            }
+            for (int ci = 0; ci < fall.cells.size(); ci++) {
+                LayeredPlateauField.StreamCell c = fall.cells.get(ci);
+                int x = c.x();
+                int z = c.z();
+                int lx = x - minX;
+                int lz = z - minZ;
+                boolean inChunk = lx >= 0 && lx < 16 && lz >= 0 && lz < 16;
+                int kind = c.kind();
+                if (inChunk) {
+                    if (kind == LayeredPlateauField.STREAM_FALL) {
+                        ensureSolid(chunk, sections, field, lx, fall.lowerLevel - 1, lz, x, z);
+                        for (int y = fall.lowerLevel; y <= fall.upperLevel; y++) {
+                            setBlock(chunk, sections, lx, y, lz, WATER, FALLBACK);
+                            chunk.markPosForPostProcessing(postPos.set(x, y, z));
+                        }
+                    } else {
+                        int wl = kind == LayeredPlateauField.STREAM_UPPER ? fall.upperLevel : fall.lowerLevel;
+                        for (int y = wl + 1; y <= fall.upperLevel; y++) {
+                            setBlock(chunk, sections, lx, y, lz, AIR, FALLBACK);
+                        }
+                        ensureSolid(chunk, sections, field, lx, wl - 1, lz, x, z);
+                        setBlock(chunk, sections, lx, wl, lz, WATER, FALLBACK);
+                        chunk.markPosForPostProcessing(postPos.set(x, wl, z));
+                    }
+                }
+                // Fill solid banks if natural terrain does not already cover the water level.
+                applyBank(chunk, sections, field, c.bank1X(), c.bank1Z(), kind, fall, minX, minZ, maxX, maxZ, pathKeys, postPos);
+                applyBank(chunk, sections, field, c.bank2X(), c.bank2Z(), kind, fall, minX, minZ, maxX, maxZ, pathKeys, postPos);
+            }
+        }
+    }
+
+    private static void applyBank(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
+                                  int x, int z, int kind, LayeredPlateauField.Waterfall fall,
+                                  int minX, int minZ, int maxX, int maxZ,
+                                  HashSet<Long> pathKeys, BlockPos.MutableBlockPos postPos) {
+        int lx = x - minX;
+        int lz = z - minZ;
+        if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16 || pathKeys.contains(pack(x, z)) || fall.isPondCell(x, z)) {
+            return;
+        }
+        int yFrom;
+        int yTo;
+        if (kind == LayeredPlateauField.STREAM_FALL) {
+            yFrom = fall.lowerLevel;
+            yTo = fall.upperLevel;
+        } else if (kind == LayeredPlateauField.STREAM_UPPER) {
+            yFrom = fall.upperLevel;
+            yTo = fall.upperLevel;
+        } else {
+            yFrom = fall.lowerLevel;
+            yTo = fall.lowerLevel;
+        }
+        for (int y = yFrom; y <= yTo; y++) {
+            if (isOpen(chunk, sections, lx, y, lz)) {
+                setBlock(chunk, sections, lx, y, lz,
+                    ArchDesertChunkGenerator.blockState(field.sandstoneMaterial(x, y, z)), FALLBACK);
+            }
+        }
+    }
+
+    private static void ensureSolid(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
+                                    int lx, int y, int lz, int x, int z) {
+        if (chunk.isOutsideBuildHeight(y) || isOpen(chunk, sections, lx, y, lz)) {
+            setBlock(chunk, sections, lx, y, lz,
+                ArchDesertChunkGenerator.blockState(field.sandstoneMaterial(x, y, z)), FALLBACK);
+        }
+    }
+
+    private static boolean isOpen(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz) {
+        if (chunk.isOutsideBuildHeight(y)) {
+            return true;
+        }
+        BlockState state = sections[chunk.getSectionIndex(y)]
+            .getBlockState(lx, SectionPos.sectionRelative(y), lz);
+        return state.isAir() || state.is(Blocks.WATER);
+    }
+
+    private static long pack(int x, int z) {
+        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+    }
     /** Adds the previous biome's simple sandstone hills/knobs + aprons only on open lowland columns. */
     private static void applyLowlandRelief(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
                                            LayeredPlateauField.ColumnPlan[][] plans, int minX, int minZ,

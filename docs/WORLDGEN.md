@@ -559,6 +559,36 @@ inner terrace floors (the earlier rare single straight tunnel was removed):
   tunnels intersecting a chunk; `PlateauPreview` reports `rimTunnels=N`; `/sonaria worldgen tunnel [cellRadius]`
   teleports to the nearest plateau with tunnels and frames the outside mouth of the first one. `PlateauTurntable` can
   highlight tunnel air with `debugTunnel=1` (optional CLI arg after cellX/cellZ/yawOffset).
+### 14.10 Bench-pond waterfalls (contained higher pond -> lower pond)
+
+Special little waterfalls are generated where two bench ponds are near each other and the upper one can pour into the lower one:
+
+- `computeWaterfall` per upper pond cell searches pond cells ±2 (center distance <=42, edge gap <=36) for a valid lower
+  pond at least 3 blocks below, sorted by closeness. It builds a straight 4-connected DDA waterway between the upper
+  pond edge and lower pond edge (`gridPath`), trims cells inside the ponds, rejects paths crossing any third pond, and
+  validates the height profile:
+  - upper cells must be flat at `upper.benchY` until the first drop; the last such cell is the fall lip;
+  - after the lip all cells must stay at or above `lower.benchY`, a lower flat cell at `lower.benchY` must appear;
+  - transition length from lip to lower flat <= 24 cells, total path <= 60 cells.
+- Waterway cells are classified `STREAM_UPPER` (1-block-deep bench trench, water at `upper.benchY`), `STREAM_FALL` (the
+  lip column: full vertical drop from lower to upper level) and `STREAM_LOWER` (1-deep trench at `lower.benchY` leading
+  into the lower pond). Each cell stores its two perpendicular bank columns. Fall banks must not open into either pond;
+  channel banks may meet the connected pond on the matching side.
+- Carving/filling (`LayeredPlateauChunkGenerator.applyWaterfalls`, mirrored in `PlateauTurntable`):
+  - upper/lower channel cells: clear solid above the channel water level up to the upper level (open trough through
+    bevel steps), ensure a solid floor one block below the water level, set WATER at the water level, mark
+    postprocessing; banks at the water level are filled with sandstone only when the natural block is air/water
+    (`isOpen`), so water cannot spread onto the bench;
+  - fall cell: ensure solid floor at `lowerLevel - 1`, fill WATER source blocks for every y from `lowerLevel` to
+    `upperLevel`, and fill both bank columns full-height (lower..upper) with sandstone only where open. The result is a
+    contained vertical waterfall slot: solid back/side walls, open front, falling directly into the lower channel and
+    pond;
+  - pond cells themselves are never overwritten; waterfall bounds include banks so neighbouring chunks finish the same
+    structure.
+- Waterfalls are queried by `waterfallsNear(minX, minZ, maxX, maxZ)` (cached per pond cell). Preview turntable mirrors
+  the full carve/fill pass and reports `Waterfalls in preview=N`. On seed 12345 the 768x768 test area has 5 waterfalls.
+- Command `/sonaria worldgen waterfall [cellRadius]` teleports to a side view of the nearest waterfall and reports its
+  lip/pond heights.
 ## 15. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.

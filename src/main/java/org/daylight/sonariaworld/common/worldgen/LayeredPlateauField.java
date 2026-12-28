@@ -20,8 +20,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. Main terrace risers are beveled
  * with a few rounded micro-steps instead of hard square corners. Near the top, vertically elongated 3D erosion cuts
  * the ring contour and breaks the flat top surface; every plateau also contains several short separate worm-like
- * radial tunnels joining the outside environment with its real inner terrace floors (including the lowest one).
- * Every column is deterministic for the world seed.</p>
+ * radial tunnels joining the outside environment with its real inner terrace floors (including the lowest one). Nearby
+ * bench ponds at different heights also receive carved, bank-contained little waterfalls that drop from the upper pond
+ * into the lower one without spilling onto the benches. Every column is deterministic for the world seed.</p>
  */
 public final class LayeredPlateauField {
     public static final int MIN_Y = -64;
@@ -127,6 +128,7 @@ public final class LayeredPlateauField {
     private final ArchDesertField palette;
     private final ConcurrentHashMap<Long, Optional<PlateauSite>> siteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Pond>> pondCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<Waterfall>> waterfallCache = new ConcurrentHashMap<>();
 
     public LayeredPlateauField(long seed) {
         this.seed = seed;
@@ -733,6 +735,374 @@ public final class LayeredPlateauField {
         return s.terrace() && s.topSolid() == benchY;
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Waterfalls between nearby ponds on different terrace floors
+    // ---------------------------------------------------------------------------------------------
+
+    public static final int STREAM_UPPER = 0;
+    public static final int STREAM_FALL = 1;
+    public static final int STREAM_LOWER = 2;
+
+    /** One carved/carried cell of a waterfall waterway, with the two bank columns perpendicular to the path. */
+    public record StreamCell(int x, int z, int kind, int bank1X, int bank1Z, int bank2X, int bank2Z) {
+    }
+
+    /** A contained little waterfall from a higher bench pond into a nearby lower bench pond. */
+    public final class Waterfall {
+        public final long sourceCellX;
+        public final long sourceCellZ;
+        public final int upperLevel;
+        public final int lowerLevel;
+        public final int lipX;
+        public final int lipZ;
+        public final List<StreamCell> cells;
+        public final Pond upperPond;
+        public final Pond lowerPond;
+        final int minCellX;
+        final int maxCellX;
+        final int minCellZ;
+        final int maxCellZ;
+
+        Waterfall(long sourceCellX, long sourceCellZ, Pond upperPond, Pond lowerPond,
+                  int upperLevel, int lowerLevel, int lipX, int lipZ, List<StreamCell> cells) {
+            this.upperPond = upperPond;
+            this.lowerPond = lowerPond;
+            this.sourceCellX = sourceCellX;
+            this.sourceCellZ = sourceCellZ;
+            this.upperLevel = upperLevel;
+            this.lowerLevel = lowerLevel;
+            this.lipX = lipX;
+            this.lipZ = lipZ;
+            this.cells = cells;
+            int x0 = Integer.MAX_VALUE;
+            int x1 = Integer.MIN_VALUE;
+            int z0 = Integer.MAX_VALUE;
+            int z1 = Integer.MIN_VALUE;
+            for (StreamCell cell : cells) {
+                x0 = Math.min(x0, Math.min(cell.x(), Math.min(cell.bank1X(), cell.bank2X())));
+                x1 = Math.max(x1, Math.max(cell.x(), Math.max(cell.bank1X(), cell.bank2X())));
+                z0 = Math.min(z0, Math.min(cell.z(), Math.min(cell.bank1Z(), cell.bank2Z())));
+                z1 = Math.max(z1, Math.max(cell.z(), Math.max(cell.bank1Z(), cell.bank2Z())));
+            }
+            this.minCellX = x0;
+            this.maxCellX = x1;
+            this.minCellZ = z0;
+            this.maxCellZ = z1;
+        }
+
+        public boolean isPondCell(int x, int z) {
+            double cx = x + 0.5;
+            double cz = z + 0.5;
+            return this.upperPond.shapeQ(cx, cz) < 1.0 || this.lowerPond.shapeQ(cx, cz) < 1.0;
+        }
+
+        public boolean intersects(int minX, int minZ, int maxX, int maxZ) {
+            return this.maxCellX >= minX && this.minCellX <= maxX
+                && this.maxCellZ >= minZ && this.minCellZ <= maxZ;
+        }
+    }
+
+    /** All waterfalls whose waterway bounds intersect the box. */
+    public List<Waterfall> waterfallsNear(int minX, int minZ, int maxX, int maxZ) {
+        List<Waterfall> out = new ArrayList<>();
+        int margin = 52;
+        int cellMinX = Math.floorDiv(minX - margin, POND_CELL);
+        int cellMaxX = Math.floorDiv(maxX + margin, POND_CELL);
+        int cellMinZ = Math.floorDiv(minZ - margin, POND_CELL);
+        int cellMaxZ = Math.floorDiv(maxZ + margin, POND_CELL);
+        for (int cx = cellMinX; cx <= cellMaxX; cx++) {
+            for (int cz = cellMinZ; cz <= cellMaxZ; cz++) {
+                Waterfall waterfall = waterfallAt(cx, cz);
+                if (waterfall != null && waterfall.intersects(minX, minZ, maxX, maxZ)) {
+                    out.add(waterfall);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Finds the closest waterfall by pond-grid ring search (used by the debug teleport command). */
+    public Waterfall nearestWaterfall(int x, int z, int maxCellRadius) {
+        int baseCellX = Math.floorDiv(x, POND_CELL);
+        int baseCellZ = Math.floorDiv(z, POND_CELL);
+        for (int radius = 0; radius <= maxCellRadius; radius++) {
+            Waterfall best = null;
+            double bestDistance = Double.MAX_VALUE;
+            for (int cx = baseCellX - radius; cx <= baseCellX + radius; cx++) {
+                for (int cz = baseCellZ - radius; cz <= baseCellZ + radius; cz++) {
+                    if (radius > 0 && Math.abs(cx - baseCellX) != radius && Math.abs(cz - baseCellZ) != radius) {
+                        continue;
+                    }
+                    Waterfall waterfall = waterfallAt(cx, cz);
+                    if (waterfall == null) {
+                        continue;
+                    }
+                    double dx = waterfall.lipX + 0.5 - x;
+                    double dz = waterfall.lipZ + 0.5 - z;
+                    double distance = dx * dx + dz * dz;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = waterfall;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return null;
+    }
+    private Waterfall waterfallAt(long cellX, long cellZ) {
+        long key = cellKey(cellX, cellZ);
+        Optional<Waterfall> cached = this.waterfallCache.get(key);
+        if (cached == null) {
+            if (this.waterfallCache.size() > CACHE_LIMIT) {
+                this.waterfallCache.clear();
+            }
+            Waterfall computed = computeWaterfall(cellX, cellZ);
+            cached = Optional.ofNullable(computed);
+            this.waterfallCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    private Waterfall computeWaterfall(long cellX, long cellZ) {
+        Pond upper = pondAt(cellX, cellZ);
+        if (upper == null) {
+            return null;
+        }
+        List<Pond> candidates = new ArrayList<>();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                long ox = cellX + dx;
+                long oz = cellZ + dz;
+                Pond lower = pondAt(ox, oz);
+                if (lower == null || lower.benchY > upper.benchY - 3) {
+                    continue;
+                }
+                double cx = lower.centerX - upper.centerX;
+                double cz = lower.centerZ - upper.centerZ;
+                double dist = Math.sqrt(cx * cx + cz * cz);
+                if (dist > 42.0 || dist > upper.radius + lower.radius + 36.0) {
+                    continue;
+                }
+                candidates.add(lower);
+            }
+        }
+        candidates.sort((a, b) -> {
+            double da = Math.hypot(a.centerX - upper.centerX, a.centerZ - upper.centerZ)
+                + Math.max(0.0, a.benchY - upper.benchY) * 2.0;
+            double db = Math.hypot(b.centerX - upper.centerX, b.centerZ - upper.centerZ)
+                + Math.max(0.0, b.benchY - upper.benchY) * 2.0;
+            return Double.compare(da, db);
+        });
+        for (Pond lower : candidates) {
+            Waterfall waterfall = buildWaterfall(cellX, cellZ, upper, lower);
+            if (waterfall != null) {
+                return waterfall;
+            }
+        }
+        return null;
+    }
+
+    private Waterfall buildWaterfall(long cellX, long cellZ, Pond upper, Pond lower) {
+        int upperLevel = upper.benchY;
+        int lowerLevel = lower.benchY;
+        if (upperLevel - lowerLevel < 3) {
+            return null;
+        }
+        double[] a = pondEdgeToward(upper, lower.centerX, lower.centerZ);
+        double[] b = pondEdgeToward(lower, upper.centerX, upper.centerZ);
+        List<int[]> path = gridPath(a[0], a[1], b[0], b[1]);
+        if (path.size() < 2 || path.size() > 60) {
+            return null;
+        }
+        while (!path.isEmpty() && upper.shapeQ(path.get(0)[0] + 0.5, path.get(0)[1] + 0.5) < 1.0) {
+            path.remove(0);
+        }
+        while (!path.isEmpty() && lower.shapeQ(path.get(path.size() - 1)[0] + 0.5,
+            path.get(path.size() - 1)[1] + 0.5) < 1.0) {
+            path.remove(path.size() - 1);
+        }
+        if (path.size() < 2 || path.size() > 60) {
+            return null;
+        }
+        // Reject paths crossing any other pond.
+        int px0 = Integer.MAX_VALUE, px1 = Integer.MIN_VALUE, pz0 = Integer.MAX_VALUE, pz1 = Integer.MIN_VALUE;
+        for (int[] cell : path) {
+            px0 = Math.min(px0, cell[0]);
+            px1 = Math.max(px1, cell[0]);
+            pz0 = Math.min(pz0, cell[1]);
+            pz1 = Math.max(pz1, cell[1]);
+        }
+        int pondMinX = Math.floorDiv(px0 - 8, POND_CELL);
+        int pondMaxX = Math.floorDiv(px1 + 8, POND_CELL);
+        int pondMinZ = Math.floorDiv(pz0 - 8, POND_CELL);
+        int pondMaxZ = Math.floorDiv(pz1 + 8, POND_CELL);
+        for (int cx = pondMinX; cx <= pondMaxX; cx++) {
+            for (int cz = pondMinZ; cz <= pondMaxZ; cz++) {
+                Pond other = pondAt(cx, cz);
+                if (other == null || other == upper || other == lower) {
+                    continue;
+                }
+                for (int[] cell : path) {
+                    if (other.shapeQ(cell[0] + 0.5, cell[1] + 0.5) < 1.05) {
+                        return null;
+                    }
+                }
+            }
+        }
+        int n = path.size();
+        int[] tops = new int[n];
+        for (int i = 0; i < n; i++) {
+            tops[i] = surfaceWithoutPonds(path.get(i)[0], path.get(i)[1]).topSolid();
+        }
+        int firstDrop = -1;
+        for (int i = 0; i < n; i++) {
+            if (tops[i] < upperLevel) {
+                firstDrop = i;
+                break;
+            }
+            if (tops[i] > upperLevel) {
+                return null;
+            }
+        }
+        if (firstDrop <= 0) {
+            return null;
+        }
+        int lipIndex = firstDrop - 1;
+        int lowerStart = -1;
+        for (int i = lipIndex + 1; i < n; i++) {
+            if (tops[i] < lowerLevel) {
+                return null;
+            }
+            if (tops[i] == lowerLevel && lowerStart < 0) {
+                lowerStart = i;
+            }
+        }
+        if (lowerStart < 0 || lowerStart - lipIndex > 24) {
+            return null;
+        }
+        // Build path key set for bank checks.
+        java.util.HashSet<Long> pathKeys = new java.util.HashSet<>();
+        for (int[] cell : path) {
+            pathKeys.add(packCell(cell[0], cell[1]));
+        }
+        List<StreamCell> stream = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int[] cell = path.get(i);
+            int[] prev = path.get(Math.max(0, i - 1));
+            int[] next = path.get(Math.min(n - 1, i + 1));
+            int tdx = next[0] - prev[0];
+            int tdz = next[1] - prev[1];
+            int b1x;
+            int b1z;
+            int b2x;
+            int b2z;
+            if (Math.abs(tdx) >= Math.abs(tdz)) {
+                b1x = cell[0];
+                b1z = cell[1] - 1;
+                b2x = cell[0];
+                b2z = cell[1] + 1;
+            } else {
+                b1x = cell[0] - 1;
+                b1z = cell[1];
+                b2x = cell[0] + 1;
+                b2z = cell[1];
+            }
+            int kind = i < lipIndex ? STREAM_UPPER : (i == lipIndex ? STREAM_FALL : STREAM_LOWER);
+            if (!bankAllows(b1x, b1z, kind, upper, lower, upperLevel, lowerLevel, pathKeys)
+                || !bankAllows(b2x, b2z, kind, upper, lower, upperLevel, lowerLevel, pathKeys)) {
+                return null;
+            }
+            stream.add(new StreamCell(cell[0], cell[1], kind, b1x, b1z, b2x, b2z));
+        }
+        int lipX = path.get(lipIndex)[0];
+        int lipZ = path.get(lipIndex)[1];
+        return new Waterfall(cellX, cellZ, upper, lower, upperLevel, lowerLevel, lipX, lipZ, stream);
+    }
+
+    private boolean bankAllows(int bx, int bz, int kind, Pond upper, Pond lower,
+                               int upperLevel, int lowerLevel, java.util.HashSet<Long> pathKeys) {
+        if (pathKeys.contains(packCell(bx, bz))) {
+            return true;
+        }
+        double cx = bx + 0.5;
+        double cz = bz + 0.5;
+        boolean inUpper = upper.shapeQ(cx, cz) < 1.0;
+        boolean inLower = lower.shapeQ(cx, cz) < 1.0;
+        if (kind == STREAM_FALL) {
+            // Full-height fall slot must not open sideways into either pond.
+            return !inUpper && !inLower;
+        }
+        if (kind == STREAM_UPPER) {
+            return !inLower;
+        }
+        // Lower channel may meet the lower pond; it must not cut back into the upper pond.
+        return !inUpper;
+    }
+
+    private static long packCell(int x, int z) {
+        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+    }
+
+    private double[] pondEdgeToward(Pond pond, double targetX, double targetZ) {
+        double dx = targetX - pond.centerX;
+        double dz = targetZ - pond.centerZ;
+        double len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1.0e-4) {
+            dx = 1.0;
+            dz = 0.0;
+            len = 1.0;
+        }
+        dx /= len;
+        dz /= len;
+        double maxDist = pond.radius * Math.max(1.0, pond.aspect) * 1.8 + 4.0;
+        for (double d = 0.0; d <= maxDist; d += 0.15) {
+            double px = pond.centerX + dx * d;
+            double pz = pond.centerZ + dz * d;
+            if (pond.shapeQ(px, pz) >= 1.0) {
+                return new double[]{px, pz};
+            }
+        }
+        return new double[]{pond.centerX + dx * maxDist, pond.centerZ + dz * maxDist};
+    }
+
+    /** 4-connected digital line of grid cells from one point to another. */
+    private static List<int[]> gridPath(double x0, double z0, double x1, double z1) {
+        int startX = (int) Math.floor(x0);
+        int startZ = (int) Math.floor(z0);
+        int endX = (int) Math.floor(x1);
+        int endZ = (int) Math.floor(z1);
+        List<int[]> out = new ArrayList<>();
+        out.add(new int[]{startX, startZ});
+        int dxTotal = endX - startX;
+        int dzTotal = endZ - startZ;
+        int steps = Math.max(Math.abs(dxTotal), Math.abs(dzTotal));
+        for (int i = 1; i <= steps; i++) {
+            int nx = (int) Math.round(startX + dxTotal * (i / (double) steps));
+            int nz = (int) Math.round(startZ + dzTotal * (i / (double) steps));
+            int[] last = out.get(out.size() - 1);
+            int lx = last[0];
+            int lz = last[1];
+            if (nx != lx && nz != lz) {
+                // Insert one orthogonal intermediate cell to keep the waterway 4-connected.
+                if (Math.abs(nx - lx) + Math.abs(nz - lz) <= 2) {
+                    out.add(new int[]{nx, lz});
+                } else {
+                    out.add(new int[]{lx, nz});
+                }
+            }
+            int[] prev = out.get(out.size() - 1);
+            if (prev[0] != nx || prev[1] != nz) {
+                out.add(new int[]{nx, nz});
+            }
+        }
+        return out;
+    }
     // ---------------------------------------------------------------------------------------------
     // Column planning / materials
     // ---------------------------------------------------------------------------------------------

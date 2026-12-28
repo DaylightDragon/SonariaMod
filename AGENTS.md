@@ -81,6 +81,17 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   and aprons overlaid only where `plan.archPlan()!=null`; none of Arch's large `ARCH` formations are used.
   `ArchDesertField.oasisAt` is cached. Generator/previews apply lowland aprons+rock after base terrain fill and
   `getBaseColumn` mirrors relief via `lowlandReliefTop`.
+- Bench-pond waterfalls: `LayeredPlateauField.computeWaterfall` pairs an upper bench pond with a nearby lower pond
+  (±2 pond cells, center dist <=42, drop >=3, sorted by distance). It builds a 4-connected DDA path between pond
+  edges, trims cells inside ponds, rejects third-pond crossings, and validates upper flat -> lip -> lower flat height
+  profile (`firstDrop>0`, lower `benchY` reached, transition <=24 cells, path <=60 cells). Cells are `STREAM_UPPER`
+  (trench 1 deep, water=upper.benchY), `STREAM_FALL` (lip column full drop low..upper), `STREAM_LOWER` (trench at
+  lower.benchY), each with two perpendicular bank coords. `LayeredPlateauChunkGenerator.applyWaterfalls` (mirrored in
+  `PlateauTurntable`) clears channel cells up to upperLevel, ensures solid floors, places WATER source blocks marked
+  for postprocessing, fills fall column with water low..upper, and fills bank blocks with sandstone (`isOpen` only)
+  at the water level (full height for fall) so water is contained and falls into the lower channel/pond; pond cells
+  are untouched. Cached per pond cell; `waterfallsNear`, `nearestWaterfall`; `/sonaria worldgen waterfall [cellRadius]`
+  teleports to a side view. Seed 12345 768x768 test area has 5 waterfalls.
 - Periodic flush small ponds on flat benches: grid 28, chance 0.70; validated/shrunk to fit flat patches; water
   level = bench top Y, basin 2-4 blocks deep, sand shore + clay deepest bottom; palms can ring them.
 - `neoforge/worldgen/LayeredPlateauChunkGenerator.java` (codec `sonariaworld:layered_plateau_desert`), biome
