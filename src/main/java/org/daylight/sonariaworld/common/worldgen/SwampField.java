@@ -46,7 +46,10 @@ public final class SwampField {
     public static final int CRYSTAL_BAND = 18;
     public static final int GLOWSTONE = 19;
     public static final int MOSSY_COBBLE = 20;
-    public static final int MATERIAL_COUNT = 21;
+    public static final int CRYSTAL_RESIN = 21;
+    public static final int CRYSTAL_GLASS = 22;
+    public static final int CRYSTAL_GLASS_PALE = 23;
+    public static final int MATERIAL_COUNT = 24;
 
     private static final int CRYSTAL_CELL = 72;
     private static final int CAVE_CELL = 96;
@@ -871,7 +874,16 @@ public final class SwampField {
         int mainHeight = 2 + (int) ((h >>> 3) & 1L);
         h = mix(h, 0x11L, 1L, 0L);
         for (int k = 0; k < mainHeight; k++) {
-            int mat = k == mainHeight - 1 ? CRYSTAL_TIP : ((k == 1 && ((h >>> 5) & 1L) == 0L) ? CRYSTAL_BAND : CRYSTAL_CORE);
+            int mat;
+            if (k == mainHeight - 1) {
+                mat = CRYSTAL_TIP;
+            } else if (k == 1 && ((h >>> 5) & 1L) == 0L) {
+                mat = CRYSTAL_BAND;
+            } else if (k == 0 && ((h >>> 7) & 1L) == 0L) {
+                mat = CRYSTAL_RESIN;
+            } else {
+                mat = CRYSTAL_CORE;
+            }
             addLightSpot(out, new LightSpot(cx, floorY + k, cz, mat), minX, minZ, maxX, maxZ);
         }
         for (int s = 0; s < 2; s++) {
@@ -880,9 +892,11 @@ public final class SwampField {
             int sx = (int) Math.floor(centerX + Math.cos(ang) * rx * 0.42);
             int sz = (int) Math.floor(centerZ + Math.sin(ang) * rz * 0.42);
             int sh = 1 + (int) ((h >>> 4) & 1L);
-            addLightSpot(out, new LightSpot(sx, floorY, sz, CRYSTAL_CORE), minX, minZ, maxX, maxZ);
+            addLightSpot(out, new LightSpot(sx, floorY, sz,
+                ((h >>> 6) & 1L) == 0L ? CRYSTAL_RESIN : CRYSTAL_CORE), minX, minZ, maxX, maxZ);
             if (sh > 1) {
-                addLightSpot(out, new LightSpot(sx, floorY + 1, sz, CRYSTAL_TIP), minX, minZ, maxX, maxZ);
+                addLightSpot(out, new LightSpot(sx, floorY + 1, sz,
+                    ((h >>> 8) & 1L) == 0L ? CRYSTAL_TIP : CRYSTAL_GLASS), minX, minZ, maxX, maxZ);
             }
         }
         // Embedded ceiling glowstone (validated by the generator against the actual cave roof).
@@ -1007,6 +1021,7 @@ public final class SwampField {
         int topSolid,
         boolean water,
         boolean wetCapable,
+        boolean shoreStep,
         double waterFactor,
         int crystalTop,
         int[] caveLow,
@@ -1028,6 +1043,7 @@ public final class SwampField {
         double wf = this.waterFactor(x, z);
         boolean wetCapable = sw > 0.35 && base >= WATER_Y + 2.15;
         boolean water = wetCapable && wf >= WATER_EDGE;
+        boolean shoreStep = false;
         int groundTop;
         int waterLevel;
         if (water) {
@@ -1042,10 +1058,16 @@ public final class SwampField {
             groundTop = (int) Math.floor(h);
             if (wetCapable) {
                 groundTop = Math.max(groundTop, WATER_Y + 1);
+                // Flush water-level landing shelves along selected shoreline stretches so players can climb out
+                // of the water calmly (solid block at Y=80, air above at Y=81).
+                if (wf >= 0.20 && this.shoreAccessSelected(x, z) && this.adjacentToWater(x, z)) {
+                    shoreStep = true;
+                    groundTop = WATER_Y;
+                }
             }
         }
         int crystalTop = 0;
-        if (!water && sw > 0.35) {
+        if (!water && !shoreStep && sw > 0.35) {
             crystalTop = this.crystalTopAt(x, z, groundTop, sw);
         }
         int[] caves = this.computeCaveIntervals(x, z, groundTop, water, sw);
@@ -1063,8 +1085,36 @@ public final class SwampField {
             crystalTop = 0; // never float a crystal over an open sinkhole shaft
         }
         int topSolid = water ? waterLevel : Math.max(groundTop, crystalTop);
-        return new ColumnPlan(base, groundTop, waterLevel, topSolid, water, wetCapable, wf, crystalTop,
-            caveLow, caveHigh);
+        return new ColumnPlan(base, groundTop, waterLevel, topSolid, water, wetCapable, shoreStep, wf,
+            crystalTop, caveLow, caveHigh);
+    }
+
+    /** Slow shoreline patch selector for water-level landing shelves (about half of the shoreline). */
+    private boolean shoreAccessSelected(int x, int z) {
+        double access = this.noise.noise2(x * 0.031 + 57.3, z * 0.031 - 19.7)
+            + 0.45 * this.noise.noise2(x * 0.085 - 14.2, z * 0.085 + 8.6);
+        return access > -0.02;
+    }
+
+    /** True if a 4-neighbour column is an actual water column (same wet-capable rules as {@link #planColumn}). */
+    private boolean adjacentToWater(int x, int z) {
+        if (this.waterFactor(x + 1, z) >= WATER_EDGE && this.isWetCapableAt(x + 1, z)) {
+            return true;
+        }
+        if (this.waterFactor(x - 1, z) >= WATER_EDGE && this.isWetCapableAt(x - 1, z)) {
+            return true;
+        }
+        if (this.waterFactor(x, z + 1) >= WATER_EDGE && this.isWetCapableAt(x, z + 1)) {
+            return true;
+        }
+        return this.waterFactor(x, z - 1) >= WATER_EDGE && this.isWetCapableAt(x, z - 1);
+    }
+
+    private boolean isWetCapableAt(int x, int z) {
+        if (this.swampWeight(x, z) <= 0.35) {
+            return false;
+        }
+        return this.baseHeight(x, z) >= WATER_Y + 2.15;
     }
 
     public int terrainMaterial(ColumnPlan plan, int x, int y, int z) {
@@ -1101,12 +1151,43 @@ public final class SwampField {
         if (rel >= height) {
             return CRYSTAL_TIP;
         }
-        // Wrapping dark magma bands spiral gently around each spire.
-        int band = Math.floorMod(y + (x >> 1) + (z >> 1), 4);
+        // Dark magma spiral bands wrap every facet family.
+        int band = Math.floorMod(y + (x >> 1) + (z >> 1), 5);
         if (band == 0) {
             return CRYSTAL_BAND;
         }
-        return CRYSTAL_CORE;
+        double facet = hashRoll(this.seed ^ 0x5A17C0FFEEL, x, 0, z);
+        if (facet < 0.44) {
+            // Amber resin prism with a glowing core seam and occasional glassy facet.
+            if (band == 2) {
+                return CRYSTAL_CORE;
+            }
+            if (band == 4 && facet < 0.14) {
+                return CRYSTAL_GLASS;
+            }
+            return CRYSTAL_RESIN;
+        } else if (facet < 0.66) {
+            // Glowing shroomlight prism with a resin seam.
+            if (band == 3) {
+                return CRYSTAL_RESIN;
+            }
+            return CRYSTAL_CORE;
+        } else if (facet < 0.82) {
+            // Stained-glass facet: orange glass with pale yellow crown streaks.
+            if (rel >= height - 2) {
+                return ((x + y + z) & 1) == 0 ? CRYSTAL_GLASS_PALE : CRYSTAL_GLASS;
+            }
+            if (band == 2) {
+                return CRYSTAL_RESIN;
+            }
+            return ((x + y + z) & 1) == 0 ? CRYSTAL_GLASS : CRYSTAL_GLASS_PALE;
+        } else {
+            // Resin-dominant ridge with alternating glowing and glassy blocks.
+            if (band == 1 || band == 3) {
+                return facet < 0.93 ? CRYSTAL_RESIN : CRYSTAL_GLASS;
+            }
+            return band == 4 ? CRYSTAL_GLASS_PALE : CRYSTAL_CORE;
+        }
     }
 
     private int groundMaterial(ColumnPlan plan, int x, int y, int z) {
@@ -1116,6 +1197,23 @@ public final class SwampField {
         }
         double shore = plan.wetCapable() ? smoothstep(0.22, WATER_EDGE, plan.waterFactor()) : 0.0;
         if (depth == 0) {
+            if (plan.shoreStep()) {
+                // Rocky landing shelf flush with the water surface; non-soil material keeps trees/bushes off it.
+                double n = this.noise.noise2(x * 0.11 + 2.2, z * 0.11 - 7.1);
+                if (n > 0.24) {
+                    return GRAVEL;
+                }
+                if (n > 0.02) {
+                    return CLAY;
+                }
+                if (n > -0.22) {
+                    return TUFF;
+                }
+                if (n > -0.42) {
+                    return STONE;
+                }
+                return MOSSY_COBBLE;
+            }
             if (shore > 0.58) {
                 double n = this.noise.noise2(x * 0.045 + 13.1, z * 0.045 - 4.8);
                 double m = this.noise.noise2(x * 0.033 + 5.2, z * 0.033 + 11.7);

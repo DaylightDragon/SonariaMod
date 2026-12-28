@@ -95,6 +95,9 @@ public final class SwampChunkGenerator extends ChunkGenerator {
         states[SwampField.CRYSTAL_BAND] = Blocks.MAGMA_BLOCK.defaultBlockState();
         states[SwampField.GLOWSTONE] = Blocks.GLOWSTONE.defaultBlockState();
         states[SwampField.MOSSY_COBBLE] = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+        states[SwampField.CRYSTAL_RESIN] = Blocks.RESIN_BLOCK.defaultBlockState();
+        states[SwampField.CRYSTAL_GLASS] = Blocks.STAINED_GLASS.orange().defaultBlockState();
+        states[SwampField.CRYSTAL_GLASS_PALE] = Blocks.STAINED_GLASS.yellow().defaultBlockState();
         return states;
     }
 

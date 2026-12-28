@@ -38,6 +38,9 @@ public record SwampTreeFeature() implements Feature {
     private static final BlockState CRYSTAL_CORE = Blocks.SHROOMLIGHT.defaultBlockState();
     private static final BlockState CRYSTAL_TIP = Blocks.OCHRE_FROGLIGHT.defaultBlockState();
     private static final BlockState CRYSTAL_BAND = Blocks.MAGMA_BLOCK.defaultBlockState();
+    private static final BlockState CRYSTAL_RESIN = Blocks.RESIN_BLOCK.defaultBlockState();
+    private static final BlockState CRYSTAL_GLASS = Blocks.STAINED_GLASS.orange().defaultBlockState();
+    private static final BlockState CRYSTAL_GLASS_PALE = Blocks.STAINED_GLASS.yellow().defaultBlockState();
 
     @Override
     public MapCodec<SwampTreeFeature> codec() {
@@ -389,7 +392,16 @@ public record SwampTreeFeature() implements Feature {
                 if (!at.isAir()) {
                     break;
                 }
-                BlockState state = k == height ? CRYSTAL_TIP : (k == 1 || k == height - 1 ? CRYSTAL_CORE : CRYSTAL_BAND);
+                BlockState state;
+                if (k == height) {
+                    state = CRYSTAL_TIP;
+                } else if (k == 1) {
+                    state = CRYSTAL_RESIN;
+                } else if (k == height - 1 && height >= 3) {
+                    state = k == 2 ? CRYSTAL_GLASS : CRYSTAL_BAND;
+                } else {
+                    state = (k & 1) == 0 ? CRYSTAL_RESIN : CRYSTAL_CORE;
+                }
                 level.setBlock(pos.set(x, ground + k, z), state, Block.UPDATE_CLIENTS);
             }
             // A short side shard next to the main spire.
@@ -406,9 +418,10 @@ public record SwampTreeFeature() implements Feature {
             BlockState upAt = level.getBlockState(pos.set(sx, ground + 1, sz));
             BlockState up2 = level.getBlockState(pos.set(sx, ground + 2, sz));
             if (isSwampGround(baseAt) && upAt.isAir() && up2.isAir()) {
-                level.setBlock(pos.set(sx, ground + 1, sz), CRYSTAL_CORE, Block.UPDATE_CLIENTS);
+                level.setBlock(pos.set(sx, ground + 1, sz), CRYSTAL_RESIN, Block.UPDATE_CLIENTS);
                 if (random.nextBoolean()) {
-                    level.setBlock(pos.set(sx, ground + 2, sz), CRYSTAL_TIP, Block.UPDATE_CLIENTS);
+                    level.setBlock(pos.set(sx, ground + 2, sz),
+                        random.nextBoolean() ? CRYSTAL_TIP : CRYSTAL_GLASS_PALE, Block.UPDATE_CLIENTS);
                 }
             }
         }

@@ -170,8 +170,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
     Never commit third-party reference images into the repo.
   - **Other tools:** `SwampMapPreview.java`, `SwampSceneRender.java`, `SwampProbe.java`, `SwampCaveSlice.java`,
     `SwampRampProbe.java`, `SwampRampBlocksProbe.java`, `CombinedSwampProbe.java`, `FindSwamp.java`,
-    `SwampSlopeProbe.java`, `CrystalProbe.java` (Swamp terrain/scene previews, cave seal validation, spiral ramp
-    step checks, combined leak probe); `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java`,
+    `SwampSlopeProbe.java`, `CrystalProbe.java`, `ShoreExitProbe.java`, `CrystalPaletteProbe.java` (Swamp
+    terrain/scene previews, cave seal validation, spiral ramp step checks, combined leak probe,
+    water-level shore exit coverage and crystal palette counts); `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java`,
     `RedwoodsPreview.java`, `TundraPreview.java` (top-down Tundra map + stats), `TundraRidgeProbe.java` (raw vs
     combined ridge counts), `TundraRegionProbe.java`, `RiverPreview2.java <seed>` (river/lake map),
     `RiverDetailProbe.java`, `RiverStepProbe.java`, `SmoothBorderPreview.java`, `BorderBlendProbe.java`,
@@ -246,10 +247,25 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   district `wetGate` grows secondary channels/pools only in wet districts so dry districts keep large solid island
   land (no grid, no fractal speckle; standalone ~40.7% water, combined swamp chunks ~18-23% water). Materials:
   grass/moss/podzol/rooted dirt/coarse dirt/mud islands, mud/clay/gravel/tuff/stone shore band near water, strata
-  stone/tuff/deepslate/mud/mossy cobble. Surface glowing crystal clusters on dry islands: cell 72, chance 0.55,
-  up to 6 candidate spots requiring dry area radius 4.8 (`wf<0.38`) + border clearance 3 + swamp weight>0.35;
-  2-4 tilted faceted shards (normal 5.5..9.5, 22% giant 12..16.5) = SHROOMLIGHT core / OCHRE_FROGLIGHT tip /
-  MAGMA_BLOCK spiral bands; never placed over water or an open cave mouth. Caves: cell 96 nodes (78%, chamber 64%,
+  stone/tuff/deepslate/mud/mossy cobble. **Water-level landing shelves:** dry wet-capable columns that have a direct
+  4-neighbour water column (`adjacentToWater`, neighbor must satisfy the same wet-capable rules) and pass the slow
+  shoreline access selector (`shoreAccessSelected`: `noise(x*0.031+57.3, z*0.031-19.7) + 0.45*noise(x*0.085-14.2,
+  z*0.085+8.6) > -0.02`) are lowered to `groundTop = WATER_Y = 80` (solid block at Y=80, air at Y=81) and get
+  non-soil pad materials GRAVEL/CLAY/TUFF/STONE/MOSSY_COBBLE (so trees/mushrooms/bushes cannot block the exit and
+  crystals are suppressed there). This gives flush resting blocks at the water surface along selected shoreline
+  stretches for calmly climbing out of water: standalone ~46% of shoreline columns are exits (6281/13554), combined
+  swamp chunks ~32% (808/2504), `badExits=0`, seal/leak counters 0; `ShoreExitProbe` seed16 512x512: all water
+  cells have an exit within avg Manhattan 14 blocks (77% within 20). Surface glowing crystal clusters on dry
+  islands: cell 72, chance 0.55, up to 6 candidate spots requiring dry area radius 4.8 (`wf<0.38`) + border clearance
+  3 + swamp weight>0.35; 2-4 tilted faceted shards (normal 5.5..9.5, 22% giant 12..16.5) use a mixed palette:
+  CRYSTAL_CORE=SHROOMLIGHT, CRYSTAL_TIP=OCHRE_FROGLIGHT, CRYSTAL_BAND=MAGMA_BLOCK, CRYSTAL_RESIN=RESIN_BLOCK,
+  CRYSTAL_GLASS=orange stained glass, CRYSTAL_GLASS_PALE=yellow stained glass (`Blocks.STAINED_GLASS.orange()/
+  yellow()` in 26.4 ColorCollection; MATERIAL_COUNT=24). Facet styles per column: ~44% resin prism with glowing core
+  seam/occasional glass, ~22% shroomlight prism with resin seam, ~16% stained-glass facet with pale crown streaks,
+  ~18% resin-dominant ridge with core/glass glints; spiral magma bands `(y+(x>>1)+(z>>1)) % 5 == 0` and pale
+  OCHRE_FROGLIGHT tips wrap every style (`CrystalPaletteProbe` sample: core=105 tip=114 band=82 resin=126 glassO=36
+  glassY=39). Cave floor crystal clusters and colossal tree root crystals also mix resin and glass. Crystals are
+  never placed over water or an open cave mouth. Caves: cell 96 nodes (78%, chamber 64%,
   `floorY` clamp 58..65, radius 2.1..6.5, edges 72% curved tunnels, 38% mid-edge rooms), global cap
   `CAVE_TOP_CAP=WATER_Y-9=71` and per-column `safeMax=min(71, groundTop-4)` keep every ordinary cave/room sealed
   (>=5 solid layers below water beds); lit chambers (78% chamber, 20% junction, 74% edge room) get floor crystal
@@ -294,7 +310,8 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   ~18-23% water. Preview tools in archpreview: `SwampMapPreview`, `SwampSceneRender` (terrain + simulated
   trees/mushrooms/bushes + voxel render), `SwampProbe` (water/cave seal validation), `SwampCaveSlice`,
   `SwampRampProbe`, `SwampRampBlocksProbe` (block-column ramp steps), `CombinedSwampProbe`, `FindSwamp`,
-  `SwampSlopeProbe`, `CrystalProbe`. Combined swamp test centre for seed-insensitive climate layout: `(-180,204)`
+  `SwampSlopeProbe`, `CrystalProbe`, `ShoreExitProbe` (water-level exits/dist-to-exit stats), `CrystalPaletteProbe`
+  (crystal material mix counts). Combined swamp test centre for seed-insensitive climate layout: `(-180,204)`
   (biome index list sorted `arch_desert=0, layered_plateau_desert=1, redwoods=2, swamp=3, tundra=4`).
 - Shared hydrology `RiverField`/`RiverCarver` is feature-based, not one endless contour: lakes on
   `LAKE_CELL=160` chance 0.36*density (32% medium radius 8..13, 38% elongated radius 18..32 aspect 0.32..0.52, 30% big

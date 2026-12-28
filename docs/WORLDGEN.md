@@ -989,6 +989,21 @@ crystal spires and a wet tangled basin.
   podzol/rooted dirt/coarse dirt/mud in broad coherent patches; shoreline band (`shore > 0.58`) mud/clay/gravel/
   tuff/moss; below surface dirt/rooted dirt/mud then banded stone/tuff/deepslate/mud/mossy-cobble. Water beds mix
   mud/clay/gravel with depth. No terracotta.
+- **Water-level landing shelves (comfortable exits from water):** `planColumn` marks a dry wet-capable column as
+  `shoreStep` when it has a direct 4-neighbour column that is actual water (`adjacentToWater`: neighbour
+  `waterFactor >= 0.43` and passes the same `wetCapable` check) and passes the slow shoreline access selector
+  `shoreAccessSelected = noise(x*0.031+57.3, z*0.031-19.7) + 0.45*noise(x*0.085-14.2, z*0.085+8.6) > -0.02`.
+  Such columns get `groundTop = topSolid = WATER_Y = 80`, i.e. a solid block at water level (Y=80) with air at
+  Y=81 — a flush block at the water surface where the player can calmly climb out instead of facing 1-3 block
+  banks everywhere. Pad top material is non-soil (GRAVEL 24%, CLAY 22%, TUFF 24%, STONE 20%, MOSSY_COBBLE 10% by
+  noise) so swamp trees/mushrooms/bushes cannot place on/block the exit; crystals are suppressed on pads; below
+  the top block normal soil/rock fill continues and water containment is preserved (`dry groundTop >= WATER_Y`).
+  Pads follow the shoreline in organic patches (selector wavelength ~30 blocks with fine 0.45 detail), leaving
+  some higher banks and frequent flush shelves: standalone seed16 6281 exit columns out of 13554 shoreline columns
+  (46.3%); combined swamp chunks 808/2504 (32.3%); `badExits = 0`. `ShoreExitProbe` (seed16 512x512): every water
+  column can reach an exit (no unreachable), exit distance (4-neighbour BFS/Manhattan) histogram
+  <=2 / <=4 / <=8 / <=12 / <=20 / >20 blocks = 13915 / 12665 / 21592 / 14764 / 19845 / 23979, avg 14.1.
+  `SwampMapPreview` highlights pads pale cyan.
 - Generator also adds lily pads (8.5% of water columns) and submerged seagrass (15.5% where depth>=2) after river
   carving, checking actual water blocks/surface.
 
@@ -1024,11 +1039,22 @@ crystal spires and a wet tangled basin.
   combined border clearance 3.0. Side shard centers must also sit on dry ground (`waterFactor < 0.39`).
 - 2-4 shards per site; 22% giant. Main shard height normal 5.5..9.5, giant 12..16.5; side shards 30..72% of main.
   Shards are tilted elliptical faceted spires (`topAt`: broad prismatic body to r=0.40, tapered crown
-  `1-((r-0.4)/0.6)^1.25`, lean `(dx*tiltX + dz*tiltZ)`, tilt 0.08..0.24). Materials: `CRYSTAL_CORE=SHROOMLIGHT`,
-  `CRYSTAL_TIP=OCHRE_FROGLIGHT`, `CRYSTAL_BAND=MAGMA_BLOCK`; banding `(y + (x>>1) + (z>>1)) % 4 == 0` wraps dark
-  glowing bands around the orange body, top block of each shard is the pale hot tip. Crystals sit only on dry land
-  (`!water`, `groundTop`), never over an open cave/ramp mouth column (`caveHigh >= groundTop` suppresses the crystal
-  column), and stand on the local ground top so they follow slopes.
+  `1-((r-0.4)/0.6)^1.25`, lean `(dx*tiltX + dz*tiltZ)`, tilt 0.08..0.24). Materials (`SwampField` ids 16-18, 21-23):
+  `CRYSTAL_CORE=SHROOMLIGHT`, `CRYSTAL_TIP=OCHRE_FROGLIGHT`, `CRYSTAL_BAND=MAGMA_BLOCK`,
+  `CRYSTAL_RESIN=RESIN_BLOCK` (Block of Resin, orange amber texture), `CRYSTAL_GLASS=orange stained glass`,
+  `CRYSTAL_GLASS_PALE=yellow stained glass` (in MC 26.4 these are `Blocks.STAINED_GLASS.orange()/yellow()`
+  ColorCollection entries). Spiral dark bands `(y + (x>>1) + (z>>1)) % 5 == 0` and the pale `OCHRE_FROGLIGHT` top
+  tip wrap all facets; body facet styles per column (hash-based):
+  - ~44% amber resin prism: mostly `RESIN_BLOCK`, with a glowing `SHROOMLIGHT` seam (`band==2`) and occasional
+    orange glass (14% of this family, `band==4`);
+  - ~22% glowing prism: mostly `SHROOMLIGHT` with a `RESIN_BLOCK` seam (`band==3`);
+  - ~16% stained-glass facet: alternating orange/yellow glass, pale yellow streaks near the crown, resin seam;
+  - ~18% resin-dominant ridge: resin with `SHROOMLIGHT` and glass glints.
+  Sample counts in a 256x256 area (`CrystalPaletteProbe`): core=105, tip=114, band=82, resin=126, orange glass=36,
+  yellow glass=39. Cave floor crystal clusters and colossal tree root crystals also mix `RESIN_BLOCK` with
+  `SHROOMLIGHT`/froglight and stained glass. Crystals sit only on dry land (`!water`, `groundTop`), never on
+  landing pads (`!shoreStep`), never over an open cave/ramp mouth column (`caveHigh >= groundTop` suppresses the
+  crystal column), and stand on the local ground top so they follow slopes.
 
 ### 18.5 Cave network, lit chambers and sealing invariants
 - Grid `CAVE_CELL=96`; node chance 0.78 (combined requires `swampWeight >= 0.40` and border clearance 8);
@@ -1047,8 +1073,8 @@ crystal spires and a wet tangled basin.
   openings; seed16 512x512 and combined runs report 0 violations (`leakSide=0 waterCaveRoof=0 caveAdjacentWater=0
   waterAboveCap=0`).
 - **Lit rooms:** 78% of chambers, 20% of junctions, 74% of edge rooms are `lit`. `caveLightsNear` emits:
-  floor crystal clusters (main column 2-3 tall with TIP top/possible BAND middle + two side shards 1-2 tall) and
-  1-2 embedded ceiling glowstone candidates. Generator validates placement: floor crystals only where the block is
+  floor crystal clusters (main column 2-3 tall with TIP top and resin/core/band mixed body + two side shards
+  1-2 tall using resin/core base and tip/glass top) and 1-2 embedded ceiling glowstone candidates. Generator validates placement: floor crystals only where the block is
   still air with non-air/non-water support below; glowstone scans upward from the nominal ceiling spot (up to +6)
   to the first actual solid block with air below (chambers/tunnels can merge to a taller ceiling), skipping water.
   Ramp glowstone candidates are emitted every 9 samples and placed the same way.
@@ -1086,7 +1112,8 @@ crystal spires and a wet tangled basin.
   `DARK_OAK_LEAVES` (`DISTANCE=1, PERSISTENT=true`) replacing only air/leaves. Hanging bulbs: 2-14 per tree
   (young 2-3, umbrella 4-7, giant 7-11, colossal 10-14), random positions under canopy, 1-4 `IRON_CHAIN` blocks
   down then a bulb `OCHRE_FROGLIGHT` 68% / `SHROOMLIGHT` 22% / `PEARLESCENT_FROGLIGHT` 10%, only in air. Colossal
-  trees add 2-4 small root crystal spires (`SHROOMLIGHT`/`OCHRE_FROGLIGHT`/`MAGMA_BLOCK`) beside the trunk.
+  trees add 2-4 small root crystal spires using `RESIN_BLOCK`/`SHROOMLIGHT`/`MAGMA_BLOCK`/orange-yellow stained glass
+  with `OCHRE_FROGLIGHT` tips beside the trunk.
 - `SwampMushroomFeature` (placed count 2): 64% teal `WARPED_STEM` + `WARPED_WART_BLOCK` cap with ~15%
   `SEA_LANTERN` glowing spots, else `MUSHROOM_STEM` + `RED_MUSHROOM_BLOCK` cap; stem 3-5 high, cap elliptical radius
   2.1-3.5, 3 layers + top nub with drooping rim; stem/center must be clear air up to cap+2; caps only fill air.
@@ -1124,11 +1151,15 @@ crystal spires and a wet tangled basin.
     carved column + slab surface neighbor-step check (reports badPairs/maxStep/hist).
   - `CombinedSwampProbe <seed> <cx> <cz> <half>` simulates combined chunk routing around a swamp region and checks
     water containment/leaks; `FindSwamp <seed>` prints swamp region point/bbox; `SwampSlopeProbe` border rim slope
-    stats; `CrystalProbe` inspects crystal site acceptance.
+    stats; `CrystalProbe` inspects crystal site acceptance; `ShoreExitProbe <seed> <half>` reports water-level exit
+    coverage and per-water-column nearest-exit distance histogram; `CrystalPaletteProbe` counts crystal material mix.
 - Verified results (seed 16 unless noted): standalone 512x512 water 40.7%, depths 1/2/3/4 = 33949/50414/22397/0,
   crystal columns 295 (max spire 16), cave columns 16155, ramp opening columns 167, ramp slabs 116 candidates in one
-  256x256 quadrant, 4 ramps; all seal violation counters 0. Combined at `(-180,204)`: swamp chunks ~406/961 of a
-  480x480 area, water 18-20% inside swamp chunks, crystal columns 11-72 depending on seed, zero leaks; seeds
+  256x256 quadrant, 4 ramps; all seal violation counters 0; water-level exits 6281/13554 shoreline columns (46.3%),
+  `badExits=0`; `ShoreExitProbe` avg nearest exit 14.1 blocks (77% water columns within 20, 0 unreachable).
+  `CrystalPaletteProbe` in 256x256: core=105, tip=114, band=82, resin=126, orange glass=36, yellow glass=39.
+  Combined at `(-180,204)`: swamp chunks ~406/961 of a 480x480 area, water 18-20% inside swamp chunks, crystal
+  columns 11-72 depending on seed, water-level exits 808/2504 shoreline columns (32.3%), zero leaks; seeds
   12345/777 also zero leaks.
 - Smoke tests: dedicated server `level-type=sonariaworld\:swamp` and `level-type=sonariaworld\:all_biomes` with
   `level-seed=16` both reached `Done` with no registry/datapack/feature-sorter errors (after fixing the feature order
