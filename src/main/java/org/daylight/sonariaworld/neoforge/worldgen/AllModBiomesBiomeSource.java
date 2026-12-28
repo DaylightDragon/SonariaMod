@@ -8,10 +8,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.daylight.sonariaworld.SonariaWorldCommon;
 
 import java.util.ArrayList;
@@ -26,6 +28,12 @@ import java.util.stream.Stream;
  * The Overworld is split into 512x512 block regions (multiples of chunks, so no chunk straddles a biome border);
  * region (cx, cz) uses {@code floorMod(cx + cz, biomeCount)} of the sorted mod-biome list, so every mod biome appears
  * in a regular pattern and adjacent regions use different biomes whenever at least two exist.</p>
+ *
+ * <p>World presets are decoded while the worldgen datapack registry is still loading, at which point the biome
+ * context is a {@code ConcurrentHolderGetter} (not a listable {@link HolderLookup}). The actual biome list is
+ * therefore resolved on first use at runtime: from the frozen lookup when the preset was loaded with one, or from
+ * the active server's frozen registry access otherwise (integrated-server world creation uses the preset instance
+ * decoded during datapack loading directly).</p>
  */
 public final class AllModBiomesBiomeSource extends BiomeSource {
     /** Block size of one biome region; multiple of 16 so chunks never cross biome borders. */
@@ -38,19 +46,11 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
     );
 
     private final HolderGetter<Biome> getter;
-    private final List<Holder<Biome>> modBiomes;
+    private volatile Object cachedLookupKey;
+    private volatile List<Holder<Biome>> cachedModBiomes;
 
     public AllModBiomesBiomeSource(HolderGetter<Biome> getter) {
         this.getter = getter;
-        List<Holder<Biome>> found = new ArrayList<>();
-        if (getter instanceof HolderLookup<Biome> lookup) {
-            List<Holder.Reference<Biome>> refs = lookup.listElements()
-                .filter(ref -> ref.key().identifier().getNamespace().equals(SonariaWorldCommon.MOD_ID))
-                .sorted(Comparator.comparing(ref -> ref.key().identifier().toString()))
-                .toList();
-            found.addAll(refs);
-        }
-        this.modBiomes = List.copyOf(found);
     }
 
     public HolderGetter<Biome> getter() {
@@ -64,7 +64,7 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
 
     @Override
     protected Stream<Holder<Biome>> collectPossibleBiomes() {
-        return this.modBiomes.stream();
+        return this.modBiomes().stream();
     }
 
     /** Biome for a world block position; regions are 512x512 blocks and chunk-aligned. */
@@ -78,15 +78,62 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
     }
 
     private Holder<Biome> biomeAtQuart(int quartX, int quartZ) {
-        if (this.modBiomes.isEmpty()) {
+        List<Holder<Biome>> biomes = this.modBiomes();
+        if (biomes.isEmpty()) {
             throw new IllegalStateException("No sonariaworld biomes are loaded for " + SonariaWorldCommon.MOD_ID);
         }
         int blockX = quartX << 2;
         int blockZ = quartZ << 2;
         int cellX = Math.floorDiv(blockX, REGION_BLOCKS);
         int cellZ = Math.floorDiv(blockZ, REGION_BLOCKS);
-        int index = Math.floorMod(cellX + cellZ, this.modBiomes.size());
-        return this.modBiomes.get(index);
+        int index = Math.floorMod(cellX + cellZ, biomes.size());
+        return biomes.get(index);
+    }
+
+    private List<Holder<Biome>> modBiomes() {
+        Object key = this.lookupKey();
+        List<Holder<Biome>> cached = this.cachedModBiomes;
+        if (cached != null && key == this.cachedLookupKey) {
+            return cached;
+        }
+        synchronized (this) {
+            cached = this.cachedModBiomes;
+            if (cached == null || key != this.cachedLookupKey) {
+                HolderLookup<Biome> lookup = resolveLookup(key);
+                List<Holder<Biome>> found = new ArrayList<>();
+                lookup.listElements()
+                    .filter(ref -> ref.key().identifier().getNamespace().equals(SonariaWorldCommon.MOD_ID))
+                    .sorted(Comparator.comparing(ref -> ref.key().identifier().toString()))
+                    .forEach(found::add);
+                cached = List.copyOf(found);
+                this.cachedLookupKey = key;
+                this.cachedModBiomes = cached;
+            }
+            return cached;
+        }
+    }
+
+    /** Stable cache key: the decoded lookup itself, or the active server when decoding used a concurrent getter. */
+    private Object lookupKey() {
+        if (this.getter instanceof HolderLookup<?>) {
+            return this.getter;
+        }
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server != null) {
+            return server;
+        }
+        throw new IllegalStateException("No biome registry available yet for " + SonariaWorldCommon.MOD_ID + " biome source");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static HolderLookup<Biome> resolveLookup(Object key) {
+        if (key instanceof HolderLookup<?> lookup) {
+            return (HolderLookup<Biome>) lookup;
+        }
+        if (key instanceof MinecraftServer server) {
+            return server.registryAccess().lookupOrThrow(Registries.BIOME);
+        }
+        throw new IllegalStateException("Unexpected biome lookup key: " + key);
     }
 
     @Override

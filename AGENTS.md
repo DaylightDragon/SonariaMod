@@ -99,14 +99,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `/sonaria worldgen plateau [cellRadius]` and `/sonaria worldgen tunnel [cellRadius]` (jumps to nearest tunneled
   plateau). Both `arch_desert` and `layered_plateau_desert` appear in Create World.
 - Combined all-mod-biomes world preset `sonariaworld:all_biomes` ("All Sonaria Biomes"): `AllModBiomesBiomeSource`
-  (`sonariaworld:all_mod_biomes`) uses `RegistryOps.retrieveGetter(Registries.BIOME)` to enumerate and sort every
-  `sonariaworld:*` biome dynamically, so future mod biomes are included automatically. Biome layout is a chunk-aligned
+  (`sonariaworld:all_mod_biomes`) uses `RegistryOps.retrieveGetter(Registries.BIOME)` and lazily enumerates/sorts every
+  `sonariaworld:*` biome from the frozen lookup or the active server registry (preset decode uses a concurrent getter,
+  so resolving in the constructor breaks integrated-server world creation). Biome layout is a chunk-aligned
   512x512-block region grid (`REGION_BLOCKS`), index `floorMod(cx+cz, biomeCount)`. `CombinedSonariaChunkGenerator`
   (`sonariaworld:all_biomes`) routes each chunk / `getBaseColumn` by biome path: `layered_plateau_desert` -> layered
   generator, `arch_desert` + unknown future biomes -> Arch generator fallback; chunks never mix across biome borders.
   `WorldgenRegistry` registers `BIOME_SOURCES`; both existing generators expose package-private static `buildChunk`.
-  `normal.json` mod preset order: `all_biomes`, then `layered_plateau_desert`, then `arch_desert` (newest first after
-  all-biomes); future presets go after `all_biomes` in reverse creation-date order. Smoke-tested via dedicated server
-  with `level-type=sonariaworld\:all_biomes` (spawn area prepared, `Done`, no errors).- Temp offline preview tools: `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java` (uncommitted).
+  `normal.json` replaces the tag with order `all_biomes`, `layered_plateau_desert`, `arch_desert`, then vanilla normal
+  presets; future presets go after `all_biomes` in reverse creation-date order. Smoke-tested via dedicated server
+  with `level-type=sonariaworld\:all_biomes` (spawn area prepared, `Done`, no errors).
+- Temp offline preview tools: `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java` (uncommitted).
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

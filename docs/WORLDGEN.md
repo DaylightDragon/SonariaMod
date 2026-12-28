@@ -597,9 +597,12 @@ A new test preset **`sonariaworld:all_biomes`** ("All Sonaria Biomes") puts all 
 Overworld, automatically picking up future mod biomes without editing preset JSON:
 
 - `AllModBiomesBiomeSource` (registered as biome source `sonariaworld:all_mod_biomes`) decodes with
-  `RegistryOps.retrieveGetter(Registries.BIOME)`, enumerates every biome whose namespace is `sonariaworld`
-  (sorted by id) and returns them from `collectPossibleBiomes()`. New biome datapack files are therefore included
-  automatically the next time the world/preset is loaded.
+  `RegistryOps.retrieveGetter(Registries.BIOME)` and lazily enumerates every biome whose namespace is `sonariaworld`
+  (sorted by id), returning them from `collectPossibleBiomes()`. New biome datapack files are therefore included
+  automatically the next time the world/preset is loaded. Presets are decoded while the worldgen registry is still
+  loading, so the captured biome getter is a `ConcurrentHolderGetter` (not listable); at runtime the source uses the
+  frozen lookup directly when available and otherwise the active server's frozen biome registry (the integrated-server
+  creation path uses the datapack-decoded preset instance directly).
 - The biome layout is a **512x512-block region grid** (`REGION_BLOCKS = 512`, chunk-aligned so no chunk straddles a
   border): region `(cx, cz)` selects `floorMod(cx + cz, biomeCount)` from the sorted mod-biome list. With the current two
   biomes this produces alternating large 512-block regions of Arch Desert and Layered Plateau Desert; every mod biome
@@ -619,10 +622,11 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
 - Resources: preset `data/sonariaworld/worldgen/world_preset/all_biomes.json` uses
   `type: sonariaworld:all_biomes` + `biome_source: sonariaworld:all_mod_biomes`; lang key
   `generator.sonariaworld.all_biomes = "All Sonaria Biomes"`.
-- **World type ordering:** `data/minecraft/tags/worldgen/world_preset/normal.json` lists mod presets newest-first:
-  `sonariaworld:all_biomes` first, then `sonariaworld:layered_plateau_desert` (created after Arch Desert), then
-  `sonariaworld:arch_desert`. Future presets should be inserted after `all_biomes` in reverse creation-date order.
-  Vanilla normal presets remain contributed by the vanilla tag unless explicitly replaced.
+- **World type ordering:** `data/minecraft/tags/worldgen/world_preset/normal.json` explicitly replaces the normal tag so the
+  combined preset is first overall: `sonariaworld:all_biomes`, then `sonariaworld:layered_plateau_desert` (created
+  after Arch Desert), then `sonariaworld:arch_desert`, followed by the vanilla normal presets (`minecraft:normal`,
+  `flat`, `large_biomes`, `amplified`, `single_biome_surface`). Future mod presets should be inserted after `all_biomes`
+  in reverse creation-date order, ahead of the vanilla entries.
 - Verified with a dedicated-server smoke test using `level-type=sonariaworld\:all_biomes`: world `smoke_all_biomes`
   created, spawn area 100% prepared, server reached `Done` with no datapack/registry/biome-source errors.
 ## 16. Change history highlights (worldgen)

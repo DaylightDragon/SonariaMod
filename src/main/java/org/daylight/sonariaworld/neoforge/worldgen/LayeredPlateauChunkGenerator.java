@@ -167,7 +167,10 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // Ordinary mountain-free landscape in open lowlands: Arch Desert sandstone hills, knobs and aprons.\n            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ);\n\n            // Near-top vertically elongated erosion that cuts the ring contour and breaks up the flat top.
+            // Ordinary mountain-free landscape in open lowlands: Arch Desert sandstone hills, knobs and aprons.
+            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
+
+            // Near-top vertically elongated erosion that cuts the ring contour and breaks up the flat top.
             if (hasTerrace) {
                 int margin = LayeredPlateauField.EROSION_GRID_MARGIN;
                 LayeredPlateauField.CarveGrid grid = new LayeredPlateauField.CarveGrid(
@@ -195,6 +198,9 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
 
             // Worm-like radial tunnels connecting outside cliffs with each real inner terrace floor.
             applyRimTunnels(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
+
+            // Contained bench-pond waterfall channels carved/filled after tunnels so mouths stay open.
+            applyWaterfalls(chunk, sections, field, minX, minZ, maxX, maxZ, postPos);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
