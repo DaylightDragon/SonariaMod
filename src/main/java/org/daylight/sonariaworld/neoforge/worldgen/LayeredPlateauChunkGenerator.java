@@ -41,9 +41,10 @@ import java.util.stream.Stream;
 /**
  * Code-driven chunk generator for the "Layered Plateau Desert" biome variation.
  *
- * <p>Uses {@link LayeredPlateauField}: dunes plus stair-stepped sandstone plateaus with inner terrace descents
- * and small flush ponds on flat benches. Vanilla structures and carvers are disabled, terrain columns are
- * analytic and chunk-boundary safe.</p>
+ * <p>Uses {@link LayeredPlateauField}: dunes plus stair-stepped sandstone plateaus with inner terrace descents,
+ * small flush ponds on flat benches, ordinary Arch Desert lowland relief/oases, near-top vertical erosion and rare
+ * small through-caves. Vanilla structures and carvers are disabled; terrain columns are analytic and
+ * chunk-boundary safe.</p>
  */
 public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     public static final MapCodec<LayeredPlateauChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
@@ -163,14 +164,12 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // Ordinary mountain-free landscape in open lowlands: Arch Desert sandstone hills, knobs and aprons.\n            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ);\n\n            // Final 3D erosion pass: rare small caves on plateau cliffs, larger undercut erosion in the central
-            // basin, and vertically elongated near-top erosion that cuts the ring contour and breaks up the flat top.
+            // Ordinary mountain-free landscape in open lowlands: Arch Desert sandstone hills, knobs and aprons.\n            applyLowlandRelief(chunk, sections, field, plans, minX, minZ, maxX, maxZ);\n\n            // Near-top vertically elongated erosion that cuts the ring contour and breaks up the flat top.
             if (hasTerrace) {
                 int margin = LayeredPlateauField.EROSION_GRID_MARGIN;
                 LayeredPlateauField.CarveGrid grid = new LayeredPlateauField.CarveGrid(
                     field, minX - margin, minZ - margin, maxX + margin, maxZ + margin);
-                int maxDepth = Math.max(LayeredPlateauField.CENTRAL_EROSION_DEPTH,
-                    LayeredPlateauField.TOP_EROSION_MAX_DEPTH);
+                int maxDepth = LayeredPlateauField.TOP_EROSION_MAX_DEPTH;
                 for (int lx = 0; lx < 16; lx++) {
                     int x = minX + lx;
                     for (int lz = 0; lz < 16; lz++) {
@@ -181,22 +180,63 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                         }
                         int top = plan.topSolid();
                         int yMin = Math.max(plan.groundY() + 2, top - maxDepth);
-                        boolean centralZone = field.inCentralZone(x, z);
                         boolean topZone = field.inTopZone(x, z, top);
                         for (int y = yMin; y <= top; y++) {
-                            if (field.carvesAt(x, y, z, plan, centralZone, topZone, grid)) {
+                            if (field.carvesAt(x, y, z, plan, topZone, grid)) {
                                 setBlock(chunk, sections, lx, y, lz, AIR, FALLBACK);
                             }
                         }
                     }
                 }
             }
+
+            // Rare small through-caves piercing the whole plateau massif from one outer cliff to the other.
+            applyThroughCaves(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
             }
         }
         return chunk;
+    }
+
+    /** Carves rare small through-cave tubes across plateaus (and their short lowland mouths). */
+    private static void applyThroughCaves(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
+                                          LayeredPlateauField.ColumnPlan[][] plans, int minX, int minZ,
+                                          int maxX, int maxZ) {
+        List<LayeredPlateauField.ThroughCave> caves = field.throughCavesNear(minX, minZ, maxX, maxZ);
+        for (int c = 0; c < caves.size(); c++) {
+            LayeredPlateauField.ThroughCave cave = caves.get(c);
+            int fromX = Math.max(minX, (int) Math.floor(cave.minX()));
+            int toX = Math.min(maxX, (int) Math.ceil(cave.maxX()));
+            int fromZ = Math.max(minZ, (int) Math.floor(cave.minZ()));
+            int toZ = Math.min(maxZ, (int) Math.ceil(cave.maxZ()));
+            int fromY = Math.max(LayeredPlateauField.MIN_Y, (int) Math.floor(cave.minY()));
+            int toY = Math.min(LayeredPlateauField.MAX_Y, (int) Math.ceil(cave.maxY()));
+            for (int x = fromX; x <= toX; x++) {
+                int lx = x - minX;
+                for (int z = fromZ; z <= toZ; z++) {
+                    int lz = z - minZ;
+                    LayeredPlateauField.ColumnPlan plan = plans[lx][lz];
+                    boolean lowland = plan.archPlan() != null;
+                    if (lowland && plan.waterLevel() != Integer.MIN_VALUE) {
+                        continue; // never open/drain oasis basins in the lowlands
+                    }
+                    for (int y = fromY; y <= toY; y++) {
+                        if (!cave.contains(x + 0.5, y + 0.5, z + 0.5)) {
+                            continue;
+                        }
+                        if (!lowland) {
+                            // Keep two solid blocks of roof above caves and the floor block of bench ponds.
+                            if (y >= plan.topSolid() - 1) {
+                                continue;
+                            }
+                        }
+                        setBlock(chunk, sections, lx, y, lz, AIR, FALLBACK);
+                    }
+                }
+            }
+        }
     }
 
     /** Adds the previous biome's simple sandstone hills/knobs + aprons only on open lowland columns. */
@@ -346,6 +386,6 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     @Override
     public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos,
                                    SamplerContext samplerContext) {
-        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + bench ponds + Arch lowland relief/oases)");
+        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + through-caves + bench ponds + Arch lowland relief/oases)");
     }
 }

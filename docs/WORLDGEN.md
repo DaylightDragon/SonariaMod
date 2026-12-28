@@ -488,18 +488,14 @@ intermediate shelf at a random height inside that riser (`midY[k] = levelY[k-1] 
   <views> <pitch> <targetFrac> <pxPerBlock> <tag> [cellX cellZ]` -> `ptt_<seed>_<tag>.png` raycast turntable around
   nearest/specified plateau cell. Recompile against `LayeredPlateauField.java` like the Arch preview tools.
 
-### 14.7 Final 3D erosion pass (caves, central undercuts, near-top vertical cuts)
+### 14.7 Near-top vertically elongated 3D erosion (density-gated [0,1] noise)
 
-After terrain blocks/aprons are placed, the generator runs a 3D carve pass over terrace columns (`LayeredPlateauField.carvesAt` + `CarveGrid`). Carved blocks become AIR; the heightmap `ColumnPlan` stays unchanged for stable column generation (features simply fail to place on carved surface spots). All noise fields are clamped to [0,1] and use density-quantile thresholds calibrated for 3D noise (mean ~0.502, sigma ~0.133, vs 0.11 for 2D).
+After terrain and lowland relief are placed, the generator runs a small 3D carve pass on terrace columns near the top only (`LayeredPlateauField.carvesAt` + `CarveGrid`). Earlier attempts at subtle wall recesses/central undercuts did not read clearly in-game and were removed; whole-mountain caves are handled by the separate through-cave system in section 14.9.
 
-- **Small rare caves everywhere on plateau cliffs:** `smallErosionNoise01` (two-octave 3D, horizontal λ~11 blocks, vertical λ~8, clamped [0,1]), density `SMALL_CAVE_DENSITY = 0.025`, max reach `SMALL_CAVE_DEPTH = 5` blocks from the nearest open cliff/bench at that Y. Resembles occasional small ordinary cave pockets cut into terrace walls; most of the plateau has none.
-- **Larger central-basin erosion (under ceilings):** only inside `inCentralZone` (within 1.30 × shifted inner bowl radius of a lobe, warped coords). `centralErosionNoise01` is larger scale (horizontal λ~25, vertical λ~17), density `CENTRAL_EROSION_DENSITY = 0.12`, reach `CENTRAL_EROSION_DEPTH = 11`. It eats inward from inner-basin walls/benches below the terrace ceiling, widening benches under overhangs.
-- **Near-top vertically elongated 3D erosion (top two main levels only):** `inTopZone` requires column `topSolid >= levelY[levels-1]` of a nearby lobe. `topErosionNoise01` has horizontal λ~12 (second octave ~6) against vertical λ~62 (second octave ~25) — strongly vertically stretched. Density `TOP_EROSION_DENSITY = 0.10`.
-  - Interior top: `depthFromTop < TOP_EROSION_INTERIOR_DEPTH = 3` carves shallow 1–3 block pits/gullies so the top surface is never perfectly flat.
-  - Near ring/cliff edges (within `TOP_EROSION_EDGE_REACH = 6` of open air at that Y): carves vertical grooves up to `TOP_EROSION_EDGE_DEPTH = 8` deep below the top, notching the ring contour at scattered noise patches.
-- **No through-holes / no slices:** every carve candidate finds the nearest open column in the local `CarveGrid` within its reach, then requires a 5-ray fan opposite the opening to stay solid for `EROSION_WALL_MARGIN = 4` blocks at that Y (`hasSolidBehind`). Cave/central cuts keep a solid roof `EROSION_ROOF_THICKNESS = 3` above them; in top-zone columns cave cuts start below `top - TOP_EROSION_MAX_DEPTH - 3` so top grooves and lower caves never connect. Ponds/shore columns are never carved. Grid margin around a chunk is `EROSION_GRID_MARGIN = 18`.
-- Carve pass is mirrored in `PlateauTurntable` (prints `3D carved voxels in preview=...`) for visual QA.
-
+- Only columns in `inTopZone` (top two main terrace levels of a lobe) are affected. `topErosionNoise01` is clamped to [0,1] and strongly elongated vertically: horizontal wavelengths ~12 blocks (second octave ~6) versus vertical wavelengths ~62 blocks (second octave ~25). `TOP_EROSION_DENSITY = 0.10` (quantile threshold from 3D noise distribution, mean ~0.502, sigma ~0.133).
+- Interior top columns: `depthFromTop < TOP_EROSION_INTERIOR_DEPTH = 3` carves shallow 1–3 block pits/gullies so the top surface is never perfectly flat.
+- Near ring/cliff edges (within `TOP_EROSION_EDGE_REACH = 6` of open air at that height): carves vertical grooves up to `TOP_EROSION_EDGE_DEPTH = 8` below the top, notching the ring contour. `hasSolidBehind` requires a 5-ray fan opposite the opening to stay solid for `EROSION_WALL_MARGIN = 4` blocks so the rim is never sliced apart or drilled through.
+- Ponds/shore columns are excluded; carved blocks become AIR while `ColumnPlan` stays unchanged.
 ### 14.8 Ordinary lowland landscape from Arch Desert (areas without plateaus)
 
 To keep open desert around the layered plateaus as lively as the previous biome, lowland terrain reuses Arch Desert directly while skipping its large mountain formations:
@@ -520,6 +516,30 @@ To keep open desert around the layered plateaus as lively as the previous biome,
 - `ArchDesertField.oasisAt` now caches oasis cells (`oasisCache`), so repeated lowland column queries stay cheap.
   `PlateauPreview`/`PlateauTurntable` apply the same lowland relief pass and print lowland formation counts for QA.
 
+### 14.9 Rare small through-caves (piercing the whole plateau structure)
+
+Instead of subtle wall recesses, a rare plateau site now gets a deterministic small cave chord that passes through the entire
+main massif from one outer cliff to the opposite outer cliff:
+
+- `THROUGH_CAVE_CHANCE = 0.28` per plateau site; `createThroughCave` builds the chord at site creation (rejected if no
+  direction has open mouths). The horizontal line runs through the site centre with a gentle `bend * sin(pi*t)`
+  sideways curve (`bend` up to 5 blocks), radius ~4–5 blocks across (`radiusH 2.0–2.5`, `radiusV 1.9–2.3`, noise-modulated
+  cross-section).
+- Height: `tunnelY = baseY + riser1 - EROSION_MAX_DEPTH - EROSION_ROOF_THICKNESS - ceil(rvMax)`, staying under the
+  lowest terrace/inner-basin floor with at least `EROSION_ROOF_THICKNESS = 3` solid blocks of roof. Among 24 candidate
+  directions it picks the one with the lowest outside ground at both endpoints (`radius * 1.42 + 12` away) and requires
+  at least a 2-block-high opening at both mouths. The path also crosses under the inner basin floor, so it is a true
+  continuous tube across the whole plateau rather than just a rim window.
+- Portal flare: within `|t| = 0.50..0.78` of the chord ends the tube flares into an arch-like outer mouth (horizontal
+  `×1.45`, upward vertical `×2.25`), clipped by the column roof rule so portals are visible cave mouths in the outer cliffs.
+- Carving (`LayeredPlateauChunkGenerator.applyThroughCaves`, mirrored in `PlateauTurntable`): loops the cave bounding box
+  and removes solid blocks matching `ThroughCave.contains`. On plateau/pond columns `y >= plan.topSolid() - 1` is kept
+  solid (preserves at least 2 roof blocks and pond water floors); lowland oasis water columns are skipped entirely; lowland
+  non-water columns are carved as needed for the short approach to open air. `getBaseColumn` ignores the tunnel so the
+  surface heightmap stays stable.
+- `ThroughCave` bounds expose `minX/maxX/minY/maxY/minZ/maxZ`; `throughCavesNear` collects intersecting tunnels;
+  `PlateauPreview` reports `throughCaves=N`, `PlateauTurntable` reports carve counts and can highlight tunnel air with
+  `debugTunnel=1` (optional 11th CLI arg after cellX/cellZ/yawOffset).
 ## 15. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -533,4 +553,6 @@ To keep open desert around the layered plateaus as lively as the previous biome,
 - Added `Layered Plateau Desert` biome variation: independent preset/generator/field with unequal stepped terrace
   heights (3–5 levels, 6–16 block risers), nested noisy plateau shapes (different shape per level, lower contains
   upper), density-gated rare intermediate shelves, density-gated 1–2 block bench erosion using [0,1] noise, and
-  periodic flat-bench pond network; documented in section 14 above.
+  periodic flat-bench pond network; documented in section 14 above. Later added near-top vertically elongated
+  density-gated 3D erosion, rare small through-caves piercing whole plateau massifs, and reused Arch Desert ordinary
+  lowlands (dunes, simple hills/knobs, oases).

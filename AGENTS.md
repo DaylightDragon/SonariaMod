@@ -55,11 +55,20 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   fixed-scale noise with density control (`SHELF_DENSITY=0.16`, `SHELF_CORE_DENSITY=0.04`, quantile thresholds).
 - Flat terrace benches have small dry erosion from a clamped [0,1] noise (`erosionNoise01`), density-controlled
   (`EROSION_DENSITY=0.08`, `EROSION_CORE_DENSITY=0.02`, max depth 2): patch edges are 1 block deep, cores 2 blocks.
-- Final 3D carve pass (`LayeredPlateauField.carvesAt` + `CarveGrid`, mirrored in `PlateauTurntable`): rare small
-  caves on cliffs (`SMALL_CAVE_DENSITY=0.025`, depth 5), larger central-basin undercut erosion (`CENTRAL_EROSION_DENSITY=0.12`, depth 11), and near-top vertically elongated 3D erosion on top two levels (`TOP_EROSION_DENSITY=0.10`,
-  inward edge grooves depth up to 8 + shallow 1-3 block interior top pits) to break the flat ring contour and top
-  surface. All cutters keep a 3-block roof and 4-block solid wall margin via height-grid lookups; no through-holes.
-  Carved blocks are AIR; heightmap plans stay unchanged (features fail to place on carved surface spots).
+- Near-top 3D erosion (`LayeredPlateauField.carvesAt` + `CarveGrid`, mirrored in `PlateauTurntable`): vertically
+  elongated, density-gated (`TOP_EROSION_DENSITY=0.10`) noise only on the top two terrace levels (`inTopZone`),
+  carving shallow 1-3 block interior top pits + edge grooves up to 8 blocks deep with a 4-block wall margin via
+  height-grid checks. Earlier subtle wall-recess/central-undercut erosion was removed because it did not read clearly.
+  Carved blocks are AIR; heightmap plans stay unchanged.
+- Rare small through-caves (`THROUGH_CAVE_CHANCE=0.28` per site): `createThroughCave` picks a horizontal, gently bent
+  chord through the main lobe from outer cliff to opposite outer cliff, near the base under the inner basin floor
+  (`tunnelY = baseY + riser1 - dryErosion - roof - ceil(rvMax)`), choosing among 24 directions the one with low outside
+  ground at both mouth ends (requires 2-block-high openings). `ThroughCave.contains` defines noise-modulated elliptical
+  tube (radiusH 2.0-2.5, radiusV 1.9-2.3) with flared upward arch portals near ends (|t| 0.50-0.78).
+  `LayeredPlateauChunkGenerator.applyThroughCaves` / `PlateauTurntable` carve the tube: plateau columns keep the top two
+  blocks (`y < topSolid-1`) and ponds keep their floor/2-block roof; lowland oasis water columns skipped; lowland
+  non-water columns carved for short approaches. `getBaseColumn` ignores tunnels. `throughCavesNear`/`PlateauPreview`
+  report counts. Earlier failed wall recesses were removed.
 - In open mountain-free lowlands, ordinary Arch Desert terrain is reused: `ArchDesertField` base dunes/plan
   (including oases + water/materials) for non-plateau columns, plus Arch's `simpleReliefNear` sandstone hills/knobs
   and aprons overlaid only where `plan.archPlan()!=null`; none of Arch's large `ARCH` formations are used.

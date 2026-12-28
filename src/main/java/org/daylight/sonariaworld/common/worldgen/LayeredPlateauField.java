@@ -17,9 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * nested, so lower footprints automatically contain higher ones while each contour has its own organic shape.
  * Quantised floors have deliberately unequal riser heights (6-16 blocks); selected risers spawn partial
  * intermediate shelves in sparse noise-gated patches at random heights, and flat benches get small dry erosion
- * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. A final 3D carve pass adds rare
- * small caves on plateau cliffs, larger undercut erosion in the central basin, and vertically elongated near-top
- * cuts that break the flat ring contour without drilling through the mountain. Every column is deterministic for
+ * pockets (1-2 blocks deep, shallower at patch edges) plus occasional flush ponds. Near the top, vertically
+ * elongated 3D erosion cuts the ring contour and breaks the flat top surface; rare plateau sites also contain a small
+ * through-cave chord piercing the whole massif from one outer cliff to the other. Every column is deterministic for
  * the world seed.</p>
  */
 public final class LayeredPlateauField {
@@ -33,6 +33,10 @@ public final class LayeredPlateauField {
     public static final double PLATEAU_CHANCE = 0.68;
     /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
     private static final int PLATEAU_QUERY_MARGIN = 260;
+
+    /** Rare small through-caves piercing a whole plateau massif from one outer cliff to the other. */
+    public static final double THROUGH_CAVE_CHANCE = 0.28;
+    private static final int THROUGH_CAVE_QUERY_MARGIN = 190;
 
     /** Periodic small ponds on flat terrace benches. */
     public static final int POND_CELL = 28;
@@ -69,15 +73,9 @@ public final class LayeredPlateauField {
     private static final double SHELF_THRESHOLD = noiseThreshold(SHELF_DENSITY);
     private static final double SHELF_PEAK = noiseThreshold(SHELF_CORE_DENSITY);
 
-    // 3D cliff/cave erosion (final generator pass). Noise fields are clamped to [0,1], fixed spatial scale, and use
-    // the same density-quantile threshold idea as the sparse cave windows. Small caves are rare and shallow; the
-    // larger central erosion is confined to the inner basin zone.
-    public static final double SMALL_CAVE_DENSITY = 0.025;
-    public static final double SMALL_CAVE_THRESHOLD = noise3Threshold(SMALL_CAVE_DENSITY);
-    public static final int SMALL_CAVE_DEPTH = 5;
-    public static final double CENTRAL_EROSION_DENSITY = 0.12;
-    public static final double CENTRAL_EROSION_THRESHOLD = noise3Threshold(CENTRAL_EROSION_DENSITY);
-    public static final int CENTRAL_EROSION_DEPTH = 11;
+    // Near-top 3D erosion (final generator pass): noise is clamped to [0,1], strongly elongated vertically, and
+    // uses the same density-quantile threshold idea as the sparse cave windows. Main through-caves are separate
+    // deterministic chords built per rare plateau site (see ThroughCave).
     // Near the top rim only: vertically elongated 3D erosion (long vertical wavelength, shorter horizontal) that cuts
     // the ring contour and breaks up the perfectly flat top. Edge grooves stay shallow enough and keep a solid wall
     // margin so the rim is not sliced apart; interior top pits are only 1-3 blocks deep.
@@ -262,7 +260,72 @@ public final class LayeredPlateauField {
         }
         Lobe[] used = new Lobe[1 + satCount];
         System.arraycopy(lobes, 0, used, 0, used.length);
-        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used);
+        ThroughCave cave = null;
+        if (rng.nextDouble() < THROUGH_CAVE_CHANCE) {
+            cave = createThroughCave(centerX, centerZ, radius, lobes[0].levelY[1] - baseY, baseY, rng);
+        }
+        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, cave);
+    }
+
+    /**
+     * Builds a rare horizontal through-cave chord across the main lobe: it enters one outer cliff, runs under the
+     * inner basin floor and exits the opposite outer cliff. The centre height is low enough to leave a solid roof
+     * of at least {@link #EROSION_ROOF_THICKNESS} under the lowest terrace even after dry erosion; among 24 candidate
+     * directions the one with the lowest outside ground at both ends is chosen so both mouths open to air.
+     */
+    private ThroughCave createThroughCave(double centerX, double centerZ, double radius, int riser1, int baseY,
+                                          SiteRandom rng) {
+        double radiusV = 1.9 + rng.nextDouble() * 0.4;
+        double radiusH = 2.0 + rng.nextDouble() * 0.5;
+        double bend = (rng.nextDouble() * 2.0 - 1.0) * Math.min(5.0, radius * 0.08);
+        double angleOffset = rng.nextDouble() * Math.PI * 2.0;
+        double rvMax = radiusV * 1.22;
+        int tunnelY = baseY + riser1 - EROSION_MAX_DEPTH - EROSION_ROOF_THICKNESS
+            - (int) Math.ceil(rvMax);
+        double halfLen = radius * 1.42 + 12.0;
+        int tubeTop = (int) Math.floor(tunnelY + rvMax);
+        double bestAngle = angleOffset;
+        int bestOpen = Integer.MIN_VALUE;
+        for (int i = 0; i < 24; i++) {
+            double a = angleOffset + i * (Math.PI * 2.0 / 24.0);
+            double dx = Math.cos(a);
+            double dz = Math.sin(a);
+            int ha = (int) Math.floor(baseHeight(centerX + dx * halfLen, centerZ + dz * halfLen));
+            int hb = (int) Math.floor(baseHeight(centerX - dx * halfLen, centerZ - dz * halfLen));
+            int open = tubeTop - Math.max(ha, hb);
+            if (open > bestOpen) {
+                bestOpen = open;
+                bestAngle = a;
+            }
+        }
+        if (bestOpen < 2) {
+            return null;
+        }
+        return new ThroughCave(centerX, centerZ, Math.cos(bestAngle), Math.sin(bestAngle), halfLen, bend,
+            radiusH, radiusV, tunnelY, rng);
+    }
+
+    /** Through-caves whose horizontal bounds intersect the box (rare; usually 0-1 per chunk neighbourhood). */
+    public List<ThroughCave> throughCavesNear(int minX, int minZ, int maxX, int maxZ) {
+        List<ThroughCave> out = new ArrayList<>();
+        int cellMinX = Math.floorDiv(minX - THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
+        int cellMaxX = Math.floorDiv(maxX + THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
+        int cellMinZ = Math.floorDiv(minZ - THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
+        int cellMaxZ = Math.floorDiv(maxZ + THROUGH_CAVE_QUERY_MARGIN, PLATEAU_CELL);
+        for (int cx = cellMinX; cx <= cellMaxX; cx++) {
+            for (int cz = cellMinZ; cz <= cellMaxZ; cz++) {
+                PlateauSite site = siteAt(cx, cz);
+                if (site == null || site.throughCave == null) {
+                    continue;
+                }
+                ThroughCave cave = site.throughCave;
+                if (cave.maxX() >= minX && cave.minX() <= maxX + 1.0
+                    && cave.maxZ() >= minZ && cave.minZ() <= maxZ + 1.0) {
+                    out.add(cave);
+                }
+            }
+        }
+        return out;
     }
 
     /** Finds the closest plateau complex centre, searching at most maxCellRadius grid cells. */
@@ -700,20 +763,6 @@ public final class LayeredPlateauField {
     // 3D cliff / cave erosion (used by the generator and previews as a final carving pass)
     // ---------------------------------------------------------------------------------------------
 
-    /** Small-scale rare cave noise, clamped to [0,1]; horizontal ~11 blocks, vertically ~8 blocks. */
-    public double smallErosionNoise01(int x, int y, int z) {
-        double n1 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.088 + 17.3, y * 0.125 - 9.2, z * 0.088 + 4.7), 0.0, 1.0);
-        double n2 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.205 - 6.1, y * 0.285 + 13.4, z * 0.205 - 21.8), 0.0, 1.0);
-        return clamp(0.80 * n1 + 0.20 * n2, 0.0, 1.0);
-    }
-
-    /** Larger central-basin erosion noise, clamped to [0,1]; horizontal ~25 blocks, vertically ~17 blocks. */
-    public double centralErosionNoise01(int x, int y, int z) {
-        double n1 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.040 + 31.7, y * 0.060 - 12.9, z * 0.040 + 7.3), 0.0, 1.0);
-        double n2 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.095 - 14.2, y * 0.135 + 22.6, z * 0.095 + 3.1), 0.0, 1.0);
-        return clamp(0.72 * n1 + 0.28 * n2, 0.0, 1.0);
-    }
-
     /**
      * Near-top erosion noise, clamped to [0,1] and strongly elongated vertically: horizontal wavelength ~12 blocks
      * (second octave ~6) against vertical wavelength ~62 blocks (second octave ~25).
@@ -722,43 +771,6 @@ public final class LayeredPlateauField {
         double n1 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.080 + 81.3, y * 0.016 - 17.4, z * 0.080 - 44.1), 0.0, 1.0);
         double n2 = clamp(0.5 + 0.5 * this.noise.noise3(x * 0.180 - 23.6, y * 0.040 + 9.8, z * 0.180 + 61.2), 0.0, 1.0);
         return clamp(0.80 * n1 + 0.20 * n2, 0.0, 1.0);
-    }
-
-    /** True inside the shifted inner-basin zone of any nearby plateau lobe (localised larger erosion). */
-    public boolean inCentralZone(int blockX, int blockZ) {
-        double px = blockX + 0.5;
-        double pz = blockZ + 0.5;
-        double wx = warpX(px, pz);
-        double wz = warpZ(px, pz);
-        int minCellX = Math.floorDiv(blockX - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
-        int maxCellX = Math.floorDiv(blockX + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
-        int minCellZ = Math.floorDiv(blockZ - PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
-        int maxCellZ = Math.floorDiv(blockZ + PLATEAU_QUERY_MARGIN, PLATEAU_CELL);
-        for (int cx = minCellX; cx <= maxCellX; cx++) {
-            for (int cz = minCellZ; cz <= maxCellZ; cz++) {
-                PlateauSite site = siteAt(cx, cz);
-                if (site == null) {
-                    continue;
-                }
-                double sdx = px - site.centerX;
-                double sdz = pz - site.centerZ;
-                if (sdx * sdx + sdz * sdz > site.reach * site.reach) {
-                    continue;
-                }
-                for (Lobe lobe : site.lobes) {
-                    double dx = wx - lobe.innerCenterX;
-                    double dz = wz - lobe.innerCenterZ;
-                    double u = dx * lobe.innerCos + dz * lobe.innerSin;
-                    double v = -dx * lobe.innerSin + dz * lobe.innerCos;
-                    double qx = u / lobe.innerRadius;
-                    double qy = v / (lobe.innerRadius * lobe.innerAspect);
-                    if (qx * qx + qy * qy < 1.30 * 1.30) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
     /** True for columns on the top two main terrace levels of a nearby plateau lobe (near-top erosion zone). */
@@ -798,15 +810,12 @@ public final class LayeredPlateauField {
     }
 
     /**
-     * Final 3D carve test for a terrace rock voxel.
-     *
-     * <p>Three layers: (a) near the top only, vertically elongated erosion cuts the ring contour and makes the top
-     * surface uneven (shallow pits interior, deeper edge grooves with a solid wall margin); (b) central-basin larger
-     * erosion undercuts walls/ceilings inward; (c) rare small-scale cave erosion everywhere on terrace cliffs. Every
-     * cutter scans the local height grid for the nearest opening, caps its reach, and requires a solid wall margin
-     * behind/ahead so a mountain is never drilled through; a solid roof thickness is always kept above cave cuts.</p>
+     * Near-top 3D carve test for a terrace rock voxel. Vertically elongated erosion cuts the ring contour and makes
+     * the top surface uneven: shallow 1-3 block pits interior, deeper edge grooves near open cliff/contour air,
+     * always keeping a solid wall margin behind the opening so the rim is not sliced apart. Whole-mountain
+     * through-caves are handled separately by {@link ThroughCave}.
      */
-    public boolean carvesAt(int x, int y, int z, ColumnPlan plan, boolean centralZone, boolean topZone, CarveGrid grid) {
+    public boolean carvesAt(int x, int y, int z, ColumnPlan plan, boolean topZone, CarveGrid grid) {
         if (!plan.terrace() || plan.pond() || plan.pondShore()) {
             return false;
         }
@@ -818,43 +827,20 @@ public final class LayeredPlateauField {
             return false;
         }
         int depthFromTop = top - y;
-
-        // (a) Near-top vertically elongated erosion only.
-        if (topZone && depthFromTop < TOP_EROSION_MAX_DEPTH) {
-            if (topErosionNoise01(x, y, z) > TOP_EROSION_THRESHOLD) {
-                if (depthFromTop < TOP_EROSION_INTERIOR_DEPTH) {
-                    return true;
-                }
-                if (depthFromTop < TOP_EROSION_EDGE_DEPTH) {
-                    int[] open = nearestOpen(grid, x, z, y, TOP_EROSION_EDGE_REACH);
-                    if (open != null && hasSolidBehind(grid, x, z, y, open[0], open[1])) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        // (b)+(c) Cave/undercut erosion below the top surface with roof separation.
-        int roof = EROSION_ROOF_THICKNESS;
-        int maxCaveY = topZone ? top - TOP_EROSION_MAX_DEPTH - roof : top - roof;
-        if (y > maxCaveY || grid.height(x, z) < y + roof) {
+        if (!topZone || depthFromTop >= TOP_EROSION_MAX_DEPTH) {
             return false;
         }
-        int maxDepth = 0;
-        if (smallErosionNoise01(x, y, z) > SMALL_CAVE_THRESHOLD) {
-            maxDepth = SMALL_CAVE_DEPTH;
-        }
-        if (centralZone && centralErosionNoise01(x, y, z) > CENTRAL_EROSION_THRESHOLD) {
-            maxDepth = Math.max(maxDepth, CENTRAL_EROSION_DEPTH);
-        }
-        if (maxDepth <= 0) {
+        if (topErosionNoise01(x, y, z) <= TOP_EROSION_THRESHOLD) {
             return false;
         }
-        int[] open = nearestOpen(grid, x, z, y, maxDepth);
-        if (open == null) {
-            return false;
+        if (depthFromTop < TOP_EROSION_INTERIOR_DEPTH) {
+            return true;
         }
-        return hasSolidBehind(grid, x, z, y, open[0], open[1]);
+        if (depthFromTop < TOP_EROSION_EDGE_DEPTH) {
+            int[] open = nearestOpen(grid, x, z, y, TOP_EROSION_EDGE_REACH);
+            return open != null && hasSolidBehind(grid, x, z, y, open[0], open[1]);
+        }
+        return false;
     }
 
     /** Offset of the nearest open (height &lt; y) column within maxRadius, or null. Result is {dx, dz}. */
@@ -967,6 +953,8 @@ public final class LayeredPlateauField {
         public final long cellZ;
         public final double centerX;
         public final double centerZ;
+        /** Rare small cave chord piercing the whole plateau massif, or null. */
+        public final ThroughCave throughCave;
         /** Main lobe nominal radius; satellite lobes may extend the footprint beyond this. */
         public final double radius;
         final double aspect;
@@ -979,11 +967,12 @@ public final class LayeredPlateauField {
         final double reach;
 
         PlateauSite(long cellX, long cellZ, double centerX, double centerZ, double radius, double aspect, double yaw,
-                    int levels, int step, int baseY, Lobe[] lobes) {
+                    int levels, int step, int baseY, Lobe[] lobes, ThroughCave throughCave) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.centerX = centerX;
             this.centerZ = centerZ;
+            this.throughCave = throughCave;
             this.radius = radius;
             this.aspect = aspect;
             this.yaw = yaw;
@@ -1008,6 +997,10 @@ public final class LayeredPlateauField {
 
         public int lobeCount() {
             return this.lobes.length;
+        }
+
+        public boolean hasThroughCave() {
+            return this.throughCave != null;
         }
 
         /** Highest quantised terrace Y contributed by any lobe at this warped point, or MIN_VALUE. */
@@ -1173,6 +1166,92 @@ public final class LayeredPlateauField {
             return this.levelY[k];
         }
     }
+    /**
+     * Rare small through-cave: a gently bent horizontal tube crossing the whole main plateau massif from one outer
+     * cliff to the other. Uses block-center coordinates and a noise-modulated elliptical cross-section.
+     */
+    public final class ThroughCave {
+        public final double centerX;
+        public final double centerZ;
+        public final double dirX;
+        public final double dirZ;
+        public final double halfLength;
+        public final double centerY;
+        public final double radiusH;
+        public final double radiusV;
+        public final double bend;
+        private final double offX;
+        private final double offY;
+        private final double offZ;
+
+        ThroughCave(double centerX, double centerZ, double dirX, double dirZ, double halfLength, double bend,
+                    double radiusH, double radiusV, double centerY, SiteRandom rng) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.dirX = dirX;
+            this.dirZ = dirZ;
+            this.halfLength = halfLength;
+            this.centerY = centerY;
+            this.radiusH = radiusH;
+            this.radiusV = radiusV;
+            this.bend = bend;
+            this.offX = rng.nextDouble() * 200.0 - 100.0;
+            this.offY = rng.nextDouble() * 200.0 - 100.0;
+            this.offZ = rng.nextDouble() * 200.0 - 100.0;
+        }
+
+        public double minX() {
+            return this.centerX - this.halfLength - Math.abs(this.bend) - this.radiusH * 1.85 - 1.0;
+        }
+
+        public double maxX() {
+            return this.centerX + this.halfLength + Math.abs(this.bend) + this.radiusH * 1.85 + 1.0;
+        }
+
+        public double minZ() {
+            return this.centerZ - this.halfLength - Math.abs(this.bend) - this.radiusH * 1.85 - 1.0;
+        }
+
+        public double maxZ() {
+            return this.centerZ + this.halfLength + Math.abs(this.bend) + this.radiusH * 1.85 + 1.0;
+        }
+
+        public double minY() {
+            return this.centerY - this.radiusV * 1.25;
+        }
+
+        public double maxY() {
+            return this.centerY + this.radiusV * 2.90;
+        }
+
+        /** True if the world point lies inside this through-cave tube. */
+        public boolean contains(double px, double py, double pz) {
+            double rx = px - this.centerX;
+            double rz = pz - this.centerZ;
+            double along = rx * this.dirX + rz * this.dirZ;
+            if (Math.abs(along) > this.halfLength) {
+                return false;
+            }
+            double perp = -rx * this.dirZ + rz * this.dirX;
+            double t = along / this.halfLength;
+            double bendOffset = this.bend * Math.sin(Math.PI * t);
+            double pd = perp - bendOffset;
+            double dy = py - this.centerY;
+            // Flared arch-like portals near the outer cliff mouths; the tube stays small under the mountain.
+            double flare = smoothstep(0.50, 0.78, Math.abs(t));
+            double localH = this.radiusH * (1.0 + 0.45 * flare);
+            double localV = this.radiusV * (dy >= 0.0 ? 1.0 + 1.25 * flare : 1.0);
+            if (Math.abs(pd) > localH * 1.25 || Math.abs(dy) > localV * 1.25) {
+                return false;
+            }
+            double n = noise.noise3(px * 0.13 + this.offX, py * 0.11 + this.offY, pz * 0.13 + this.offZ);
+            double mod = 1.0 + 0.18 * n;
+            double qx = pd / (localH * mod);
+            double qy = dy / (localV * mod);
+            return qx * qx + qy * qy < 1.0;
+        }
+    }
+
     public final class Pond {
         public final double centerX;
         public final double centerZ;
