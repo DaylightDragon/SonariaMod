@@ -622,7 +622,7 @@ public final class SonariaCommands {
         player.teleportTo(level, ridge.centerX, viewY, ridge.centerZ, java.util.Set.of(), 0.0F, 25.0F, true);
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest Tundra layered ridge at (%.0f, top y~%d, %.0f), layers=%d. Teleported above it.",
-            ridge.centerX, ridge.topMax, ridge.centerZ, ridge.layers.length
+            ridge.centerX, ridge.topMax, ridge.centerZ, ridge.layerCount
         )), false);
         return 1;
     }

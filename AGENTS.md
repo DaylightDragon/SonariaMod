@@ -129,14 +129,32 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - Temp offline preview/debug tools (uncommitted, under `C:\Users\Ivan\AppData\Local\Temp\opencode\archpreview`;
   compile with `javac -cp D:\Stuff\Development\Mods\General\SonariaMod\versions\26.4-neoforge\build\classes\java\main;<tempdir>\classes -d <tempdir>\classes <Tool>.java`,
   run with `java -cp <same classpath> <Tool> [args]`; static last-case blockers jar may be stale, run `gradlew :26.4-neoforge:compileJava -x createMinecraftArtifacts` first):
-  `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java`, `RedwoodsPreview.java`, `TundraPreview.java`
-  (top-down Tundra map + stats), `TundraIsoPreview.java <seed> <centerX> <centerZ> <halfSpan> <borderGrid> <outName>`
-  (isometric Tundra terrain render; note horizontal sx=1.25/sy=0.625 and yScale=1.35 are true-ish proportions - earlier
-  yScale=5 made 50-block ridges look like spires), `TundraRidgeProbe.java` (raw vs combined ridge counts),
-  `TundraRegionProbe.java`, `RiverPreview2.java <seed>` (river/lake map), `RiverDetailProbe.java`, `RiverStepProbe.java`,
-  `SmoothBorderPreview.java`, `BorderBlendProbe.java`, `BorderHeightProbe.java`, `MixedChunkProbe.java`,
-  `SlopeCompare.java` (height-churn guard), `BiomeJagLab.java`/`BiomeFractalLab.java`/`BorderTransitionLab.java`
-  (border noise tuning maps).
+  - **Camera / voxel inspection (preferred for Tundra):**
+    `TundraVoxelRender.java <seed> <centerX> <centerZ> <halfBlocks> <step> <borderGrid> <yawDeg> <pitchDeg> <scale> <outName> [width] [height] [centerY]`
+    renders one specific area as an orthographic voxel image (real per-block solid/air cells, so overhanging arc
+    balconies, flat gaps underneath, strata bands and side ramps are visible), with adjustable camera yaw (degrees
+    around Y), pitch (elevation; 5-16 low profile for overhangs, 25-35 top oblique), zoom (`scale`), image size
+    (default 1400x860), optional forced vertical focus `centerY`; output goes to `archpreview/<outName>`. Use
+    `TundraRidgeList.java <seed> <cx> <cz> <radius>` to print ridge centers/layer counts/bboxes. **Multi-angle
+    protocol:** a single isometric render is misleading because ridge arcs/ramps/asymmetry are one-sided; always
+    render at least four yaws (~25, 115, 205, 295) at low-mid pitch (8-16) and one wider context view (half 300,
+    step 3); for block detail use half 105-170, step 1-2, scale 2-4. `TundraIsoPreview.java <seed> <centerX>
+    <centerZ> <halfSpan> <borderGrid> <outName>` is a legacy heightmap-only renderer (no overhang gaps; earlier
+    yScale=5 made ridges look like spires) - prefer `TundraVoxelRender`.
+  - **Reference images:** legacy Tundra reference screenshots downloaded for local comparison are cached
+    (uncommitted) at `archpreview/ref_tundra1.png`, `ref_tundra2.png`, `ref_tundra3.png` (plus crops
+    `ref_tundra1_crop.png`, `ref_tundra3_cliff.png`; source: Creatures of Sonaria wiki legacy Main World page).
+    They show the target look: a massive rounded snow-capped mountain with thick curved snow/moss shelves, dark
+    overhanging lips and gaps below, asymmetrical sweeping arcs. User-attached chat images (including
+    `RobloxScreenShot20220825_173541065.jpg`, `RobloxScreenShot20220904_224024950.jpg` and closeups) live only in
+    chat context and are **not** saved to disk; after context compaction use the cached refs or ask the user to
+    reattach. Never commit third-party reference images into the repo.
+  - **Other tools:** `PlateauPreview.java`, `PlateauTurntable.java`, `ErosionStat.java`, `RedwoodsPreview.java`,
+    `TundraPreview.java` (top-down Tundra map + stats), `TundraRidgeProbe.java` (raw vs combined ridge counts),
+    `TundraRegionProbe.java`, `RiverPreview2.java <seed>` (river/lake map), `RiverDetailProbe.java`,
+    `RiverStepProbe.java`, `SmoothBorderPreview.java`, `BorderBlendProbe.java`, `BorderHeightProbe.java`,
+    `MixedChunkProbe.java`, `SlopeCompare.java` (height-churn guard),
+    `BiomeJagLab.java`/`BiomeFractalLab.java`/`BorderTransitionLab.java` (border noise tuning maps).
 - Redwoods forest biome `sonariaworld:redwoods` (preset `sonariaworld:redwoods`, generator codec `redwoods`,
   `RedwoodsField`/`RedwoodsChunkGenerator`): rolling brown-green hills (grass/podzol/moss/coarse/rooted dirt surfaces;
   ordinary rolling hills are always soil-covered — slope-based `exposedRock` on ordinary hills was removed because it
@@ -158,20 +176,34 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   grass/foliage effects. Seasonal tint is a future layer.
 - Tundra biome `sonariaworld:tundra` (preset `sonariaworld:tundra`, generator codec `tundra`,
   `TundraField`/`TundraChunkGenerator`): cold olive rolling hills (`76 + 11*macro + 4.2*medium + 1.4*detail`), dense
-  broad elongated layered mountain ranges on `RIDGE_CELL=240` chance 0.72 (center jitter ±16, half-length 85..130,
-  half-width 26..44 ~3-5:1, 6..9 layers). Layer 0 is a wide low foothill apron (1.14-1.24x footprint, top base+2);
-  upper layers (`step 4.5..7.0`, thickness step+2.2) alternate 34% balconies (`1.06..1.19x` bulge), 28% steep
-  insets (`0.74..0.84x`), 38% gentle terraces (`0.86..0.96x`), offsets ±6/±4.5 — curved arc balconies, protruding
-  shelves and transitions instead of uniform round cakes. Every layer's ellipse is angular-lobe modulated
-  (`+ a2*cos(2θ+p2) + a3*cos(3θ+p3) + a4*cos(4θ+p4)`, amps up to ~0.2) giving irregular curved protrusions/indents.
-  Combined-mode ridges are generated whenever ridge center is low-frequency Tundra; they may protrude across border
-  and `CombinedSonariaChunkGenerator` routes every chunk intersecting ridge bbox to `TundraChunkGenerator`
-  (complete ridge always generated; `getBaseColumn` also routes), and `applyBorderSurfaceOverride` skips columns
-  where local field top differs by >3 blocks from actual top (so border soil/sand never paints over ridge rock).
-  Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds `POND_CELL=176` chance 0.26 radius 9..27 flat
-  water min-rim-1 with gravel/clay banks (no mud); mixed snow patches via 0.018/0.045/0.12 noise + 0.30*altitude over
-  78..98 > 0.38 (olive/rock and snow mixed on ridge tops; snow tops accepted by trees), sparse GLOWSTONE 1.6% in
-  overhang ceilings. Feature
+  broad elongated layered mountain ranges on `RIDGE_CELL=240` chance 0.72 (center jitter ±16, half-length 125..180,
+  half-width 40..60, peak 76..96, step 8..11, `MAX_Y=240`). Each ridge is a **continuous twisted terraced dome**
+  (not stacked slabs): local coords with bent spine `spine=bend*(1-(u/halfLen)^2)` (`bend=±0.18*halfLen`), elliptical
+  normalised radius `rad`, `theta=atan2(qv,qu)`; angular-lobe contour
+  `edge=1+a2 cos(2(theta+twist*rad)+p2)+a3 cos(3(...)+p3)+a4 cos(4(...)+p4)` (amps ~0.07-0.15/0.04-0.10/0.015-0.05,
+  `twist=±0.75`) so contours spiral/rotate instead of nesting; `raw = peak*(1-d^1.12)*skyline(u)*heightFactor(theta)`
+  where `skyline=0.84+0.10cos(2.3πu)+0.06cos(4.4πu)` (2-3 summits along ridge) and
+  `heightFactor=0.86+0.09cos(2θ+h2)+0.05cos(3θ+h3)` (slopes descend around flanks); terraces
+  `2 + step*(floor(t)+smoothstep(0,0.30,frac)) + tiltU*u + tiltV*v` (`tiltU=±0.065`, `tiltV=±0.040`,
+  `t=raw/step+rampBias`). **Arc balconies:** terrace levels `k=2..maxLevel-1` selected 62% add an overhanging curved
+  rock shelf (thickness 3.5..5.7, protrude 10..22 blocks outward) over broad angular arcs
+  (`cos(freq*theta+phase)>threshold`, freq 1 45% / freq 2 55%, threshold -0.20..0.30); inner edge follows the tilted/
+  ramped terrace contour, top aligns bench `k`, leaving flat-floored overhang cavities (sparse GLOWSTONE 1.6% in
+  ceilings). **Side ramps (~20°):** 2-3 smooth cosine `rampBias(theta,rad)` bumps placed in physical arc-length
+  coordinates along the long mountain flanks (arc-length lookup table of base ellipse; random centres in
+  `±(0.30..0.70)π`, alternating flanks; side weight `smoothstep(0.22,0.55,|sinθ|)` suppresses ridge tips so ramps
+  never radiate from the centre): amplitude 0.42..0.72 floor units, width chosen for max slope ~20.5°
+  (`biasSlope=tan(20.5°)*0.30/step`, width `π*amp/(2*biasSlope)` clamped 30..110 blocks) so selected floor transitions
+  stretch into smooth ~20° sloping ramps/descents along the mountain side while other transitions remain cliffs.
+  Combined-mode ridges exist whenever their center is low-frequency Tundra; they may protrude across border and
+  `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting ridge bbox (includes bend +
+  max balcony protrusion, `RIDGE_QUERY_MARGIN=310`) to Tundra delegate (`getBaseColumn` too), and
+  `applyBorderSurfaceOverride` skips columns where local field top differs >3 blocks from actual top (border
+  soil/sand never paints over ridge rock). Gray-green strata stone/tuff/andesite/deepslate/mossy-cobble; ponds
+  `POND_CELL=176` chance 0.26 radius 9..27 flat water min-rim-1 with gravel/clay banks (no mud); snow mask
+  `0.018/0.045/0.12 noise + 1.0*altitude > 0.50` with `altitude=clamp((topSolid-80)/50,0,1)` -> sparse lowland
+  snow patches, heavy snow caps on upper shelves/peaks (snow tops accepted by trees). Multi-angle check: single
+  isometric view is not enough; use `TundraVoxelRender` from at least 4 yaw angles (see preview tools above). Feature
   `TundraTreeFeature` codec `tundra_tree` (placed count 4) + reused `redwood_bush`: 52% snow-dusted layered spruce
   8..14, 34% birch/aspen with rounded birch/oak crown 6..10, 14% low wind-bent spruce 4..6. New biome JSON (olive
   `grass_color` #6d7a46, cold fog/sky/water, temp 0.25, taiga/fern/flower/berry/firefly/sugar-cane features), preset

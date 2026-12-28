@@ -820,26 +820,42 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
 - **Terrain:** `TundraField` (`common/worldgen`) rolling base hills `76 + 11*macro + 4.2*medium + 1.4*detail`
   (roughly 60..92); in combined mode `baseHeight` delegates to `CombinedTerrainHeight` (shared global field with
   Redwoods/Arch, Tundra low-frequency weight in `BiomeBorderField.lowSpecialWeights`; flat margin 0.045 / blend 0.12).
-- **Layered shelf mountains (curved arc balconies):** `RIDGE_CELL = 240`, chance 0.72, center jitter ±16,
-  half-length 85..130, half-width 26..44 (~3-5:1 elongated ridge), 6..9 layers. Layer 0 = wide low foothill apron
-  (1.14-1.24x footprint, top base+2); upper layers (`step 4.5..7`, thickness step+2.2) pick per level: 34% balcony
-  bulge (`1.06..1.19x`, cap 1.04× base), 28% steep inset (`0.74..0.84x`), 38% gentle terrace (`0.86..0.96x`), offsets
-  drift ±6/±4.5, tilts ±0.07/±0.06. Each layer ellipse is arc/lobe modulated by angular harmonics
-  (`1 + a2*cos(2θ+p2) + a3*cos(3θ+p3) + a4*cos(4θ+p4)`, amps 0.07-0.16 / 0.05-0.13 / 0.02-0.07) so shelves curve
-  into protruding balconies/indented turns. Combined-mode ridges exist wherever their center is low-frequency Tundra
-  (may protrude past border); `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting a
-  ridge bbox to Tundra delegate (`getBaseColumn` too), so the complete ridge is generated; `applyBorderSurfaceOverride`
-  skips columns where local field top differs by >3 blocks from actual top so border materials never paint over ridge
-  rock (fixed desert sand/orange bands on Tundra mountains). Seed16/12345: ~100 ridges in 4096² (~19 within 700 of deep
-  interior). Strata: banded stone/tuff/andesite/deepslate/mossy-cobblestone with occasional extra mossy bands; top
-  surfaces are moss/grass/podzol/coarse dirt/gravel or snow block; snow mask 0.018/0.045/0.12 noise + 0.30*altitude >
-  0.38 (mixed snow/olive on shelves); overhang gaps/ceilings get sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard).
+- **Twisted terraced mountain ridges with arc balconies and side ramps:** `RIDGE_CELL = 240`, chance 0.72, center
+  jitter ±16, half-length 125..180, half-width 40..60, peak 76..96, step 8..11 (`MAX_Y = 240`). Each ridge is one
+  continuous terraced dome (not independently stacked slabs): local coordinates relative to ridge yaw with bent
+  spine `spine = bend*(1 - (u/halfLen)²)` (`bend = ±0.18*halfLen`), normalised ellipse coordinates `(qu,qv)`,
+  `theta = atan2(qv,qu)`, `rad = sqrt(qu²+qv²)`, angular-lobe contour
+  `edge = 1 + a2 cos(2(theta+twist*rad)+p2) + a3 cos(3(...)+p3) + a4 cos(4(...)+p4)` (amps ~0.07-0.15 / 0.04-0.10 /
+  0.015-0.05, `twist = ±0.75`) so terraces spiral/rotate instead of forming concentric rings. Continuous height
+  `raw = peak*(1-d^1.12)*skyline(u)*heightFactor(theta)` where `d = rad/edge`,
+  `skyline = 0.84 + 0.10cos(2.3πu) + 0.06cos(4.4πu)` (2-3 uneven summits along the ridge) and
+  `heightFactor = 0.86 + 0.09cos(2θ+h2) + 0.05cos(3θ+h3)` (slopes/shelves descend around the flanks). Terraces:
+  `2 + step*(floor(t) + smoothstep(0, 0.30, frac)) + tiltU*u + tiltV*v` (`tiltU = ±0.065`, `tiltV = ±0.040`,
+  `t = raw/step + rampBias(theta,rad)`), giving wide flat benches and steep smooth-sided risers.
+  **Arc balconies:** levels `k = 2..maxLevel-1` selected 62% add a thick overhanging curved rock shelf
+  (thickness 3.5..5.7, protruding 10..22 blocks outward) over broad angular arcs
+  (`cos(freq*theta+phase) > threshold`, freq 1 45% / freq 2 55%, threshold -0.20..0.30); the inner edge follows the
+  tilted/ramped terrace contour and the top aligns bench `k`, leaving flat-floored overhang cavities beneath.
+  **Side ramps (~20°):** 2-3 smooth cosine `rampBias(theta,rad)` bumps are placed in physical arc-length coordinates
+  along the long mountain flanks (base-ellipse arc-length lookup table; random flanks/centres in `±(0.30..0.70)π`,
+  alternating flanks; side mask `smoothstep(0.22,0.55,|sinθ|)` suppresses ridge tips so transitions never ramp
+  radially from the centre). Amplitude 0.42..0.72 floor units, width chosen for max slope ~20.5°
+  (`biasSlope = tan(20.5°)*0.30/step`, `width = π*|amp|/(2*biasSlope)` clamped 30..110 blocks): selected transitions
+  between floors stretch into smooth sloping ramps/descents along the mountain side while other transitions remain
+  sheer cliffs. Combined-mode ridges exist wherever their center is low-frequency Tundra (may protrude past border);
+  `CombinedSonariaChunkGenerator.intersectsTundraRidge` routes every chunk intersecting a ridge bbox (includes bend +
+  max balcony protrusion; `RIDGE_QUERY_MARGIN = 310`) to the Tundra delegate (`getBaseColumn` too), so the complete
+  ridge is generated; `applyBorderSurfaceOverride` skips columns where local field top differs by >3 blocks from
+  actual top so border materials never paint over ridge rock. Strata: banded stone/tuff/andesite/deepslate/
+  mossy-cobblestone with occasional extra mossy bands; top surfaces are moss/grass/podzol/coarse dirt/gravel or snow
+  block; overhang gaps/ceilings get sparse `GLOWSTONE` (1.6% hash, ≥2-block roof guard).
 - **Ponds:** `POND_CELL = 176`, chance 0.26, radius 9..27, aspect 0.55..0.97, organic noise+3-lobe outline, flat
   water level = min rim baseHeight − 1, basin floor `min(water-2.4, centerHeight-0.7)`, gravel/clay shore/bed (no
   mud), flush banks. Border clearance applied in combined mode.
-- **Snow:** broad mask `0.68*n(0.018) + 0.27*n(0.045) + 0.05*n(0.12) + 0.55*clamp((top-78)/20) > 0.34`; light snow
-  patches on lowlands, heavy snow caps on shelf tops/peaks (current single biome is the light/moderate summer look;
-  winter-heavy seasonal overlay is a future layer). Snow-block tops are accepted tree ground.
+- **Snow:** mask `0.68*n(0.018) + 0.27*n(0.045) + 0.05*n(0.12) + 1.0*altitude > 0.50` with
+  `altitude = clamp((topSolid - 80)/50, 0, 1)`; sparse lowland snow patches, heavy snow caps on upper shelves/peaks
+  (current single biome is the light/moderate summer look; winter-heavy seasonal overlay is a future layer).
+  Snow-block tops are accepted tree ground.
 - **Trees/features:** `TundraTreeFeature` (codec `tundra_tree`, placed feature count 4, heightmap OCEAN_FLOOR_WG)
   + reused `redwood_bush`: 52% snow-dusted layered spruce (8..14 high, persistent spruce leaves, 22% snow layers on
   upper exposed leaves), 34% birch/aspen (6..10 high, birch/oak leaf rounded crown, snow layers), 14% low wind-bent
@@ -851,6 +867,18 @@ Cold olive-green tundra with long layered mountains, snow patches, flat-floored 
   `/sonaria worldgen tundra [cellRadius]` teleports above nearest layered ridge. Combined world automatically
   includes `tundra` via dynamic biome source, routes it to `TundraChunkGenerator`, includes Tundra in surface
   override and river terrain/density.
+- **Camera inspection / preview tooling:** `TundraVoxelRender.java` (temp `archpreview`, uncommitted) renders one
+  specific area as an orthographic voxel image with real per-block solid/air cells so arc overhangs, gaps beneath
+  them, strata and ramps are visible from any camera. Args:
+  `seed centerX centerZ halfBlocks step borderGrid yawDeg pitchDeg scale outName [width] [height] [centerY]`
+  (defaults 1400x860; output `archpreview/<outName>`; yaw around Y in degrees, pitch elevation; low pitch 8-16 for
+  overhang profiles, 25-35 for top oblique; half 105-170 + step 1-2 + scale 2-4 for block detail; half 300 + step 3
+  for context). `TundraRidgeList.java seed cx cz radius` prints ridge centers/layers/bboxes. A single isometric
+  angle is not enough: always inspect at least four yaws (~25/115/205/295) plus a wider view. `TundraIsoPreview` is
+  a legacy heightmap-only renderer (misses overhang gaps). Downloaded legacy Tundra reference screenshots are cached
+  uncommitted at `archpreview/ref_tundra1..3.png` (+ crops); user-attached chat images are not stored on disk and
+  must be reattached by the user if exact comparison is needed after context compaction. Never commit third-party
+  reference images.
 
 ## 18. Change history highlights (worldgen)
 
