@@ -52,7 +52,7 @@ public final class ArchDesertField {
     /** Wider outer height blend so raised low-side banks return smoothly to the surrounding dune. */
     public static final double OASIS_HEIGHT_INFLUENCE = 2.0;
     /** Combined-world biome-border corridor kept free of oases/oasis arches. */
-    public static final double OASIS_BORDER_CLEARANCE = 24.0;
+    public static final double OASIS_BORDER_CLEARANCE = 68.0;
     private static final double ROCK_SLOPE_THRESHOLD = 0.66;
     private static final int STRATA_MIN_Y = 28;
 

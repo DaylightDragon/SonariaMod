@@ -56,7 +56,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     private static final BlockState[] STATES = createStates();
     private static final BlockState ARCH_STATE_FALLBACK = Blocks.SANDSTONE.defaultBlockState();
     /** Lowland corridor kept free of large biome-specific formations along combined-world biome borders. */
-    static final double BORDER_FORMATION_CLEARANCE = 12.0;
+    static final double BORDER_FORMATION_CLEARANCE = 56.0;
     private final int borderGrid;
 
     private static BlockState[] createStates() {

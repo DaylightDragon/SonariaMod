@@ -29,11 +29,11 @@ public final class RiverField {
     }
 
     public static final int LAKE_CELL = 160;
-    public static final int RIVER_CELL = 176;
+    public static final int RIVER_CELL = 256;
     public static final double LAKE_CHANCE = 0.36;
-    public static final double RIVER_CHANCE = 0.50;
+    public static final double RIVER_CHANCE = 0.84;
     public static final double OUTLET_CHANCE = 0.42;
-    public static final double BRIDGE_CHANCE = 0.16;
+    public static final double BRIDGE_CHANCE = 0.14;
 
     private static final long LAKE_SALT = 0x51E1A9D3L;
     private static final long RIVER_SALT = 0x7A31D6E57L;
@@ -260,7 +260,7 @@ public final class RiverField {
         double dirX = Math.cos(angle);
         double dirZ = Math.sin(angle);
         double[] start = lake.edgePoint(dirX, dirZ, 0.88);
-        double length = 32.0 + rng.nextDouble() * 48.0;
+        double length = 42.0 + rng.nextDouble() * 50.0;
         double perpX = -dirZ;
         double perpZ = dirX;
         double bend = (rng.nextDouble() * 2.0 - 1.0) * length * 0.30;
@@ -274,7 +274,7 @@ public final class RiverField {
         double p2z = p0z + dirZ * length * 0.68 + perpZ * bend * 0.75;
         double[] surface = new double[9];
         double[] width = new double[9];
-        double baseWidth = 1.45 + rng.nextDouble() * 1.25;
+        double baseWidth = 1.70 + rng.nextDouble() * 1.45;
         double surfOffX = rng.nextDouble() * 200.0 - 100.0;
         double surfOffZ = rng.nextDouble() * 200.0 - 100.0;
         for (int i = 0; i < 9; i++) {
@@ -319,8 +319,8 @@ public final class RiverField {
         if (rng.nextDouble() > RIVER_CHANCE * dens) {
             return null;
         }
-        double length = 62.0 + rng.nextDouble() * 54.0;
-        double maxJitter = Math.max(4.0, RIVER_CELL * 0.5 - length * 0.5 - 14.0);
+        double length = 120.0 + rng.nextDouble() * 105.0;
+        double maxJitter = Math.max(3.0, RIVER_CELL * 0.5 - length * 0.5 - 10.0);
         cx += (rng.nextDouble() * 2.0 - 1.0) * maxJitter;
         cz += (rng.nextDouble() * 2.0 - 1.0) * maxJitter;
         double angle = rng.nextDouble() * Math.PI * 2.0;
@@ -328,8 +328,8 @@ public final class RiverField {
         double dirZ = Math.sin(angle);
         double perpX = -dirZ;
         double perpZ = dirX;
-        double bend1 = (rng.nextDouble() * 2.0 - 1.0) * length * 0.23;
-        double bend2 = (rng.nextDouble() * 2.0 - 1.0) * length * 0.23;
+        double bend1 = (rng.nextDouble() * 2.0 - 1.0) * length * 0.26;
+        double bend2 = (rng.nextDouble() * 2.0 - 1.0) * length * 0.26;
         double p0x = cx - dirX * length * 0.5;
         double p0z = cz - dirZ * length * 0.5;
         double p3x = cx + dirX * length * 0.5;
@@ -338,7 +338,7 @@ public final class RiverField {
         double p1z = p0z + dirZ * length * 0.33 + perpZ * bend1;
         double p2x = p0x + dirX * length * 0.67 + perpX * bend2;
         double p2z = p0z + dirZ * length * 0.67 + perpZ * bend2;
-        int n = 13;
+        int n = 17;
         double[] xs = sampleBezierX(p0x, p1x, p2x, p3x, n);
         double[] zs = sampleBezierZ(p0z, p1z, p2z, p3z, n);
         double[] raw = new double[n];
@@ -361,7 +361,9 @@ public final class RiverField {
         for (int i = 0; i < n; i++) {
             surface[i] = raw[i] - this.riverSurfaceOffset(xs[i], zs[i], surfaceOffX, surfaceOffZ);
         }
-        double baseWidth = rng.nextDouble() < 0.22 ? 3.2 + rng.nextDouble() * 1.7 : 1.65 + rng.nextDouble() * 1.45;
+        double widthRoll = rng.nextDouble();
+        double baseWidth = widthRoll < 0.55 ? 2.0 + rng.nextDouble() * 1.2
+            : (widthRoll < 0.86 ? 3.2 + rng.nextDouble() * 1.5 : 4.8 + rng.nextDouble() * 1.8);
         double[] width = new double[n];
         for (int i = 0; i < n; i++) {
             double t = i / (double) (n - 1);
@@ -384,7 +386,7 @@ public final class RiverField {
     }
 
     private RiverBridge createBridge(River river, SiteRandom rng) {
-        int idx = 4 + (int) Math.floor(rng.nextDouble() * 5.0);
+        int idx = 6 + (int) Math.floor(rng.nextDouble() * 6.0);
         idx = Math.min(river.xs.length - 2, Math.max(1, idx));
         double width = river.widths[idx];
         if (width > 4.7 || width < 1.5) {

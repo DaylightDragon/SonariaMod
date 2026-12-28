@@ -14,10 +14,9 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 
 /**
- * Tall conifer / redwood tree built only from vanilla blocks. Trunks use reddish mangrove logs; canopies are layered
- * persistent spruce-leaf cones. Some trees are giant 2x2-trunk redwoods with broad tiered crowns, the rest are slimmer
- * single-trunk conifers. Only placed on forest ground (grass/podzol/moss/dirt variants) so ponds and bare rock stay
- * clear.
+ * Tall conifer / redwood tree built only from vanilla blocks. Trunks use reddish mangrove logs; crowns are built from
+ * radial drooping leaf boughs around a central core instead of flat cone discs, with visible log branches in lower
+ * tiers. Some trees are giant 2x2-trunk redwoods with their true 2x2 crown centre and broad crowns.
  */
 public record RedwoodTreeFeature() implements Feature {
     public static final MapCodec<RedwoodTreeFeature> CODEC = MapCodec.unit(RedwoodTreeFeature::new);
@@ -50,7 +49,6 @@ public record RedwoodTreeFeature() implements Feature {
             }
         }
         int height = giant ? 27 + random.nextInt(12) : 16 + random.nextInt(11);
-        // Require a clear trunk column (leaves from a neighbouring tree may be overwritten).
         for (int y = 0; y < height; y++) {
             if (giant) {
                 for (int ox = 0; ox <= 1; ox++) {
@@ -65,7 +63,6 @@ public record RedwoodTreeFeature() implements Feature {
             }
         }
 
-        // Trunks.
         if (giant) {
             for (int y = 0; y < height; y++) {
                 for (int ox = 0; ox <= 1; ox++) {
@@ -74,7 +71,6 @@ public record RedwoodTreeFeature() implements Feature {
                     }
                 }
             }
-            // Small root flare at the base corners.
             placeRoot(level, origin.offset(-1, 0, 0));
             placeRoot(level, origin.offset(2, 0, 1));
             placeRoot(level, origin.offset(0, 0, 2));
@@ -85,49 +81,61 @@ public record RedwoodTreeFeature() implements Feature {
             }
         }
 
-        // Ragged, multi-tiered redwood crown. Giant 2x2 trees get their true 2x2 centre and a noticeably wider,
-        // fuller crown; every tier has irregular lobes, small upward cones, branch logs and drooping leaf skirts
-        // so the canopy does not read as a single flat cone from below.
         double centerX = origin.getX() + (giant ? 1.0 : 0.5);
         double centerZ = origin.getZ() + (giant ? 1.0 : 0.5);
         int topY = origin.getY() + height;
-        int canopyBase = origin.getY() + Math.max(4, (int) Math.round(height * (giant ? 0.40 : 0.36)));
-        double maxRadius = giant ? 8.2 + random.nextDouble() * 1.8 : 4.1 + random.nextDouble() * 1.1;
-        int tiers = (giant ? 7 : 5) + random.nextInt(giant ? 3 : 2);
+        int canopyBase = origin.getY() + Math.max(5, (int) Math.round(height * (giant ? 0.40 : 0.36)));
+        double maxRadius = giant ? 8.6 + random.nextDouble() * 1.6 : 4.5 + random.nextDouble() * 1.2;
+        int tiers = (giant ? 6 : 5) + random.nextInt(2);
+
         for (int tier = 0; tier < tiers; tier++) {
             double frac = tier / (double) (tiers - 1);
-            int tierY = (int) Math.round(canopyBase + (topY + 1 - canopyBase) * Math.pow(frac, 0.92));
+            int tierY = (int) Math.round(canopyBase + (topY - canopyBase) * Math.pow(frac, 0.92));
             if (tier > 0 && tier < tiers - 1) {
                 tierY += random.nextInt(3) - 1;
             }
-            double layerRadius = maxRadius * (1.0 - 0.88 * frac) + (giant ? 1.15 : 0.65);
-            double phase1 = random.nextDouble() * Math.PI * 2.0;
-            double phase2 = random.nextDouble() * Math.PI * 2.0;
-            double phaseDroop = random.nextDouble() * Math.PI * 2.0;
-            double lobeAmp1 = 0.10 + random.nextDouble() * 0.11 + (giant ? 0.03 : 0.0);
-            double lobeAmp2 = 0.05 + random.nextDouble() * 0.08;
-            int layers = frac < 0.58 ? (giant ? 3 : 2) : 1;
-            int maxR = (int) Math.ceil(layerRadius * (1.0 + lobeAmp1 + lobeAmp2) + 2.0);
-            // Short horizontal branch logs give the crown interior visible structure from below.
-            if (frac < (giant ? 0.86 : 0.78)) {
-                int branches = giant ? 3 + random.nextInt(2) : 2 + random.nextInt(2);
-                for (int b = 0; b < branches; b++) {
-                    double a = random.nextDouble() * Math.PI * 2.0;
-                    double bx = Math.cos(a);
-                    double bz = Math.sin(a);
-                    int len = Math.max(2, (int) Math.round(layerRadius * (0.48 + random.nextDouble() * 0.28)));
-                    for (int step = 1; step <= len; step++) {
-                        int wx = (int) Math.floor(centerX + bx * step);
-                        int wz = (int) Math.floor(centerZ + bz * step);
-                        BlockPos bp = new BlockPos(wx, tierY - 1 + (step == len && random.nextBoolean() ? 1 : 0), wz);
+            double baseR = maxRadius * Math.pow(1.0 - frac, 0.86) + (giant ? 1.0 : 0.65);
+            double coreR = Math.max(1.0, baseR * 0.44);
+            int boughs = (giant ? 6 : 4) + random.nextInt(giant ? 3 : 2);
+            double[] angles = new double[boughs];
+            double[] lengths = new double[boughs];
+            double[] droops = new double[boughs];
+            double[] widths = new double[boughs];
+            double startAngle = random.nextDouble() * Math.PI * 2.0;
+            for (int b = 0; b < boughs; b++) {
+                double stepAngle = Math.PI * 2.0 / boughs;
+                angles[b] = startAngle + b * stepAngle + (random.nextDouble() - 0.5) * stepAngle * 0.55;
+                lengths[b] = baseR * (0.82 + random.nextDouble() * 0.34) * (frac > 0.76 ? 0.74 : 1.0);
+                droops[b] = (frac < 0.90 ? 1.0 + random.nextDouble() * 2.1 : 0.55 + random.nextDouble() * 0.7)
+                    * (giant ? 1.12 : 0.86);
+                widths[b] = Math.max(1.05, lengths[b] * (0.22 + random.nextDouble() * 0.08));
+            }
+
+            // Visible branch logs only in the lower/middle crown; no floating log tables above the canopy.
+            if (frac < 0.66) {
+                for (int b = 0; b < boughs; b++) {
+                    if (random.nextDouble() > 0.72) {
+                        continue;
+                    }
+                    int logLen = Math.max(1, (int) Math.round(lengths[b] * 0.62));
+                    double dx = Math.cos(angles[b]);
+                    double dz = Math.sin(angles[b]);
+                    Direction.Axis axis = Math.abs(dx) >= Math.abs(dz) ? Direction.Axis.X : Direction.Axis.Z;
+                    for (int step = 1; step <= logLen; step++) {
+                        double t = step / (double) logLen;
+                        int wx = (int) Math.floor(centerX + dx * step);
+                        int wz = (int) Math.floor(centerZ + dz * step);
+                        int wy = tierY - (int) Math.round(droops[b] * 0.30 * t * t);
+                        BlockPos bp = new BlockPos(wx, wy, wz);
                         BlockState existing = level.getBlockState(bp);
                         if (existing.isAir() || isLeaf(existing)) {
-                            Direction.Axis axis = Math.abs(bx) >= Math.abs(bz) ? Direction.Axis.X : Direction.Axis.Z;
                             level.setBlock(bp, LOG.setValue(RotatedPillarBlock.AXIS, axis), Block.UPDATE_CLIENTS);
                         }
                     }
                 }
             }
+
+            int maxR = (int) Math.ceil(baseR * 1.20 + 1.0);
             for (int dx = -maxR; dx <= maxR; dx++) {
                 for (int dz = -maxR; dz <= maxR; dz++) {
                     double px = origin.getX() + dx + 0.5;
@@ -135,41 +143,65 @@ public record RedwoodTreeFeature() implements Feature {
                     double ddx = px - centerX;
                     double ddz = pz - centerZ;
                     double d = Math.sqrt(ddx * ddx + ddz * ddz);
-                    if (d > layerRadius * (1.0 + lobeAmp1 + lobeAmp2)) {
+                    if (d > baseR * 1.20 + 0.9) {
                         continue;
                     }
                     double theta = Math.atan2(ddz, ddx);
-                    double edge = layerRadius * (1.0
-                        + lobeAmp1 * Math.sin(2.0 * theta + phase1)
-                        + lobeAmp2 * Math.sin(5.0 * theta + phase2));
-                    if (d > edge) {
+                    double coreEdge = coreR * (1.0 + 0.12 * Math.sin(3.0 * theta + tier * 1.7 + startAngle));
+                    if (d <= coreEdge) {
+                        placeLeaf(level, new BlockPos(origin.getX() + dx, tierY, origin.getZ() + dz));
+                        if (frac < 0.84 && d <= coreEdge * 0.80) {
+                            placeLeaf(level, new BlockPos(origin.getX() + dx, tierY + 1, origin.getZ() + dz));
+                        }
                         continue;
                     }
-                    for (int layer = 0; layer < layers; layer++) {
-                        double layerEdge = edge * (1.0 - 0.20 * layer);
-                        if (d <= layerEdge) {
-                            placeLeaf(level, new BlockPos(origin.getX() + dx, tierY + layer, origin.getZ() + dz));
-                        }
+                    if (d < coreR * 0.45) {
+                        continue;
                     }
-                    // Ragged drooping skirts under outer lobes (smooth angular lobes, no per-block speckle).
-                    if (frac > 0.05 && frac < 0.95 && d > edge * 0.56) {
-                        double droop = Math.sin(theta * 3.0 + phaseDroop) * 0.5 + 0.5;
-                        if (d > edge * (0.80 - 0.14 * droop)) {
-                            placeLeaf(level, new BlockPos(origin.getX() + dx, tierY - 1, origin.getZ() + dz));
+                    // Radial boughs with drooping tips and tapering lateral leaf width.
+                    for (int b = 0; b < boughs; b++) {
+                        double diff = theta - angles[b];
+                        while (diff > Math.PI) {
+                            diff -= Math.PI * 2.0;
                         }
-                        if (layerRadius > 3.5 && d > edge * 0.86
-                            && Math.sin(theta * 5.0 + phase1 + phaseDroop) > 0.18) {
-                            placeLeaf(level, new BlockPos(origin.getX() + dx, tierY - 2, origin.getZ() + dz));
+                        while (diff < -Math.PI) {
+                            diff += Math.PI * 2.0;
                         }
+                        double cosDiff = Math.cos(diff);
+                        if (cosDiff <= 0.05) {
+                            continue;
+                        }
+                        double proj = d * cosDiff;
+                        if (proj < coreR * 0.40 || proj > lengths[b]) {
+                            continue;
+                        }
+                        double lateral = Math.abs(d * Math.sin(diff));
+                        double t = proj / lengths[b];
+                        double boughWidth = Math.max(1.05, widths[b] * (1.06 - 0.58 * t));
+                        if (lateral > boughWidth) {
+                            continue;
+                        }
+                        int yBase = (int) Math.floor(tierY - droops[b] * t * t);
+                        placeLeaf(level, new BlockPos(origin.getX() + dx, yBase, origin.getZ() + dz));
+                        if (t < 0.64 || lateral < boughWidth * 0.52) {
+                            placeLeaf(level, new BlockPos(origin.getX() + dx, yBase + 1, origin.getZ() + dz));
+                        }
+                        break;
                     }
                 }
             }
         }
-        // Small spiky spire at the very top (centred on 2x2 trunks too).
+
+        // Pointed leafy spire at the very top, plus a little tuft around it.
         int spireX = origin.getX() + (giant ? 1 : 0);
         int spireZ = origin.getZ() + (giant ? 1 : 0);
+        placeLeaf(level, new BlockPos(spireX, topY, spireZ));
         placeLeaf(level, new BlockPos(spireX, topY + 1, spireZ));
-        placeLeaf(level, origin.above(height + 2));
+        placeLeaf(level, new BlockPos(spireX, topY + 2, spireZ));
+        if (giant) {
+            placeLeaf(level, new BlockPos(spireX + 1, topY, spireZ));
+            placeLeaf(level, new BlockPos(spireX, topY, spireZ + 1));
+        }
         return true;
     }
 

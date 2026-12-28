@@ -135,7 +135,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             String path = this.biomePathAtBlock(x, z);
             return path.equals("redwoods") ? forest.baseHeight(x, z) : arch.baseHeight(x, z);
         };
-        RiverField.Density density = (x, z) -> this.biomePathAtBlock(x, z).equals("redwoods") ? 1.0 : 0.20;
+        RiverField.Density density = (x, z) -> this.biomePathAtBlock(x, z).equals("redwoods") ? 1.0 : 0.25;
         return new RiverField(seed, terrain, density);
     }
 

@@ -87,7 +87,8 @@ public final class RedwoodsField {
     }
 
     public static final double BORDER_BLEND = 48.0;
-    private static final double BORDER_SITE_CLEARANCE = 36.0;
+    public static final double BORDER_WARP_MARGIN = 44.0;
+    private static final double BORDER_SITE_CLEARANCE = 80.0;
 
     private final long seed;
     private final int borderGrid;
@@ -133,11 +134,14 @@ public final class RedwoodsField {
             return raw;
         }
         double edge = regionBorderDistance(x, z, this.borderGrid);
-        if (edge >= BORDER_BLEND) {
+        if (edge >= BORDER_WARP_MARGIN + BORDER_BLEND) {
             return raw;
         }
-        double t = smoothstep(0.0, BORDER_BLEND, edge);
         double desert = this.borderDesert.baseHeight(x, z);
+        if (edge <= BORDER_WARP_MARGIN) {
+            return desert;
+        }
+        double t = smoothstep(0.0, BORDER_BLEND, edge - BORDER_WARP_MARGIN);
         return desert + (raw - desert) * t;
     }
 
@@ -218,7 +222,7 @@ public final class RedwoodsField {
         }
         double aspect = 0.55 + rng.nextDouble() * 0.42;
         if (this.borderGrid > 0) {
-            double reach = Math.max(radius, radius * aspect) * 2.8 + 22.0;
+            double reach = Math.max(radius, radius * aspect) * 2.8 + 22.0 + BORDER_WARP_MARGIN;
             if (regionBorderDistance(centerX, centerZ, this.borderGrid) < reach) {
                 return null;
             }

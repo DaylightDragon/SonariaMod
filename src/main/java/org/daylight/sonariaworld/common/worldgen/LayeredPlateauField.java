@@ -36,7 +36,7 @@ public final class LayeredPlateauField {
     /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
     private static final int PLATEAU_QUERY_MARGIN = 260;
     /** Lowland corridor kept free of plateau/tunnel footprints along combined-world biome borders. */
-    public static final double BORDER_CLEARANCE = 32.0;
+    public static final double BORDER_CLEARANCE = 76.0;
 
     /** Separate short worm-like radial tunnels connecting the outside environment with the inner basin floors. */
     private static final int RIM_TUNNEL_QUERY_MARGIN = 260;
