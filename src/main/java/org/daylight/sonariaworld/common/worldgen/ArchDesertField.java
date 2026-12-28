@@ -11,14 +11,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>The field is deterministic for a given world seed and is evaluated per block / per column, so neighbouring
  * chunks agree without any cross-chunk communication. It describes:
  * <ul>
- *     <li>smooth, low-frequency dunes and hills (no high-frequency surface noise);</li>
- *     <li>frequent small rock cups (low, rounded bumps 3-6 blocks high) forming the random height relief;</li>
- *     <li>rarer large sculpted rock formations: a main upside-down cup / hill plus 0-3 smaller sibling cups that
- *     merge with it before carving; top and side wave noise deforms the cup boundaries, then three spatial 3D
- *     noise layers carve and re-fill the whole merged solid volume (large voids / windows, medium bays, fine relief);</li>
+ *     <li>smooth, low-frequency dunes, hummocks and directional mountain-wave foothills;</li>
+ *     <li>a space-filling mountain potential (multi-layer stretched Perlin waves + amplitude envelope) that scales
+ *     formation size, height and hill/knob density, and decides where the big formations appear;</li>
+ *     <li>frequent small rock knobs and medium sandstone hills supplying continuous relief everywhere;</li>
+ *     <li>larger formations built inside wave-deformed upside-down cups: the cups are only the allowed-space
+ *     envelope; an inverted anisotropic noise scaffold (2-3 families of large horizontal rock sheets) is the rock,
+ *     with sparse large subtractive windows and a coarse connectivity keep-mask;</li>
+ *     <li>smooth sandstone aprons and plain-sandstone bases blending each formation into the surrounding dunes;</li>
  *     <li>small, closed oasis basins with a fixed local water table;</li>
- *     <li>a layered red / orange / pale sandstone-strata palette;</li>
- *     <li>bedrock and deep stone.</li>
+ *     <li>a layered red / pale sandstone-strata palette (no terracotta) and bedrock / deep stone.</li>
  * </ul>
  *
  * <p>This class intentionally has no Minecraft dependencies so it can be unit-tested / previewed with plain Java.
@@ -238,7 +240,7 @@ public final class ArchDesertField {
         return SANDSTONE_LOOKUP[index];
     }
 
-    /** Material of a formation block: main formations show terracotta strata, surrounding relief stays sandstone. */
+    /** Formation material: simple relief and the low base stay plain sandstone, the upper body uses richer strata. */
     public int formationMaterial(Formation formation, int x, int y, int z) {
         if (formation.simple || y < formation.sandstoneBaseCut(x, z)) {
             return sandstoneMaterial(x, y, z);
@@ -483,7 +485,7 @@ public final class ArchDesertField {
         return cached.orElse(null);
     }
 
-    /** Medium terracotta-free sandstone hills / rock clusters scattered across the desert. */
+    /** Medium plain-sandstone hills / rock clusters scattered across the desert. */
     public Formation hillAt(long cellX, long cellZ) {
         long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
         Optional<Formation> cached = this.hillCache.get(key);
@@ -1035,7 +1037,7 @@ public final class ArchDesertField {
         MESA,
         /** Small frequent low bump / cup (3-6 blocks tall, rarely up to 10). */
         KNOB,
-        /** Medium sandstone hill / rock cluster filling the desert between main formations (no terracotta). */
+        /** Medium plain-sandstone hill / rock cluster filling the desert between main formations. */
         HILL
     }
 
@@ -1587,9 +1589,9 @@ public final class ArchDesertField {
         }
 
         /**
-         * Solid test for a world-space point. Rock exists only inside the merged cups (g > 0), so noise can never
-         * create detached floating masses outside the body. Inside, the three noise layers raise or lower the
-         * threshold; positive noise carves large voids, negative noise keeps / fills rock.
+         * Solid test for a world-space point. Rock exists only inside the merged cups (g > -0.25 tolerance), so
+         * noise cannot create detached floating masses outside the body. Main formations use the inverted network
+         * scaffold; simple hills/knobs use SculptLayers.
          */
         public boolean contains(double px, double py, double pz) {
             if (px < this.minX || px > this.maxX || py < this.minY || py > this.maxY || pz < this.minZ || pz > this.maxZ) {
@@ -1658,11 +1660,12 @@ public final class ArchDesertField {
      *     <li>2-3 families of horizontally stretched, vertically compressed noise bands |n| &lt; w: each band is a
      *     wavy rock sheet; their union forms one connected 3D lattice with large horizontally-elongated air pockets
      *     ("caves") between the sheets;</li>
-     *     <li>a medium-scale additive band (gated to the neighbourhood of existing sheets) grows knobs, struts and
-     *     bridges onto the scaffold, alternating with a sparse medium-scale subtractive band that cuts channels and
-     *     windows through the sheets;</li>
-     *     <li>a fine noise ragged-izes the edges;</li>
-     *     <li>{@link #shift} is the global density control tuned to hit the desired rock / air ratio.</li>
+     *     <li>a low-frequency mask gates the allowed-space boundary (irregular, not a clean cup rim) and opens rare
+     *     large subtractive windows that cut through the scaffold;</li>
+     *     <li>medium additive and fine noise layers were removed to keep forms broad and clean; the legacy fields
+     *     are still randomized/snapshotted for tuning state compatibility but are not evaluated;</li>
+     *     <li>{@link #shift} is the global density control tuned to hit the desired rock / air ratio, and
+     *     {@link #keepMask} forbids detached components after tuning.</li>
      * </ul>
      */
     static final class NetworkLayers {
@@ -1859,9 +1862,8 @@ public final class ArchDesertField {
         }
     }
     /**
-     * Three spatial noise layers used to sculpt the inside of the merged cups: large (holes / windows / big bays),
-     * medium (secondary pockets and ribs) and small (surface relief). Returns large + 0.38*mid + 0.14*small,
-     * roughly in [-1.6, 1.6]; positive noise carves, negative noise keeps / fills rock.
+     * Three spatial noise layers used for simple relief (hills and knobs): large undulation, medium ribs and a
+     * very small surface term. Returns large + 0.28*mid + 0.05*small; positive noise carves, negative noise keeps rock.
      */
     static final class SculptLayers {
         final double freqLarge;

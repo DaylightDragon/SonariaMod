@@ -40,7 +40,7 @@ public final class PlayerMorphService {
     }
 
     public static MovementMode movementMode(Player player) {
-        return MOVEMENT_MODES.getOrDefault(player.getUUID(), MovementMode.TANK);
+        return MOVEMENT_MODES.getOrDefault(player.getUUID(), MovementMode.DEFAULT);
     }
 
     public static float getBodyYaw(Player player) {

@@ -13,8 +13,11 @@ public enum MovementMode {
      * direction and the creature turn speed is ignored.
      */
     FALLBACK,
-    /** Debug-only: bypasses custom input entirely and leaves vanilla player input untouched. */
+    /** Vanilla input untouched. Also the launch default until a mode is chosen explicitly. */
     UNCHANGED;
+
+    /** Mode active at game launch and after client reset: vanilla controls until set otherwise. */
+    public static final MovementMode DEFAULT = UNCHANGED;
 
     /** Modes where the creature body has its own yaw independent from the camera yaw. */
     public boolean hasIndependentBodyYaw() {

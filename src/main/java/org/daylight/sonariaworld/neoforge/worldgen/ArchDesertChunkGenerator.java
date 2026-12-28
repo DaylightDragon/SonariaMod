@@ -185,7 +185,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // 2. Smooth terracotta-free sandstone aprons spreading formation bases into the surrounding terrain.
+            // 2. Smooth plain-sandstone aprons spreading formation bases into the surrounding terrain.
             for (int a = 0; a < formations.size(); a++) {
                 ArchDesertField.Formation formation = formations.get(a);
                 int fromX = Math.max(minX, (int) Math.floor(formation.minX));

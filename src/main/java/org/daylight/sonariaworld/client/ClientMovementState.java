@@ -5,7 +5,7 @@ import org.daylight.sonariaworld.common.movement.CreatureMovementStats;
 import org.daylight.sonariaworld.common.movement.MovementMode;
 
 public final class ClientMovementState {
-    private static volatile MovementMode mode = MovementMode.TANK;
+    private static volatile MovementMode mode = MovementMode.DEFAULT;
     private static volatile CreatureMovementStats stats = CreatureMovementStats.DEFAULT;
     private static float bodyYaw;
     private static float bodyYawO;
@@ -19,7 +19,7 @@ public final class ClientMovementState {
     }
 
     public static void setMode(MovementMode newMode) {
-        mode = newMode == null ? MovementMode.TANK : newMode;
+        mode = newMode == null ? MovementMode.DEFAULT : newMode;
     }
 
     public static CreatureMovementStats stats() {
@@ -59,7 +59,7 @@ public final class ClientMovementState {
     }
 
     public static void reset() {
-        mode = MovementMode.TANK;
+        mode = MovementMode.DEFAULT;
         stats = CreatureMovementStats.DEFAULT;
         bodyYaw = 0.0f;
         bodyYawO = 0.0f;

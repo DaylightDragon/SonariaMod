@@ -1,0 +1,384 @@
+# Arch Desert world generation — engineering notes
+
+This document is the persistent reference for the code-driven world generation in SonariaMod.
+It describes what exists today (branch `stonecutter`, single `26.4-neoforge` Stonecutter node),
+how the pieces fit together, which numbers are tuned, and what to watch out for when changing them.
+
+## 1. Design goals and invariants
+
+- The first custom biome is **Arch Desert** (`sonariaworld:arch_desert`): a desert of smooth dunes with
+  continuous small/medium relief, rare large sandstone arch/cave-network mountains, and small closed oases.
+- Terrain must be **analytic and deterministic per world seed**: each block/column is evaluated from
+  `ArchDesertField`, so neighbouring chunks agree without cross-chunk communication or mutable world state.
+- No high-frequency random surface noise: avoid tiny unwalkable holes/speckles and avoid detached floating
+  rock fragments. Larger holes, vaults and arches are intentional. **Air must remain the larger share** of
+  main formation envelopes (~30–48% solid, target 39%).
+- **No terracotta** in any palette. The user's original plan never included terracotta; the palette is
+  vanilla sandstone family + sand/red sand lenses. Custom sand/sandstone blocks are planned for later, but
+  only once original textures exist (do not copy third-party textures). Until then, only vanilla blocks.
+- Main formations must not read as isolated monoliths: they grow out of a broad **mountain potential**
+  wave field, are scaled by it, sit on foothill-swollen terrain, have sandstone bases/aprons, and fade into
+  plain-sandstone proto-mountain hills on the edges.
+- Structures and vanilla carvers are deliberately disabled in the custom generator (empty flat
+  `ChunkGeneratorStructureState`, `"carvers": []` in the biome) so vanilla noise cannot punch random holes.
+- Biomes/features/presets are datapack JSON; the actual terrain algorithms live in pure Java so they can
+  be previewed and tested offline without Minecraft.
+
+## 2. File map
+
+| Path | Role |
+| --- | --- |
+| `src/main/java/org/daylight/sonariaworld/common/worldgen/ArchDesertField.java` | Pure-Java analytic model: height, mountain potential, oases, materials, formation sites, cups, aprons, network rock scaffold, tuning, keep-mask. No Minecraft imports. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/ArchDesertChunkGenerator.java` | NeoForge `ChunkGenerator`: material ID → `BlockState`, chunk fill order, `getBaseColumn`, spawn origin, empty structure state. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/PalmTreeFeature.java` | Custom `sonariaworld:palm_tree` feature made from vanilla blocks near oasis water. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/worldgen/WorldgenRegistry.java` | Registers chunk generator codec (`sonariaworld:arch_desert`) and feature type (`sonariaworld:palm_tree`). |
+| `src/main/java/org/daylight/sonariaworld/SonariaWorldNeoForge.java` | Mod entry point; calls `WorldgenRegistry.register(modEventBus)`. |
+| `src/main/java/org/daylight/sonariaworld/neoforge/commands/SonariaCommands.java` | `/sonaria worldgen arch|oasis [cellRadius]` teleports for in-game inspection. |
+| `src/main/resources/data/sonariaworld/worldgen/biome/arch_desert.json` | Biome attributes, empty carvers, ore + desert vegetation features including `sonariaworld:palm_tree`. |
+| `src/main/resources/data/sonariaworld/worldgen/world_preset/arch_desert.json` | Isolated test preset `sonariaworld:arch_desert` (Overworld fixed biome + custom generator; Nether/End vanilla). |
+| `src/main/resources/data/minecraft/tags/worldgen/world_preset/normal.json` | Adds the preset to the Create World list. |
+| `src/main/resources/data/sonariaworld/worldgen/feature/palm_tree.json`, `.../placed_feature/palm_tree.json` | Palm feature + placement: 4 attempts, in-square, `OCEAN_FLOOR_WG` heightmap, biome filter. |
+
+Registries: chunk generator codec id `sonariaworld:arch_desert`; feature type id
+`sonariaworld:palm_tree`; biome `sonariaworld:arch_desert`; world preset `sonariaworld:arch_desert`.
+
+## 3. Coordinate system and material IDs
+
+- World Y range: `MIN_Y = -64`, `GEN_DEPTH = 384`, `MAX_Y = 319`, `SEA_LEVEL = 63`.
+- Terrain height is evaluated at integer `(x, z)`; formation tests use block centers `(x + 0.5, y + 0.5, z + 0.5)`.
+- Deterministic PRNG per site: SplitMix-style `SiteRandom` seeded by `mix(seed, SALT, cellX, cellZ)`, then
+  combined with an extra salt constant. Noise: custom seeded permutation-table 2D/3D gradient noise
+  (`SeedNoise.noise2()` scaled by 1.35, `noise3()` by 1.2), with separate `NOISE_SALT` for the global field.
+- Site caches (`formationCache`, `hillCache`, `knobCache`) are `ConcurrentHashMap<Long, Optional<Formation>>`
+  keyed by `(cellX << 32) ^ (cellZ & 0xFFFFFFFFL)`, cleared at 1024 entries. Formations are deterministic, so
+  cache eviction only costs recomputation (tuning/keep-mask is part of `computeFormation`).
+
+Material IDs in `ArchDesertField` (mapped in `ArchDesertChunkGenerator.STATES`):
+
+| ID | Constant | Vanilla block |
+| --- | --- | --- |
+| 0 | `AIR` | air |
+| 1 | `BEDROCK` | bedrock |
+| 2 | `STONE` | stone |
+| 3 | `RED_SAND` | red sand |
+| 4 | `SAND` | sand |
+| 5 | `SANDSTONE` | sandstone |
+| 6 | `RED_SANDSTONE` | red sandstone |
+| 7 | `SMOOTH_SANDSTONE` | smooth sandstone |
+| 8 | `CUT_SANDSTONE` | cut sandstone |
+| 9 | `SMOOTH_RED_SANDSTONE` | smooth red sandstone |
+| 10 | `CUT_RED_SANDSTONE` | cut red sandstone |
+| 11 | `WATER` | water |
+| 12 | `CLAY` | clay |
+
+`formationMaterial()` chooses `sandstoneMaterial()` for `simple` relief (hills/knobs) and for every block
+below `Formation.sandstoneBaseCut(x, z)`; above that cut, main formations use `strataMaterial()`. The cut is
+`main.baseY + main.height * (0.14 + 0.34 * (1 - potential))` plus ±2.5 blocks of low-frequency noise, so
+low-potential edge formations and bases blend as plain sandstone while large mountains keep richer layers.
+
+Palettes:
+- `STRATA_MATERIALS` + `STRATA_THICKNESS` (period 31): alternating red sandstone, sandstone, smooth sandstone,
+  thin red-sand/sand lenses, cut sandstone, smooth red sandstone, cut red sandstone.
+- `SANDSTONE_MATERIALS` + `SANDSTONE_THICKNESS` (period 23): plain sandstone, smooth sandstone, red sandstone,
+  cut sandstone (no terracotta, no sand lenses).
+- Both use vertically banded lookup tables with gentle low-frequency Y offset noise (`strataMaterial`:
+  3.4 + 1.0 amplitude; `sandstoneMaterial`: 2.6 + 0.8).
+
+`materialAt(...)` (convenience sampler for previews/diagnostics) does **not** reproduce the generator's
+`formationMaterial` base-cut/simple logic — it always returns `strataMaterial` for rock. The real chunk
+generator uses `formationMaterial`.
+
+## 4. Base terrain and mountain potential
+
+`baseHeight(x, z)` = `baseHeightCont(x, z)` (range roughly 50..90 before foothills):
+
+1. Domain warp: `wx = x + 34*fbm2(x*0.0034+11.3, z*0.0034-7.1, 2)`, `wz` similarly (different offsets).
+2. Broad dunes: `70 + 15*fbm2(wx*0.0042, wz*0.0042, 3) + 4.2*fbm2(wx*0.0105+41.7, wz*0.0105-17.3, 2)`.
+3. Dune ridge: `2.6*((1-|noise2(wx*0.021+9.1, wz*0.021+3.3)|) - 0.55)`.
+4. Hummocky micro-relief: `2.3*(((1-|noise2(wx*0.047+21.3, wz*0.047-9.7)|)^2) - 0.38) + 1.15*noise2(wx*0.091-3.1, wz*0.091+14.2)`.
+5. Foothill swell driven by mountain potential `p`:
+   `p*(11.0 + 5.5*noise2(x*0.006+9.4, z*0.006-3.6)) + p*2.5*noise2(x*0.018-14.2, z*0.018+8.7) + p*p*3.0`.
+   This raises the terrain smoothly by several blocks on transition slopes and up to ~15–18 in mountain cores.
+
+`mountainWave(x, z)` is a sum of stretched, rotated gradient-noise waves plus a spatial amplitude envelope:
+- Rotated bases: `u1 = 0.86x + 0.51z, v1 = -0.51x + 0.86z`, `u2 = 0.42x - 0.91z, v2 = 0.91x + 0.42z`.
+- `a = noise2(u1*0.0014 + 13.7, v1*0.0030 - 8.3)` (main wave, stretched along u1),
+  `b = noise2(u2*0.0040 - 21.1, v2*0.0058 + 5.7)`,
+  `c = noise2(x*0.0105 + 31.3, z*0.0105 - 17.9)`,
+  `d = noise2(u1*0.0008 - 3.1, v1*0.0052 + 7.7)` (long ridge wave).
+- Envelope `clamp(0.72 + 0.55*noise2(x*0.0016 + 41.7, z*0.0016 - 12.3), 0.35, 1.25)` varies amplitude along
+  the same wave layer (not a pure sine).
+- `mountainWave = envelope*(0.42a + 0.22b + 0.10c + 0.26d) + 0.05`.
+
+`mountainPotential(x, z) = smoothstep(-0.10, 0.20, mountainWave(x, z))` in `[0, 1]`.
+Approximate coverage with seed 12345 over ±600 blocks: `p >= 0.28` ~52%, `p >= 0.52` ~34%,
+`p >= 0.70` ~23%, `p >= 0.85` ~14%; mean ~0.38.
+
+Potential affects:
+- Main formations: skipped below `p = 0.28`; `ramp = 0.22 + 1.20 * p^1.35` multiplies radii and (extra `*1.5`)
+  height; below `p = 0.52` the site becomes a `simple` `HILL` proto-mountain instead of a cave-network formation.
+- Hills: chance `min(0.95, HILL_CHANCE * (0.66 + 0.78*p))`, height `*(0.68 + 0.85*p)`.
+- Knobs: height `*(0.78 + 0.40*p)`.
+- Aprons: hill scale `0.75 + 0.65*p`, knob scale `0.85 + 0.35*p`, main formation scale `0.82 + 0.36*p`.
+- Sandstone base cut: rises with potential (lower percentage of height stays plain sandstone in big mountains).
+
+## 5. Oases
+
+- Grid: `OASIS_CELL = 120`, `OASIS_CHANCE = 0.50`, center jitter ±26, radii 5.5..9.5, aspect 0.80..1.20,
+  random rotation.
+- Water level: `floor(min baseHeight on 12 rim points at 1.45*radius) - 1`; floor height
+  `min(waterLevel - 2.1, centerHeight - 0.4)`. Guaranteed enclosed by the lower rim.
+- Influence radius: normalized elliptical distance `s < OASIS_INFLUENCE = 1.6`.
+- `planColumn`: if `s < 1.6` (for the active oasis with smallest `s`), height is pulled toward the floor:
+  `floorY + (base - floorY) * smoothstep(0.38, 1.0, s)`; water is placed if the resulting solid top is below
+  `waterLevel`.
+- Oasis materials (`s < 1.12`): top 2 blocks sand, clay at depth ≥1 inside `s < 0.75`, sandstone depth 3..4,
+  strata below. Outer shore (`1.12 <= s < 1.6`): sand cap depth ≤2, sandstone depth 3..4, then strata.
+- `avoidanceRadius = max(radius, radius*aspect)*1.7 + 4.0`; formations are rejected if any cup ellipse overlaps
+  an oasis avoidance ellipse or the formation apron thickness at the oasis center exceeds 0.35.
+- Generator queries `oasesNear` with a 4-block margin around the chunk (24-block cell query margin in field) and
+  marks water positions for post-processing.
+
+## 6. Column terrain materials
+
+For non-oasis terrain:
+1. `y <= MIN_Y + 3`: bedrock probability: y=-64 always, y=-63 65%, y=-62 35%, y=-61 12% (hash-based).
+2. `y < STRATA_MIN_Y (28)`: stone.
+3. Slope exposure: gradient of smooth `baseHeight` at `(x±1)`/`(z±1)`; if `slope + rockBias > 0.66`
+   (`rockBias = 0.10*noise2(x*0.017+3.7, z*0.017-8.2)`) and not in an oasis, the column exposes
+   `strataMaterial` instead of sand.
+4. Otherwise sand cap of depth `2 + floor(0.5+0.5*noise2(x*0.045+11, z*0.045-4)) * 2.4` (i.e. 2..4 blocks)
+   with material `paleSandMaterial`: `SAND` if
+   `0.62*noise2(x*0.0072+51.3, z*0.0072-19.1) + 0.38*clamp((baseHeight-72)/10,-1,1) + 0.22*noise2(x*0.021-13, z*0.021+7) > 0.22`,
+   else `RED_SAND`.
+5. Below the cap: `strataMaterial`.
+
+## 7. Formation sites
+
+Three independent Poisson-like grids, each site jittered inside its cell:
+
+| Grid | Cell | Chance | Center jitter | Include margin | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Main (`ARCH`) | 152 | 0.88 (then `p >= 0.28` gate) | ±20 | 132 | Styles CUP/FIN/MESA, satellites, network scaffold |
+| Hill (`HILL`) | 66 | 0.42 (scaled by potential, cap 0.95) | ±16 | 72 | Simple plain-sandstone medium hills |
+| Knob (`KNOB`) | 30 | 0.62 | ±10 | 50 | Simple plain-sandstone small bumps |
+
+`formationsNear(minX, minZ, maxX, maxZ)` iterates all three grids (with their margins) and returns formations
+whose expanded bounding box intersects the requested XZ box. `nearestFormation` searches only main `ARCH`
+cells; `nearestOasis` searches oasis cells.
+
+Main formation (`computeFormation`):
+- After potential gate: style roll `<0.55` CUP (`radiusU 18..30`, `radiusV 14..23`, `height 24..40`,
+  `topExp 2.6..3.8`), `<0.80` FIN (`25..36`, `9..14`, `22..34`, `2.4..3.3`), else MESA (`22..34`, `17..28`,
+  `16..26`, `3.8..5.4`).
+- `sizeScale = (0.80..1.20) * ramp`; multiplies `radiusU`, `radiusV`, and `height * 1.5`.
+- Yaw: gentle regional noise bias + random half-turn.
+- Base terrain height at center = `baseHeightCont(centerX, centerZ)`.
+- If `p < 0.52`: returns `Formation(style=HILL, main, no satellites, simple=true, potential)`, rejected if it
+  overlaps an oasis. (This is the plain-sandstone proto-mountain ring.)
+- Otherwise creates 0..3 satellites: 25% none, 40% one, 25% two, 10% three. Each satellite is either:
+  - **tier** (45%): embedded on the flank at 0.30..0.68 of main height, base at `mainBase + height*level`,
+    not ground-rooted (closes underneath), radii 0.45..0.75 of main radii, height 0.26..0.46 of main;
+  - **ground-rooted** (55%): at 0.48..0.88 of directional main radius from center, height 3.6..7.0 (75%) or
+    7.0..12.0 (25%), radii ~1.25..2.3× height, base at local terrain height.
+- Rejects if apron/cups overlap an oasis.
+- Calls `tuneCarving(field, rng)` (network formations only), then `buildKeepMask(formation, 3)`.
+
+Simple formations (`HILL`, `KNOB`, and proto-mountains) have `network = null` and use `SculptLayers`:
+- Main cup plus optional single sibling hill (35% of normal hills; 45%..70% of hill height, offset 0.55 of max radius).
+- `SculptLayers` planetary/rib/surface wavelengths scaled from mean radius; value
+  `large + 0.28*mid + 0.05*small`; solid iff `g > carveOffset + carveStrength * n`.
+  Knob carve strength 0.25..0.50 / offset 0.04..0.11; hill 0.75..1.20 / 0.12..0.24.
+- Hills/knobs have no network noise and no cavities (except cup overlap/waviness), only external cup shape.
+
+### Cup primitive
+
+`Cup` is an upside-down rounded cup / elliptical paraboloid with `topExp` controlling profile:
+- Horizontal footprint at relative height `t = (y - baseY - topWave)/height`:
+  `s = (1 - |t|^topExp)^(1/topExp)`; radii `radiusU*s, radiusV*s`; rooted cups extend below baseY with full
+  footprint, tier cups close below at `t <= -1`.
+- Top waves: 4 sine components (u, v, diagonal large, diagonal small/fine) displace the top height.
+- Four independent side waves (`+u, -u, +v, -v`), 3 sine terms each (tangential + vertical wave), plus per-side
+  bias; weighted by directional quadrant weights in `margin()`. Side amplitudes scale with min radius.
+- `margin()` returns signed pre-noise margin in blocks (positive inside), clamped far outside reach ellipse;
+  `preCarveG()` normalizes the best margin over all cups by `cup.charSize = max(1, min(minRadius, height))`,
+  using a 6-block noise allowance. Union of cups -> max normalized margin.
+- Formation bounds: per-cup extent + apron reach + 3 blocks horizontally; rooted cups extend 30 blocks down,
+  unrooted close below; top + 3.
+
+Tier satellites and merged cup envelopes create overhanging shoulders/arches. Note: all rock must pass
+`g` (network gate starts near `g > 0.03 + 0.22*mask`) and `contains()` requires `g > -0.25`.
+
+## 8. Main formation rock: inverted network scaffold
+
+Main formations do **not** carve a solid cup; the cup union is just an allowed-space envelope. Inside it,
+`NetworkLayers.isRock(noise, g, x, y, z)` builds rock from anisotropic noise sheets:
+
+1. **Scaffold:** `families = 2` (70%) or `3` (30%). For each family:
+   - horizontal wavelength `clamp(size*(1.45..2.30), 34, 74)` where `size = 0.5*(radiusU + radiusV)`;
+   - `yScale = 1.90..2.45` (vertical stretch in noise space ⇒ vertical wavelength ~`horiz / yScale`,
+     i.e. horizontally stretched, vertically compressed rock sheets);
+   - random orientation angle; noise coords `u=(x cos + z sin + offX)*freq`, `v=(-x sin + z cos + offZ)*freq`,
+     `n = noise3(u, (y+offY)*freq*yScale, v)`;
+   - band contribution `s = width - |n|` with `width = 0.125..0.180`; scaffold score = `max(s)` across families.
+2. **Allowed-space gate + window mask:** low-frequency `mask = noise3((x+off)*carveMaskFreq,
+   (y+off)*carveMaskFreq*1.2, (z+off)*carveMaskFreq)` with
+   `carveMaskFreq = 1 / clamp(size*(1.30..2.10), 30, 70)` (λ ≈ 30–70 blocks).
+   - If `g <= 0.03 + 0.22*mask` → not rock. This makes the outer boundary irregular/noisy instead of a clean cup rim.
+3. **Sparse subtractive windows:** when `mask > carveMaskThreshold` (`0.06..0.16`), evaluate a large oriented
+   band (`carveFreq = 1/clamp(size*(0.80..1.25), 22, 44)`, `carveY = 1.40..1.70`,
+   `carveWidth = 0.065..0.110`). If `cut = carveWidth - |cn| > 0`, subtract `cut` from the scaffold score.
+4. Rock iff `score > shift` (plus `g` gate). `shift` is the global density knob.
+
+Important: the medium additive band and fine edge noise were **removed** in commit `8bbc655` to get larger,
+cleaner shapes; their fields (`add*`, `fine*`) still exist and are randomized/snapshotted/restored only for
+state-vector compatibility, but `isRock` does not read them. Do not re-enable them without checking visual noise;
+the user explicitly complained about small-scale noise/raggedness.
+
+### Tuning and connectivity
+
+- `Formation.contains`: bounds check → `g = preCarveG` (reject `<= -0.25`) → `network.isForbidden()` →
+  `solidWithG` (`network.isRock` or `SculptLayers` for simple).
+- `tuneCarving` only for non-simple network formations:
+  - target solid fraction of pre-carve cup volume: `TARGET_SOLID_FRACTION = 0.39`, accepted window
+    `[MIN_SOLID_FRACTION=0.30, MAX_SOLID_FRACTION=0.48]`;
+  - `sampleSolidFraction` samples XZ step 6, Y step 5, only `g > 0`, from `ground+2` to highest cup top;
+  - inner loop up to 8 attempts adjusts `network.shift` by `clamp((fraction-target)*0.9, -0.045, 0.045)` (min
+    step 0.006), clamped to `[-0.14, 0.42]`; stops when fraction is inside the window;
+  - outer loop up to 10 offset rerolls (`randomizeOffsets`), scoring best state by out-of-window penalty plus
+    `floatingFraction(step 3)`; accepts early if in window and floating `<= 0.004`; restores best snapshot.
+- `buildKeepMask(step 3)`: flood-fills solid samples on a coarse 3-block grid (including a slight `g > -0.25`
+  relaxation) and marks the largest connected component as keep (`1`), all other solid components as forbidden
+  (`2`). `isForbidden` only rejects points whose containing coarse cell is `2`; fine components thinner than
+  the 3-block sampling can still exist in theory. `ConnDiag` measured worst secondary component ~0.8–1% after
+  this, acceptable but worth rechecking after generator changes.
+- `floatingFraction` is a diagnostic on a grid with given step (step 3 used by tuner).
+
+Tuning knobs, in order of impact:
+- Bigger/cleaner sheets: increase `horiz` bounds (currently 34..74) and/or `yScale`; decrease width slightly.
+- More/less rock: adjust `TARGET_SOLID_FRACTION` (keep air > land) or tune the `shift` clamp; remember target is
+  fraction of **pre-carve cup volume with g > 0**, not world volume.
+- Larger windows: increase `carveWidth`, lower `carveMaskThreshold`, or lengthen `carveHoriz`.
+- More blobby/irregular boundary: increase the `0.22*mask` gate term or lower gate constant `0.03`.
+- More connected/less floaters: lower step in keep mask (cost) or strengthen scaffold width/shift.
+
+## 9. Aprons (smooth base blending)
+
+Every formation (main, hill, knob, proto) adds a smooth, noise-lobed sandstone apron above local terrain:
+- `apronWidth`: main 16..28 × (0.82+0.36p), hill 8..16 × (0.75+0.65p), knob 4..8 × (0.85+0.35p).
+- `apronHeight`: main 4.5..9.0, hill 2.5..5.5, knob 1.2..2.7 (same potential scales).
+- `apronFreq = 1/(10..20)` main, `1/(6..12)` hill, `1/(4..8)` knob.
+- For horizontal distance `dOut` outside the nearest cup base ellipse, local width is
+  `apronWidth*(0.78 + 0.45*n1 + 0.20*n2)` clamped ≥ 0.25×, smoothstep falloff to 0 at `dOut >= localWidth`;
+  thickness = `apronHeight * smoothstep * lobes`, lobes `clamp(0.72+0.36*n2, 0.35, 1.15)`.
+- Generator fills apron only above terrain surface (not through oasis water) up to
+  `floor(terrainTop + apronThickness)`; top block uses local dune `plan.sandMaterial()`, interior uses
+  `sandstoneMaterial()`. Apron is included in formation bounds (`apronReach = width*1.35 + 3`).
+- `overlapsOasis` rejects formations whose apron thickness at oasis center > 0.35.
+
+## 10. Chunk generator flow
+
+`ArchDesertChunkGenerator` (`MapCodec` with `biome_source` only):
+1. `createState` returns flat/empty structure state (`Stream.empty()` structure sets) — no vanilla structures.
+2. `getOrigin`: scans main formation cells in rings up to 4, picks first whose 3×3 neighborhood has no main
+   formation and whose 80×80 center area has no oasis (calm spawn); falls back to `ChunkPos.ZERO`.
+3. `buildTerrain` runs `buildChunk(chunk, seed)` async on `Util.backgroundExecutor().forName("sonariaArchDesert")`.
+   Creates a fresh `ArchDesertField(seed)` per chunk (no shared state), gathers `oasesNear` (chunk ±4) and
+   `formationsNear` (chunk only), then:
+   - **Step 1 terrain:** for every column `(x,z)`, compute `ColumnPlan`; fill `y = MIN_Y .. max(topSolid, waterLevel)`
+     with `terrainMaterial`; skip air; mark water for post-processing.
+     Because formation rock is only filled above `topSolid` (or water level), earth below is untouched.
+   - **Step 2 aprons:** for each formation intersecting chunk, `extra = floor(apronThickness(x+0.5,z+0.5))`; fill
+     `surface+1 .. min(MAX_Y, surface+extra)` skipping water columns. Top block = `plan.sandMaterial()`,
+     rest = `sandstoneMaterial`.
+   - **Step 3 rock:** for each formation in chunk bounds, loop `x,z` in its box and `y = max(bounds.minY, surface+1) .. bounds.maxY`
+     (surface raised to waterLevel for water columns); if `formation.contains(x+0.5, y+0.5, z+0.5)` set block to
+     `formationMaterial(formation, x, y, z)`.
+   `setBlock` guards `isOutsideBuildHeight` and uses `SANDSTONE` fallback for null states.
+4. `getBaseColumn` mirrors steps for vanilla heightmap/feature queries: builds terrain + formation rock + apron
+   max thickness, sets fluid for water and solid flags for everything else. Used by features/palms/teleports.
+5. `spawnOriginalMobs` runs vanilla `NaturalSpawner.spawnMobsForChunkGeneration`.
+6. Sea level 63, minY -64, gen depth 384, `getSpawnHeight` 76; debug screen shows
+   `arch_desert (sculpted cup formations + aprons + hills + knobs + oases)`.
+
+## 11. Biome features and palms
+
+- `data/sonariaworld/worldgen/biome/arch_desert.json`: `"carvers": []`; features list has ores in step 6 and
+  desert vegetation in step 9: `patch_dry_grass_desert`, `patch_dead_bush_2`, `patch_cactus_desert`,
+  `patch_sugar_cane_desert`, plus custom `sonariaworld:palm_tree` (4 attempts, in-square, `OCEAN_FLOOR_WG`,
+  biome filter). No lakes/springs or other surface features, to keep the analytic terrain clean.
+- `PalmTreeFeature` (pure vanilla blocks): requires sand below origin, air at origin, any water within radius 7
+  and dy -5..0, no existing stripped jungle log within ±4 horizontal / 0..8 vertical. Trunk: 6..8 blocks,
+  curved by quadratic lean 1.2..2.6 blocks in random direction, `STRIPPED_JUNGLE_LOG` axis Y. Crown + 8 frond
+  rays (alternating length 4/3) of `JUNGLE_LEAVES` with distance 1, persistent true; leaves only replace air.
+  This makes palms ring oasis ponds naturally without needing a custom tree decorator.
+
+## 12. Preview and QA tools
+
+All preview tooling is deliberately **uncommitted** in the temp directory
+`C:\Users\Ivan\AppData\Local\Temp\opencode\archpreview` (Git Bash/open-code temp). Recompile after field edits:
+
+```powershell
+$tmp = "C:\Users\Ivan\AppData\Local\Temp\opencode\archpreview"
+javac -d "$tmp\classes" `
+  src\main\java\org\daylight\sonariaworld\common\worldgen\ArchDesertField.java `
+  "$tmp\Preview.java" "$tmp\ConnDiag.java" "$tmp\TurntablePreview.java"
+```
+
+- `java -Xmx2G -cp "$tmp\classes" Preview <seed> <outDir> <size>` — top-down map (`map_<seed>.png`) + stats:
+  formation counts/styles, solid fraction range/mean, overhang columns, knob/hill counts, oasis check
+  (`sites`, `dry=0`, `waterCols`, `leaksOutsideInfluence=0`).
+- `java -Xmx2G -cp "$tmp\classes" ConnDiag <seed> <step>` — per-formation secondary connected-component fraction
+  (worst `worstSecondComp`).
+- `java -Xmx2G -cp "$tmp\classes" TurntablePreview <seed> <outDir> <views> <pitch> <targetFrac> <pxPerBlock> <tag> [cellX cellZ]`
+  — 8-view (or N-view) raycast turntable contact sheets: `tt_<seed>_<style>_<tag>.png`, low pitch 12° and high
+  pitch 55° are the standard sanity pair (`targetFrac` 0.24 low / 0.40 high, `pxPerBlock` 4.6).
+- `PotStat.java` — mountain potential coverage stats over ±600 blocks; `NoiseStat.java` / `Dbg.java` /
+  `IsoPreview.java` optional diagnostics.
+- In-game: `/sonaria worldgen arch|oasis [cellRadius]` teleports to a viewpoint near nearest main formation
+  (accepts only main `ARCH` formations) or oasis; `/locate biome sonariaworld:arch_desert` works because preset
+  uses fixed biome source.
+
+Visual acceptance checklist before commit:
+- low-pitch turntable looks like connected arch/vault/mountain masses with large openings, no confetti noise;
+- high-pitch shows integrated aprons/foothills and proto-mountain hills, not isolated cylinders;
+- preview map has air > land in envelopes, solid ~30–48% (target ~39%), no dry oasis/leaks;
+- `ConnDiag` secondary components near zero (ideally <1–2%);
+- compile passes; working tree contains only intended source/resources/docs.
+
+## 13. Build, smoke test, and known state
+
+Quick compile (avoid touching patched dev-client jar):
+
+```powershell
+.\gradlew.bat :26.4-neoforge:compileJava -x createMinecraftArtifacts --console=plain --no-daemon
+```
+
+If a dev client holds `versions/26.4-neoforge/build/moddev/artifacts/minecraft-patched-26.4.0.34-beta.jar`,
+full `build` can fail with AccessDenied; quick compile avoids that. Earlier dedicated-server smoke tests
+(before later scaffold changes) created the `arch_desert` preset world, `/locate biome` worked, 25 forceloaded
+chunks generated/saved without errors, and region JSON confirmed biome/blocks/palms. Re-run a server smoke
+test after structural generator changes when practical (`run/server.properties` was restored; test world/eula
+cleaned up after prior runs).
+
+Current known caveats:
+- `SculptLayers` and `Cup` predate the network scaffold; Javadoc/comments have been refreshed to current behavior.
+- `NetworkLayers` still carries unused `add*`/`fine*` fields (snapshotted/restored); don't assume they affect terrain.
+- `buildKeepMask` is coarse (step 3); tiny secondary fragments may mathematically exist below coarse resolution.
+- `materialAt` preview helper always returns strata for rock (does not apply `simple`/base-cut); use
+  `formationMaterial` for exact material checks.
+- No custom sand/sandstone blocks yet (no original textures); only vanilla blocks. Terracotta is intentionally absent.
+- Main formation style roll/placement still driven by separate 152-block jittered cells, but the potential wave
+  gates and scales everything; if formations still feel too isolated, stretch/sculpt `mountainWave` or widen
+  foothill/proto-mountain thresholds rather than only enlarging cups.
+
+## 14. Change history highlights (worldgen)
+
+- `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
+- `ebe975c`, `56a9709`, `9a4f356`, `7b1aa56`, `806dcb8`, `f8158a7`: iterative cup tiers, carving, connectivity,
+  anisotropic carving, aprons + dense hills/knobs + hummocky relief.
+- `8db041e` replaced carved cups with inverted `NetworkLayers` rock scaffold + keep-mask.
+- `9a89160` added wave-based mountain potential, removed terracotta for sandstone strata.
+- `8bbc655` enlarged scaffold wavelength/frequencies, removed medium additive and fine noise layers.
+- `3b45b52` stretched mountain potential wave, added amplitude envelope, stronger foothills, proto-mountain
+  sandstone hills on transition slopes.

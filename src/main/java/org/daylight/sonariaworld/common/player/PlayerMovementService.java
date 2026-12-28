@@ -8,6 +8,7 @@ import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
 import org.daylight.sonariaworld.common.movement.CreatureMovementStats;
 import org.daylight.sonariaworld.common.movement.MovementMode;
 import org.daylight.sonariaworld.common.movement.MovementStatsCache;
+import org.daylight.sonariaworld.common.network.payload.MovementModePayload;
 import org.daylight.sonariaworld.common.network.payload.MovementStatsPayload;
 
 /**
@@ -49,6 +50,9 @@ public final class PlayerMovementService {
             MovementStatsCache.remove(player.getId());
         }
 
+        // Keep the client's movement mode authoritative on login / respawn / morph as well, so a fresh client
+        // always starts in the server-side default (UNCHANGED) instead of a stale local mode.
+        PacketDistributor.sendToPlayer(player, new MovementModePayload(mode));
         PacketDistributor.sendToPlayer(
             player,
             new MovementStatsPayload(
