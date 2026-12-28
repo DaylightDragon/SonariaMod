@@ -42,8 +42,8 @@ import java.util.stream.Stream;
  * Code-driven chunk generator for the "Layered Plateau Desert" biome variation.
  *
  * <p>Uses {@link LayeredPlateauField}: dunes plus stair-stepped sandstone plateaus with inner terrace descents,
- * small flush ponds on flat benches, ordinary Arch Desert lowland relief/oases, near-top vertical erosion and rare
- * short radial tunnels from the outer rim into the central inner basin. Vanilla structures and carvers are disabled; terrain columns are analytic and
+ * small flush ponds on flat benches, ordinary Arch Desert lowland relief/oases, near-top vertical erosion and
+ * multiple worm-like tunnels from the outside into every real inner terrace floor. Vanilla structures and carvers are disabled; terrain columns are analytic and
  * chunk-boundary safe.</p>
  */
 public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
@@ -190,7 +190,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            // Rare short radial tunnels connecting outside rim cliffs with the central inner basin.
+            // Worm-like radial tunnels connecting outside cliffs with each real inner terrace floor.
             applyRimTunnels(chunk, sections, field, plans, minX, minZ, maxX, maxZ);
         } finally {
             for (LevelChunkSection section : sections) {
@@ -200,7 +200,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
         return chunk;
     }
 
-    /** Carves rare short radial tunnels from outer cliffs into the inner basin (and clipped lowland mouths). */
+    /** Carves the worm-like rim-to-basin tunnels (and clipped lowland approaches). */
     private static void applyRimTunnels(ChunkAccess chunk, LevelChunkSection[] sections, LayeredPlateauField field,
                                           LayeredPlateauField.ColumnPlan[][] plans, int minX, int minZ,
                                           int maxX, int maxZ) {
@@ -226,11 +226,9 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
                         if (!cave.contains(x + 0.5, y + 0.5, z + 0.5)) {
                             continue;
                         }
-                        if (!lowland) {
-                            // Keep two solid blocks of roof above caves and the floor block of bench ponds.
-                            if (y >= plan.topSolid() - 1) {
-                                continue;
-                            }
+                        if (!lowland && (plan.pond() || plan.pondShore()) && y >= plan.topSolid() - 1) {
+                            // Protect pond water and its solid floor; normal terrace mouths are carved fully open.
+                            continue;
                         }
                         setBlock(chunk, sections, lx, y, lz, AIR, FALLBACK);
                     }
@@ -386,6 +384,6 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     @Override
     public void addDebugScreenInfo(BiConsumer<String, String> addFact, RandomState randomState, BlockPos feetPos,
                                    SamplerContext samplerContext) {
-        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + rim-to-basin tunnels + bench ponds + Arch lowland relief/oases)");
+        addFact.accept("Sonaria generator", "layered_plateau_desert (stepped sandstone plateaus + worm rim-to-basin tunnels + bench ponds + Arch lowland relief/oases)");
     }
 }

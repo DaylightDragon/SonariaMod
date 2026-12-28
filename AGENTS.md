@@ -62,16 +62,20 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   carving shallow 1-3 block interior top pits + edge grooves up to 8 blocks deep with a 4-block wall margin via
   height-grid checks. Earlier subtle wall-recess/central-undercut erosion was removed because it did not read clearly.
   Carved blocks are AIR; heightmap plans stay unchanged.
-- Rare short rim-to-basin tunnels (`RIM_TUNNEL_CHANCE=0.55` per site, 1-2 separate radial paths, radius>=50 has 55%
-  chance for a 2nd at >0.75 rad separation). `createRimTunnels`/`createOneRimTunnel` starts at the shifted inner-bowl
-  centre and goes straight outward (`radius*1.55+12`); samples main-lobe analytic terrain (`baseHeight` max
-  `Lobe.terraceYAt`) along the ray to set `centerY = maxLocalInnerFloor + 0.8 + radiusV`, accepting only directions
-  with open inner air, a roofed rock band >=8 blocks (`top >= centerY + rvMax*1.22 + roof3 + dryErosion2`), and open
-  outer air (up to 16 candidate directions). Tube radii 2.2-2.7 H / 2.1-2.5 V with noise modulation, outer portal
-  flare (`0.82..1.12 * siteRadius`) and inner portal flare (`0.36..0.62 * siteRadius`). `RimTunnel.contains`, `rimTunnelsNear`; carving in
-  `LayeredPlateauChunkGenerator.applyRimTunnels` / `PlateauTurntable` keeps `y < topSolid-1` on plateau/pond columns,
-  skips lowland oasis water, carves lowland non-water approach. `getBaseColumn` ignores tunnels. `PlateauPreview`
-  reports `rimTunnels=N`. Earlier failed wall recesses and long diameter-chord through-caves were removed.
+- Worm-like rim-to-basin tunnels (no chance gate): `createRimTunnels` samples main-lobe analytic terrain on a
+  3-block grid over inner basin (`0.95*innerRadius`) and collects flat points for each actually present inner floor
+  `levelY[k]` (`k=innerLevel..levels-1`). One tunnel per present inner level + a second attempt for the lowest floor
+  (origin angular separation >0.55 rad). Each starts exactly at a floor point (`centerY = targetFloor + 0.8 + radiusV`)
+  and runs outward with worm path: lateral wiggle (latAmp 2.2-4.8, two harmonics, ramp over first 8 blocks), vertical
+  slope ±(0.06..0.20) blocks/block plus vert wiggle 1.2-3.0 amplitude period 14-30. Radii 2.2-2.7 H / 2.1-2.5 V, noise
+  modulated. Validation samples centerline every 2 blocks against analytic terrain: open inner start, contiguous roofed
+  rock band >=4 samples (`top >= centerY(s)+rvMax*1.22+roof3+dryErosion2`), open outer end; tries up to 12 points per
+  level and 2 angle jitters. Average ~3.4 tunnels/plateau, never zero in test area.
+  Carving (`LayeredPlateauChunkGenerator.applyRimTunnels` / `PlateauTurntable`) removes the full tube including
+  surface/bevel blocks at mouths (no top-skip on normal terraces) so entrances cannot be capped; only pond/pondShore
+  columns keep `y >= topSolid-1`, lowland oasis water columns skipped, lowland non-water approach carved.
+  `getBaseColumn` ignores tunnels. `RimTunnel` exposes bounds + `outerMouthX/Z`; `rimTunnelsNear`, `PlateauPreview`
+  `rimTunnels=N`, `/sonaria worldgen tunnel [cellRadius]` teleports to nearest tunneled plateau's outer mouth.
 - In open mountain-free lowlands, ordinary Arch Desert terrain is reused: `ArchDesertField` base dunes/plan
   (including oases + water/materials) for non-plateau columns, plus Arch's `simpleReliefNear` sandstone hills/knobs
   and aprons overlaid only where `plan.archPlan()!=null`; none of Arch's large `ARCH` formations are used.

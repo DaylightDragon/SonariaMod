@@ -521,35 +521,44 @@ To keep open desert around the layered plateaus as lively as the previous biome,
 - `ArchDesertField.oasisAt` now caches oasis cells (`oasisCache`), so repeated lowland column queries stay cheap.
   `PlateauPreview`/`PlateauTurntable` apply the same lowland relief pass and print lowland formation counts for QA.
 
-### 14.9 Rare short rim-to-basin tunnels (separate paths, not a diameter chord)
+### 14.9 Worm-like rim-to-basin tunnels (one per real inner terrace floor, plus extra lowest)
 
-The earlier single long straight chord through the whole plateau diameter was removed. Instead a rare plateau site gets
-1–2 separate short radial tunnels joining the **outside environment** (outer rim/terrace cliffs) with the **central open
-inner basin**:
+Every plateau now gets several separate short **worm-like** tunnels joining the outside environment with its actual
+inner terrace floors (the earlier rare single straight tunnel was removed):
 
-- `RIM_TUNNEL_CHANCE = 0.55` per site. If selected, a site with radius >= 50 has a 55% chance of getting 2 tunnels at
-  separate angles (separation > 0.75 rad), otherwise 1. Small tubes (radiusH 2.2-2.7, radiusV 2.1-2.5, noise-modulated
-  cross-section), straight radial paths, no curve.
-- Each tunnel starts near the shifted inner-bowl centre and runs straight outward along its own angle for
-  `radius * 1.55 + 12`. For each candidate direction the main-lobe analytic terrain height is sampled every 2 blocks
-  (`max(baseHeight, Lobe.terraceYAt)`):
-  - `innerTop` = highest local terrain top in the central `min(0.25*maxLen, 0.55*innerRadius)` ray part;
-  - tunnel centre `centerY = innerTop + 0.8 + radiusV`, sitting just above the local inner bowl floor so the inner mouth
-    opens into the bowl air at floor level;
-  - direction accepted only when the ray has open air at the inner end, a continuous roofed rock band of at least 4
-    samples (~8 blocks) with `top >= centerY + rvMax*1.22 + roof3 + dryErosion2`, and open air at the outer end
-    (rock band must start beyond 0.35 × inner radius). Up to 16 directions tried, avoiding angles within 0.75 rad of an
-    existing tunnel of the same site.
-- Portal flares: within distance `0.82..1.12 * siteRadius` from the lobe centre the outer tube flares (horizontal x1.45,
-  upward vertical x1.85); near the inner basin (`0.36..0.62 * siteRadius`) it also flares (horizontal x1.30, upward
-  vertical x1.55). Both are clipped by the roof rule so outer and inner mouths are visible cave openings.
-- Carving (`LayeredPlateauChunkGenerator.applyRimTunnels`, mirrored in `PlateauTurntable`): loops each tunnel's bounding
-  box and removes solid blocks matching `RimTunnel.contains`. On plateau/pond columns only `y < plan.topSolid() - 1` is
-  carved (keeps 2 roof blocks and pond floors/water); lowland oasis water columns are skipped; lowland non-water columns
-  are carved on the short approach. `getBaseColumn` ignores tunnels so heightmaps stay stable.
-- `RimTunnel` bounds expose `minX/maxX/minY/maxY/minZ/maxZ`; `rimTunnelsNear` collects tunnels intersecting a chunk;
-  `PlateauPreview` reports `rimTunnels=N`; `PlateauTurntable` reports tunnel counts and can highlight tunnel air with
-  `debugTunnel=1` (optional CLI arg after cellX/cellZ/yawOffset).
+- `createRimTunnels` samples the main-lobe analytic terrain on a 3-block grid over the inner basin
+  (`0.95 * innerRadius`) and collects flat points for every real main-level floor height `levelY[k]` that occurs
+  (`k = innerLevel .. levels-1`). For each present inner floor height it builds one tunnel; for the lowest present
+  floor it tries to add a second separate tunnel (angle separation > 0.55 rad from existing ones). Result: typically
+  3-4 tunnels per plateau (observed 1-4, average ~3.4, never zero in test area).
+- Each tunnel starts exactly at a representative point on that inner floor (`originX/originZ`, floor height
+  `targetFloor`), with `centerY = targetFloor + 0.8 + radiusV` so the tube bottom aligns with the floor surface and
+  the inner mouth opens at walkable level. Direction is radially outward from the lobe centre with optional small
+  angular jitter; paths are no longer straight:
+  - **Worm curvature:** a `smoothstep(0..8 blocks)` ramp introduces lateral bend (`latAmp 2.2-4.8`, two harmonics with
+    periods 15-32 and 0.55x that) and vertical wander (`slope ±(0.06..0.20)` blocks per block, i.e. sloped tunnels, plus
+    `vertAmp 1.2-3.0` sine with period 14-30). The centerline is `P(s) = origin + dir*s + perp*lat(s)` with
+    `y(s) = centerY + (slope*s + vertical wiggle)*ramp`.
+  - Tube radii `radiusH 2.2-2.7`, `radiusV 2.1-2.5`, noise-modulated elliptical cross-section.
+- Validation samples the actual worm centerline every 2 blocks against `max(baseHeight, Lobe.terraceYAt)`:
+  - inner mouth starts in open air at the chosen floor (`top < centerY(0) - 1`), so tunnels really open into the
+    selected inner terrace;
+  - a continuous roofed rock band of at least 4 samples (~8 blocks) satisfying
+    `top >= centerY(s) + rvMax*1.22 + roof3 + dryErosion2` across the rim;
+  - outer end is open air (`top < centerY(s) - 0.5` near `maxLength`), giving a real outside mouth.
+  Up to 12 candidate floor points per level and 2 angular jitters are tried per target.
+- Portal flares: outer mouth near `0.82..1.12 * siteRadius` flares horizontally x1.45 / upward x1.85; inner basin
+  mouth near `0.35..0.66 * siteRadius` flares x1.30 / upward x1.55; roof rule clips the flare so the openings stay solid
+  above.
+- **Entrances always open:** `LayeredPlateauChunkGenerator.applyRimTunnels` (mirrored in `PlateauTurntable`) carves the
+  full tube voxel set, including surface/bevel blocks at the mouths, so no terrace step or later solid feature can cap
+  them. Only bench ponds/shore columns keep `y >= topSolid - 1` (protects water and pond floor); lowland oasis water
+  columns are skipped entirely; lowland non-water columns are carved on the short approach. `getBaseColumn` ignores
+  tunnels so heightmaps stay stable.
+- `RimTunnel` bounds expose `minX/maxX/minY/maxY/minZ/maxZ` and public `outerMouthX/Z`; `rimTunnelsNear` collects
+  tunnels intersecting a chunk; `PlateauPreview` reports `rimTunnels=N`; `/sonaria worldgen tunnel [cellRadius]`
+  teleports to the nearest plateau with tunnels and frames the outside mouth of the first one. `PlateauTurntable` can
+  highlight tunnel air with `debugTunnel=1` (optional CLI arg after cellX/cellZ/yawOffset).
 ## 15. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -564,5 +573,5 @@ inner basin**:
   heights (3–5 levels, 6–16 block risers), nested noisy plateau shapes (different shape per level, lower contains
   upper), density-gated rare intermediate shelves, density-gated 1–2 block bench erosion using [0,1] noise, and
   periodic flat-bench pond network; documented in section 14 above. Later added near-top vertically elongated
-  density-gated 3D erosion, rare short rim-to-basin tunnels, and reused Arch Desert ordinary
+  density-gated 3D erosion, worm-like rim-to-basin tunnels (one or more per inner terrace floor), and reused Arch Desert ordinary
   lowlands (dunes, simple hills/knobs, oases).
