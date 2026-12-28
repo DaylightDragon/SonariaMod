@@ -64,13 +64,8 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         states[ArchDesertField.RED_SANDSTONE] = Blocks.RED_SANDSTONE.defaultBlockState();
         states[ArchDesertField.SMOOTH_SANDSTONE] = Blocks.SMOOTH_SANDSTONE.defaultBlockState();
         states[ArchDesertField.CUT_SANDSTONE] = Blocks.CUT_SANDSTONE.defaultBlockState();
-        states[ArchDesertField.TERRACOTTA] = Blocks.TERRACOTTA.defaultBlockState();
-        states[ArchDesertField.RED_TERRACOTTA] = Blocks.DYED_TERRACOTTA.red().defaultBlockState();
-        states[ArchDesertField.ORANGE_TERRACOTTA] = Blocks.DYED_TERRACOTTA.orange().defaultBlockState();
-        states[ArchDesertField.BROWN_TERRACOTTA] = Blocks.DYED_TERRACOTTA.brown().defaultBlockState();
-        states[ArchDesertField.LIGHT_GRAY_TERRACOTTA] = Blocks.DYED_TERRACOTTA.lightGray().defaultBlockState();
-        states[ArchDesertField.WHITE_TERRACOTTA] = Blocks.DYED_TERRACOTTA.white().defaultBlockState();
-        states[ArchDesertField.YELLOW_TERRACOTTA] = Blocks.DYED_TERRACOTTA.yellow().defaultBlockState();
+        states[ArchDesertField.SMOOTH_RED_SANDSTONE] = Blocks.SMOOTH_RED_SANDSTONE.defaultBlockState();
+        states[ArchDesertField.CUT_RED_SANDSTONE] = Blocks.CUT_RED_SANDSTONE.defaultBlockState();
         states[ArchDesertField.WATER] = Blocks.WATER.defaultBlockState();
         states[ArchDesertField.CLAY] = Blocks.CLAY.defaultBlockState();
         return states;

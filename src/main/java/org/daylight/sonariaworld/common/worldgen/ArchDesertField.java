@@ -64,37 +64,32 @@ public final class ArchDesertField {
     public static final int RED_SANDSTONE = 6;
     public static final int SMOOTH_SANDSTONE = 7;
     public static final int CUT_SANDSTONE = 8;
-    public static final int TERRACOTTA = 9;
-    public static final int RED_TERRACOTTA = 10;
-    public static final int ORANGE_TERRACOTTA = 11;
-    public static final int BROWN_TERRACOTTA = 12;
-    public static final int LIGHT_GRAY_TERRACOTTA = 13;
-    public static final int WHITE_TERRACOTTA = 14;
-    public static final int YELLOW_TERRACOTTA = 15;
-    public static final int WATER = 16;
-    public static final int CLAY = 17;
-    public static final int MATERIAL_COUNT = 18;
+    public static final int SMOOTH_RED_SANDSTONE = 9;
+    public static final int CUT_RED_SANDSTONE = 10;
+    public static final int WATER = 11;
+    public static final int CLAY = 12;
+    public static final int MATERIAL_COUNT = 13;
 
+    // Rich layered sandstone strata for the larger mountains: pale/red sandstone bands with thin sand lenses.
     private static final int[] STRATA_MATERIALS = {
         RED_SANDSTONE,
-        ORANGE_TERRACOTTA,
         SANDSTONE,
-        WHITE_TERRACOTTA,
-        RED_TERRACOTTA,
         SMOOTH_SANDSTONE,
-        BROWN_TERRACOTTA,
-        CUT_SANDSTONE,
-        YELLOW_TERRACOTTA,
+        RED_SAND,
         SANDSTONE,
-        RED_TERRACOTTA,
-        LIGHT_GRAY_TERRACOTTA,
-        TERRACOTTA
+        CUT_SANDSTONE,
+        RED_SANDSTONE,
+        SMOOTH_RED_SANDSTONE,
+        SAND,
+        RED_SANDSTONE,
+        SANDSTONE,
+        CUT_RED_SANDSTONE
     };
-    private static final int[] STRATA_THICKNESS = {5, 3, 4, 2, 5, 3, 3, 1, 2, 4, 3, 2, 3};
+    private static final int[] STRATA_THICKNESS = {5, 4, 2, 1, 4, 1, 5, 3, 1, 4, 4, 1};
     private static final int[] STRATA_LOOKUP;
     private static final int STRATA_PERIOD;
 
-    // Terracotta-free sandstone palette used for aprons and all surrounding small relief.
+    // Simpler plain-sandstone palette for aprons, bases, hills and small relief.
     private static final int[] SANDSTONE_MATERIALS = {
         SANDSTONE, SMOOTH_SANDSTONE, RED_SANDSTONE, SANDSTONE, CUT_SANDSTONE, SMOOTH_SANDSTONE, RED_SANDSTONE, SANDSTONE
     };
@@ -160,6 +155,28 @@ public final class ArchDesertField {
         return baseHeightCont(x, z);
     }
 
+    /**
+     * Multi-layer directional wave field (mountain potential) sweeping across the desert. Values are high on broad
+     * "mountain zone" swells and low between them, so big cave-network formations only appear where the wave
+     * amplitude is high and smoothly dissolve into ordinary hills elsewhere.
+     */
+    public double mountainWave(double x, double z) {
+        double u1 = x * 0.86 + z * 0.51;
+        double v1 = -x * 0.51 + z * 0.86;
+        double u2 = x * 0.42 - z * 0.91;
+        double v2 = x * 0.91 + z * 0.42;
+        double a = noise.noise2(u1 * 0.0021 + 13.7, v1 * 0.0021 - 8.3);
+        double b = noise.noise2(u2 * 0.0048 - 21.1, v2 * 0.0048 + 5.7);
+        double c = noise.noise2(x * 0.0105 + 31.3, z * 0.0105 - 17.9);
+        double d = noise.noise2(u1 * 0.0012 - 3.1, v1 * 0.0060 + 7.7);
+        return 0.40 * a + 0.24 * b + 0.12 * c + 0.24 * d + 0.05;
+    }
+
+    /** Mountain potential in [0, 1]; ~0 means gentle hill country, 1 means full mountain-zone core. */
+    public double mountainPotential(double x, double z) {
+        return smoothstep(-0.10, 0.20, mountainWave(x, z));
+    }
+
     double baseHeightCont(double x, double z) {
         double wx = x + 34.0 * fbm2(x * 0.0034 + 11.3, z * 0.0034 - 7.1, 2);
         double wz = z + 34.0 * fbm2(x * 0.0034 - 23.7, z * 0.0034 + 5.9, 2);
@@ -171,8 +188,11 @@ public final class ArchDesertField {
         double hum1 = noise.noise2(wx * 0.047 + 21.3, wz * 0.047 - 9.7);
         double humRidge = 1.0 - Math.abs(hum1);
         double hum2 = noise.noise2(wx * 0.091 - 3.1, wz * 0.091 + 14.2);
+        // Broad foothill swell under mountain zones: raises the terrain smoothly so mountains grow out of highlands.
+        double p = mountainPotential(x, z);
+        double foothill = p * p * (8.5 + 4.5 * noise.noise2(x * 0.006 + 9.4, z * 0.006 - 3.6));
         return 70.0 + 15.0 * macro + 4.2 * hills + 2.6 * (ridge - 0.55)
-            + 2.3 * (humRidge * humRidge - 0.38) + 1.15 * hum2;
+            + 2.3 * (humRidge * humRidge - 0.38) + 1.15 * hum2 + foothill;
     }
 
     private double fbm2(double x, double y, int octaves) {
@@ -196,7 +216,7 @@ public final class ArchDesertField {
         return pale > 0.22 ? SAND : RED_SAND;
     }
 
-    /** Layered red / orange / pale terracotta-sandstone bands with gentle, low-frequency undulation. */
+    /** Layered red / pale sandstone bands (with thin sand lenses) and gentle low-frequency undulation. */
     public int strataMaterial(int x, int y, int z) {
         double band = y
             + 3.4 * noise.noise2(x * 0.0105, z * 0.0105)
@@ -205,7 +225,7 @@ public final class ArchDesertField {
         return STRATA_LOOKUP[index];
     }
 
-    /** Terracotta-free sandstone bands used for aprons and the small desert relief (hills / rocks). */
+    /** Plain sandstone bands used for aprons, bases and the small desert relief (hills / rocks). */
     public int sandstoneMaterial(int x, int y, int z) {
         double band = y
             + 2.6 * noise.noise2(x * 0.013 + 5.7, z * 0.013 - 2.1)
@@ -216,7 +236,10 @@ public final class ArchDesertField {
 
     /** Material of a formation block: main formations show terracotta strata, surrounding relief stays sandstone. */
     public int formationMaterial(Formation formation, int x, int y, int z) {
-        return formation.terracotta() ? strataMaterial(x, y, z) : sandstoneMaterial(x, y, z);
+        if (formation.simple || y < formation.sandstoneBaseCut(x, z)) {
+            return sandstoneMaterial(x, y, z);
+        }
+        return strataMaterial(x, y, z);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -478,6 +501,10 @@ public final class ArchDesertField {
         }
         double centerX = cellX * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
         double centerZ = cellZ * ARCH_CELL + ARCH_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 20.0;
+        double potential = mountainPotential(centerX, centerZ);
+        if (potential < 0.38) {
+            return null;
+        }
 
         double styleRoll = rng.nextDouble();
         FormationStyle style;
@@ -505,7 +532,7 @@ public final class ArchDesertField {
             topExp = 3.8 + rng.nextDouble() * 1.6;
         }
         // Global size variation: small outcrops next to broad massifs.
-        double sizeScale = 0.80 + rng.nextDouble() * 0.40;
+        double sizeScale = (0.80 + rng.nextDouble() * 0.40) * (0.45 + 1.0 * potential);
         radiusU *= sizeScale;
         radiusV *= sizeScale;
         height *= sizeScale * 1.5;
@@ -558,7 +585,7 @@ public final class ArchDesertField {
             }
         }
 
-        Formation formation = new Formation(this, cellX, cellZ, style, main, satellites, rng, false);
+        Formation formation = new Formation(this, cellX, cellZ, style, main, satellites, rng, false, potential);
 
         if (overlapsOasis(formation)) {
             return null;
@@ -595,29 +622,33 @@ public final class ArchDesertField {
         }
         double centerX = cellX * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 10.0;
         double centerZ = cellZ * KNOB_CELL + KNOB_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 10.0;
-        // Small terracotta-free rock cups: most are 2.6-5 tall, some 5-7.2, a few 7.2-9.
+        double potential = mountainPotential(centerX, centerZ);
+        // Small terracotta-free rock cups: most are 2.6-5 tall, some 5-7.2, a few 7.2-9; slightly taller on highlands.
         double roll = rng.nextDouble();
-        double height = roll < 0.70 ? 2.6 + rng.nextDouble() * 2.4
-            : (roll < 0.92 ? 5.0 + rng.nextDouble() * 2.2 : 7.2 + rng.nextDouble() * 1.8);
+        double height = (roll < 0.70 ? 2.6 + rng.nextDouble() * 2.4
+            : (roll < 0.92 ? 5.0 + rng.nextDouble() * 2.2 : 7.2 + rng.nextDouble() * 1.8)) * (0.78 + 0.35 * potential);
         double radiusU = height * (1.35 + rng.nextDouble() * 0.85);
         double radiusV = height * (1.25 + rng.nextDouble() * 0.85);
         double topExp = 2.0 + rng.nextDouble() * 1.1;
         double yaw = rng.nextDouble() * Math.PI;
         double baseY = baseHeightCont(centerX, centerZ);
         Cup main = new Cup(centerX, centerZ, yaw, radiusU, radiusV, height, topExp, baseY, true, rng);
-        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true);
+        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.KNOB, main, new Cup[0], rng, true, potential);
         return overlapsOasis(formation) ? null : formation;
     }
 
     private Formation computeHill(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, HILL_SALT, cellX, cellZ), 0x9E3779B9L, 0L, 0L));
-        if (rng.nextDouble() > HILL_CHANCE) {
-            return null;
-        }
+        double skipRoll = rng.nextDouble();
         double centerX = cellX * HILL_CELL + HILL_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
         double centerZ = cellZ * HILL_CELL + HILL_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 16.0;
-        // Medium sandstone hills / rock clusters: 5.5-9.5 tall mostly, sometimes 9.5-12.5.
-        double height = rng.nextDouble() < 0.65 ? 5.5 + rng.nextDouble() * 4.0 : 9.5 + rng.nextDouble() * 3.0;
+        double potential = mountainPotential(centerX, centerZ);
+        if (skipRoll > HILL_CHANCE * (0.70 + 0.65 * potential)) {
+            return null;
+        }
+        // Medium sandstone hills / rock clusters: 5.5-9.5 tall mostly, sometimes 9.5-12.5; bigger on highlands.
+        double height = (rng.nextDouble() < 0.65 ? 5.5 + rng.nextDouble() * 4.0 : 9.5 + rng.nextDouble() * 3.0)
+            * (0.72 + 0.65 * potential);
         double radiusU = height * (1.25 + rng.nextDouble() * 0.75);
         double radiusV = height * (1.10 + rng.nextDouble() * 0.75);
         double topExp = 2.2 + rng.nextDouble() * 1.4;
@@ -639,7 +670,7 @@ public final class ArchDesertField {
         } else {
             satellites = new Cup[0];
         }
-        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, satellites, rng, true);
+        Formation formation = new Formation(this, cellX, cellZ, FormationStyle.HILL, main, satellites, rng, true, potential);
         return overlapsOasis(formation) ? null : formation;
     }
 
@@ -1338,6 +1369,8 @@ public final class ArchDesertField {
         public final double minZ;
         public final double maxZ;
         public final boolean simple;
+        /** World height below which this formation is built from plain sandstone to blend into the desert. */
+        public final double sandstoneBaseY;
         /** Horizontal width and height of the smooth sandstone apron that spreads the base into the terrain. */
         public final double apronWidth;
         public final double apronHeight;
@@ -1357,11 +1390,12 @@ public final class ArchDesertField {
         private double carveOffset;
 
         Formation(ArchDesertField field, long cellX, long cellZ, FormationStyle style,
-                  Cup main, Cup[] satellites, SiteRandom rng, boolean simple) {
+                  Cup main, Cup[] satellites, SiteRandom rng, boolean simple, double potential) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.style = style;
             this.simple = simple;
+            this.sandstoneBaseY = main.baseY + main.height * (0.14 + 0.34 * (1.0 - clamp(potential, 0.0, 1.0)));
             this.centerX = main.centerX;
             this.centerZ = main.centerZ;
             this.yaw = main.yaw;
@@ -1457,8 +1491,9 @@ public final class ArchDesertField {
             return this.maxX >= minX && this.minX <= maxX + 1.0 && this.maxZ >= minZ && this.minZ <= maxZ + 1.0;
         }
 
-        public boolean terracotta() {
-            return this.style == FormationStyle.CUP || this.style == FormationStyle.FIN || this.style == FormationStyle.MESA;
+        /** Wavy height below which this formation shows plain sandstone instead of the richer layered strata. */
+        public double sandstoneBaseCut(double x, double z) {
+            return this.sandstoneBaseY + 2.5 * this.noise.noise2(x * 0.03 + 4.1, z * 0.03 - 7.3);
         }
 
         /**
