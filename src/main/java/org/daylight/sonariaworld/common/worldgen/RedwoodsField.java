@@ -86,9 +86,9 @@ public final class RedwoodsField {
         }
     }
 
+    public static final double BORDER_WARP_FLAT = 24.0;
     public static final double BORDER_BLEND = 48.0;
-    public static final double BORDER_WARP_MARGIN = 44.0;
-    private static final double BORDER_SITE_CLEARANCE = 80.0;
+    private static final double BORDER_SITE_CLEARANCE = 32.0;
 
     private final long seed;
     private final int borderGrid;
@@ -120,28 +120,20 @@ public final class RedwoodsField {
     // Base rolling forest hills
     // ---------------------------------------------------------------------------------------------
 
-    private static double regionBorderDistance(double x, double z, int grid) {
-        double cellX = Math.floor(x / grid);
-        double cellZ = Math.floor(z / grid);
-        double dx = Math.min(x - cellX * grid, (cellX + 1.0) * grid - x);
-        double dz = Math.min(z - cellZ * grid, (cellZ + 1.0) * grid - z);
-        return Math.min(dx, dz);
-    }
-
     public double baseHeight(int x, int z) {
         double raw = this.rawBaseHeight(x, z);
         if (this.borderDesert == null) {
             return raw;
         }
-        double edge = regionBorderDistance(x, z, this.borderGrid);
-        if (edge >= BORDER_WARP_MARGIN + BORDER_BLEND) {
+        double edge = BiomeBorderField.borderDistanceWarped(x, z, this.borderGrid);
+        if (edge >= BORDER_WARP_FLAT + BORDER_BLEND) {
             return raw;
         }
         double desert = this.borderDesert.baseHeight(x, z);
-        if (edge <= BORDER_WARP_MARGIN) {
+        if (edge <= BORDER_WARP_FLAT) {
             return desert;
         }
-        double t = smoothstep(0.0, BORDER_BLEND, edge - BORDER_WARP_MARGIN);
+        double t = smoothstep(0.0, BORDER_BLEND, edge - BORDER_WARP_FLAT);
         return desert + (raw - desert) * t;
     }
 
@@ -222,8 +214,8 @@ public final class RedwoodsField {
         }
         double aspect = 0.55 + rng.nextDouble() * 0.42;
         if (this.borderGrid > 0) {
-            double reach = Math.max(radius, radius * aspect) * 2.8 + 22.0 + BORDER_WARP_MARGIN;
-            if (regionBorderDistance(centerX, centerZ, this.borderGrid) < reach) {
+            double reach = Math.max(radius, radius * aspect) * 2.6 + 20.0;
+            if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, reach)) {
                 return null;
             }
         }
@@ -331,7 +323,7 @@ public final class RedwoodsField {
             if (s >= POND_HEIGHT_INFLUENCE) {
                 return base;
             }
-            double bank = Math.max(this.waterLevel + 1.0, Math.min(base, this.waterLevel + 2.5));
+            double bank = Math.max(this.waterLevel, Math.min(base, this.waterLevel + 2.5));
             if (s < 0.86) {
                 double t = smoothstep(0.20, 0.86, s);
                 double shallowRim = this.waterLevel - 0.8;
@@ -341,7 +333,7 @@ public final class RedwoodsField {
                 double t = smoothstep(0.86, 1.04, s);
                 return (this.waterLevel - 0.8) + (bank - (this.waterLevel - 0.8)) * t;
             }
-            double shoreFloor = Math.max(base, this.waterLevel + 1.0);
+            double shoreFloor = Math.max(base, this.waterLevel);
             if (s < POND_INFLUENCE) {
                 double t = smoothstep(1.04, POND_INFLUENCE, s);
                 return bank + (shoreFloor - bank) * t;
@@ -429,19 +421,9 @@ public final class RedwoodsField {
         Primitive[] used = new Primitive[pCount];
         System.arraycopy(primitives, 0, used, 0, used.length);
         Mountain mountain = new Mountain(cellX, cellZ, centerX, centerZ, baseY, mainRadius, mainHeight, used, rng);
-        if (this.borderGrid > 0) {
-            long regionX = (long) Math.floor(mountain.centerX / this.borderGrid);
-            long regionZ = (long) Math.floor(mountain.centerZ / this.borderGrid);
-            double regionMinX = regionX * (double) this.borderGrid;
-            double regionMinZ = regionZ * (double) this.borderGrid;
-            double regionMaxX = regionMinX + this.borderGrid;
-            double regionMaxZ = regionMinZ + this.borderGrid;
-            if (mountain.minX < regionMinX + BORDER_SITE_CLEARANCE
-                || mountain.maxX > regionMaxX - BORDER_SITE_CLEARANCE
-                || mountain.minZ < regionMinZ + BORDER_SITE_CLEARANCE
-                || mountain.maxZ > regionMaxZ - BORDER_SITE_CLEARANCE) {
-                return null;
-            }
+        if (this.borderGrid > 0 && BiomeBorderField.boxIntersectsBorderZone(mountain.minX, mountain.minZ,
+            mountain.maxX, mountain.maxZ, this.borderGrid, BORDER_SITE_CLEARANCE)) {
+            return null;
         }
         return mountain;
     }

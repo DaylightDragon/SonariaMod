@@ -36,7 +36,7 @@ public final class LayeredPlateauField {
     /** Conservative horizontal reach of any plateau complex (used for neighbour-cell queries). */
     private static final int PLATEAU_QUERY_MARGIN = 260;
     /** Lowland corridor kept free of plateau/tunnel footprints along combined-world biome borders. */
-    public static final double BORDER_CLEARANCE = 76.0;
+    public static final double BORDER_CLEARANCE = 32.0;
 
     /** Separate short worm-like radial tunnels connecting the outside environment with the inner basin floors. */
     private static final int RIM_TUNNEL_QUERY_MARGIN = 260;
@@ -311,14 +311,7 @@ public final class LayeredPlateauField {
             minZ = Math.min(minZ, tunnel.minZ());
             maxZ = Math.max(maxZ, tunnel.maxZ());
         }
-        long regionX = Math.floorDiv((long) Math.floor(site.centerX), this.borderGrid);
-        long regionZ = Math.floorDiv((long) Math.floor(site.centerZ), this.borderGrid);
-        double regionMinX = regionX * (double) this.borderGrid;
-        double regionMinZ = regionZ * (double) this.borderGrid;
-        double regionMaxX = regionMinX + this.borderGrid;
-        double regionMaxZ = regionMinZ + this.borderGrid;
-        return minX < regionMinX + BORDER_CLEARANCE || maxX > regionMaxX - BORDER_CLEARANCE
-            || minZ < regionMinZ + BORDER_CLEARANCE || maxZ > regionMaxZ - BORDER_CLEARANCE;
+        return BiomeBorderField.boxIntersectsBorderZone(minX, minZ, maxX, maxZ, this.borderGrid, BORDER_CLEARANCE);
     }
 
     /** Finds the closest plateau site that actually has at least one rim tunnel. */

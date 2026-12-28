@@ -52,7 +52,7 @@ public final class ArchDesertField {
     /** Wider outer height blend so raised low-side banks return smoothly to the surrounding dune. */
     public static final double OASIS_HEIGHT_INFLUENCE = 2.0;
     /** Combined-world biome-border corridor kept free of oases/oasis arches. */
-    public static final double OASIS_BORDER_CLEARANCE = 68.0;
+    public static final double OASIS_BORDER_CLEARANCE = 24.0;
     private static final double ROCK_SLOPE_THRESHOLD = 0.66;
     private static final int STRATA_MIN_Y = 28;
 
@@ -1192,7 +1192,7 @@ public final class ArchDesertField {
             // Natural low sandy bank: raise low rim spots to water+1, cut high ones down to water+2.6. Up to the
             // outer shore influence the blended height never drops below water+1, so water cannot leak down a dune
             // slope; the wider outer blend returns smoothly to the original terrain outside the basin.
-            double bank = Math.max(this.waterLevel + 1.0, Math.min(base, this.waterLevel + 2.6));
+            double bank = Math.max(this.waterLevel, Math.min(base, this.waterLevel + 2.6));
             if (s < 0.86) {
                 double t = smoothstep(0.20, 0.86, s);
                 double shallowRim = this.waterLevel - 0.9;
@@ -1202,7 +1202,7 @@ public final class ArchDesertField {
                 double t = smoothstep(0.86, 1.04, s);
                 return (this.waterLevel - 0.9) + (bank - (this.waterLevel - 0.9)) * t;
             }
-            double shoreFloor = Math.max(base, this.waterLevel + 1.0);
+            double shoreFloor = Math.max(base, this.waterLevel);
             if (s < OASIS_INFLUENCE) {
                 double t = smoothstep(1.04, OASIS_INFLUENCE, s);
                 return bank + (shoreFloor - bank) * t;
@@ -1231,11 +1231,8 @@ public final class ArchDesertField {
             if (borderGrid <= 0) {
                 return false;
             }
-            double cellX = Math.floor(this.centerX / borderGrid);
-            double cellZ = Math.floor(this.centerZ / borderGrid);
-            double dx = Math.min(this.centerX - cellX * borderGrid, (cellX + 1.0) * borderGrid - this.centerX);
-            double dz = Math.min(this.centerZ - cellZ * borderGrid, (cellZ + 1.0) * borderGrid - this.centerZ);
-            return Math.min(dx, dz) < this.horizontalReach() + clearance;
+            return BiomeBorderField.withinBorderClearance(this.centerX, this.centerZ, borderGrid,
+                this.horizontalReach() + clearance);
         }
 
         boolean mayAffect(int minX, int minZ, int maxX, int maxZ) {

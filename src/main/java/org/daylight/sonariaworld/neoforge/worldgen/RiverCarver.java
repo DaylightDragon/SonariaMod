@@ -120,11 +120,11 @@ public final class RiverCarver {
             }
             case BANK -> {
                 int waterY = sample.waterY();
-                int shoreY = waterY + 1;
+                int shoreY = waterY;
                 double factor = sample.bankFactor();
                 int targetTop;
                 if (solidTop < shoreY) {
-                    targetTop = shoreY + (int) Math.round(factor * 2.0);
+                    targetTop = shoreY + (int) Math.round(factor * 1.5);
                 } else {
                     targetTop = shoreY + (int) Math.round((solidTop - shoreY) * factor);
                 }

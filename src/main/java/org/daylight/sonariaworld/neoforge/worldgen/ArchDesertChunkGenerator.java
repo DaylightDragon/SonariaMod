@@ -29,6 +29,7 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
+import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
 import org.jspecify.annotations.Nullable;
 
@@ -56,7 +57,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     private static final BlockState[] STATES = createStates();
     private static final BlockState ARCH_STATE_FALLBACK = Blocks.SANDSTONE.defaultBlockState();
     /** Lowland corridor kept free of large biome-specific formations along combined-world biome borders. */
-    static final double BORDER_FORMATION_CLEARANCE = 56.0;
+    static final double BORDER_FORMATION_CLEARANCE = 12.0;
     private final int borderGrid;
 
     private static BlockState[] createStates() {
@@ -342,17 +343,9 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
         if (borderGrid <= 0) {
             return;
         }
-        int regionMinX = Math.floorDiv(blockX, borderGrid) * borderGrid;
-        int regionMinZ = Math.floorDiv(blockZ, borderGrid) * borderGrid;
-        double regionMaxX = regionMinX + borderGrid;
-        double regionMaxZ = regionMinZ + borderGrid;
-        double minX = regionMinX + BORDER_FORMATION_CLEARANCE;
-        double minZ = regionMinZ + BORDER_FORMATION_CLEARANCE;
-        double maxX = regionMaxX - BORDER_FORMATION_CLEARANCE;
-        double maxZ = regionMaxZ - BORDER_FORMATION_CLEARANCE;
-        formations.removeIf(f -> f.minX < minX || f.maxX > maxX || f.minZ < minZ || f.maxZ > maxZ);
+        formations.removeIf(f -> BiomeBorderField.boxIntersectsBorderZone(f.minX, f.minZ, f.maxX, f.maxZ,
+            borderGrid, BORDER_FORMATION_CLEARANCE));
     }
-
     private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int localX, int y, int localZ,
                                  BlockState state, BlockState fallback) {
         if (state == null) {

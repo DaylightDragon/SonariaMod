@@ -3,6 +3,7 @@ package org.daylight.sonariaworld.neoforge.worldgen;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.QuartPos;
@@ -15,10 +16,12 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.NoiseColumn;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -80,8 +83,15 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     public ChunkPos getOrigin(RandomState randomState) {
         // Spawn uses the first (alphabetically oldest/newest route) region: call the Arch calm-spawn search when that
         // biome occupies region (0,0), otherwise use the zero chunk inside that same region.
-        if (biomePathAt(8, 8, randomState).equals("arch_desert")) {
+        String spawnBiome = biomePathAt(8, 8, randomState);
+        if (spawnBiome.equals("arch_desert")) {
             return this.archDelegate.getOrigin(randomState);
+        }
+        if (spawnBiome.equals("layered_plateau_desert")) {
+            return this.layeredDelegate.getOrigin(randomState);
+        }
+        if (spawnBiome.equals("redwoods")) {
+            return this.redwoodsDelegate.getOrigin(randomState);
         }
         return new ChunkPos(8, 8);
     }
@@ -107,6 +117,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 ChunkAccess built = redwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
                     : (layered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                         : this.archDelegate.buildOwnChunk(chunk, seed));
+                this.applyBorderSurfaceOverride(built, biomePath);
                 RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 RiverCarver.carveChunk(built, rivers,
                     redwoods ? RiverCarver.BankStyle.FOREST : RiverCarver.BankStyle.DESERT);
@@ -128,6 +139,106 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
     }
 
+    /**
+     * Continuous biome borders cut through chunks; when a chunk was terrain-generated with the neighbouring biome's
+     * palette (desert sand vs Redwoods soil), convert the surface cap column-by-column to the continuous biome at
+     * that column. This makes the ground-material / grass-tint border organic instead of following chunk edges.
+     */
+    private void applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath) {
+        boolean chunkForest = chunkBiomePath.equals("redwoods");
+        ChunkPos pos = chunk.getPos();
+        int minX = pos.getMinBlockX();
+        int minZ = pos.getMinBlockZ();
+        LevelChunkSection[] sections = chunk.getSections();
+        for (LevelChunkSection section : sections) {
+            section.acquire();
+        }
+        try {
+            for (int lx = 0; lx < 16; lx++) {
+                int x = minX + lx;
+                for (int lz = 0; lz < 16; lz++) {
+                    int z = minZ + lz;
+                    boolean colForest = this.biomePathAtBlock(x, z).equals("redwoods");
+                    if (colForest == chunkForest) {
+                        continue;
+                    }
+                    int top = -1;
+                    for (int y = RedwoodsField.MAX_Y; y > RedwoodsField.MIN_Y; y--) {
+                        BlockState state = getSectionState(chunk, sections, lx, y, lz);
+                        if (!state.isAir() && !state.is(Blocks.WATER) && !state.is(Blocks.LAVA)) {
+                            top = y;
+                            break;
+                        }
+                    }
+                    if (top < 0 || getSectionState(chunk, sections, lx, top + 1, lz).is(Blocks.WATER)) {
+                        continue;
+                    }
+                    BlockState topState = getSectionState(chunk, sections, lx, top, lz);
+                    int h = Math.floorMod((x * 73856093) ^ (z * 19349663), 100);
+                    if (colForest) {
+                        if (!(topState.is(Blocks.SAND) || topState.is(Blocks.RED_SAND)
+                            || topState.is(Blocks.SANDSTONE) || topState.is(Blocks.RED_SANDSTONE))) {
+                            continue;
+                        }
+                        BlockState forestTop = h < 46 ? Blocks.GRASS_BLOCK.defaultBlockState()
+                            : (h < 68 ? Blocks.PODZOL.defaultBlockState()
+                                : (h < 83 ? Blocks.MOSS_BLOCK.defaultBlockState()
+                                    : (h < 93 ? Blocks.COARSE_DIRT.defaultBlockState()
+                                        : Blocks.ROOTED_DIRT.defaultBlockState())));
+                        setSectionState(chunk, sections, lx, top, lz, forestTop);
+                        for (int d = 1; d <= 3; d++) {
+                            BlockState below = getSectionState(chunk, sections, lx, top - d, lz);
+                            if (below.is(Blocks.SAND) || below.is(Blocks.RED_SAND) || below.is(Blocks.SANDSTONE)
+                                || below.is(Blocks.RED_SANDSTONE) || below.is(Blocks.SMOOTH_SANDSTONE)
+                                || below.is(Blocks.CUT_SANDSTONE) || below.is(Blocks.SMOOTH_RED_SANDSTONE)
+                                || below.is(Blocks.CUT_RED_SANDSTONE)) {
+                                setSectionState(chunk, sections, lx, top - d, lz,
+                                    (d == 2 && h > 60 ? Blocks.PODZOL.defaultBlockState()
+                                        : Blocks.DIRT.defaultBlockState()));
+                            }
+                        }
+                    } else {
+                        if (!(topState.is(Blocks.GRASS_BLOCK) || topState.is(Blocks.PODZOL)
+                            || topState.is(Blocks.MOSS_BLOCK) || topState.is(Blocks.COARSE_DIRT)
+                            || topState.is(Blocks.ROOTED_DIRT) || topState.is(Blocks.DIRT))) {
+                            continue;
+                        }
+                        BlockState sandTop = h < 56 ? Blocks.SAND.defaultBlockState()
+                            : (h < 86 ? Blocks.RED_SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState());
+                        setSectionState(chunk, sections, lx, top, lz, sandTop);
+                        for (int d = 1; d <= 3; d++) {
+                            BlockState below = getSectionState(chunk, sections, lx, top - d, lz);
+                            if (below.is(Blocks.GRASS_BLOCK) || below.is(Blocks.PODZOL) || below.is(Blocks.MOSS_BLOCK)
+                                || below.is(Blocks.COARSE_DIRT) || below.is(Blocks.ROOTED_DIRT)
+                                || below.is(Blocks.DIRT)) {
+                                setSectionState(chunk, sections, lx, top - d, lz,
+                                    (d == 1 ? Blocks.SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState()));
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            for (LevelChunkSection section : sections) {
+                section.release();
+            }
+        }
+    }
+
+    private static BlockState getSectionState(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz) {
+        if (chunk.isOutsideBuildHeight(y)) {
+            return Blocks.AIR.defaultBlockState();
+        }
+        return sections[chunk.getSectionIndex(y)].getBlockState(lx, SectionPos.sectionRelative(y), lz);
+    }
+
+    private static void setSectionState(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz,
+                                        BlockState state) {
+        if (chunk.isOutsideBuildHeight(y)) {
+            return;
+        }
+        sections[chunk.getSectionIndex(y)].setBlockState(lx, SectionPos.sectionRelative(y), lz, state, false);
+    }
     private RiverField createRiverField(long seed) {
         ArchDesertField arch = new ArchDesertField(seed);
         RedwoodsField forest = new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS);

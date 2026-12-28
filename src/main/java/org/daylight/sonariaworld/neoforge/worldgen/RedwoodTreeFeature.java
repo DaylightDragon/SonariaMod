@@ -95,8 +95,16 @@ public record RedwoodTreeFeature() implements Feature {
                 tierY += random.nextInt(3) - 1;
             }
             double baseR = maxRadius * Math.pow(1.0 - frac, 0.86) + (giant ? 1.0 : 0.65);
-            double coreR = Math.max(1.0, baseR * 0.44);
+            if (frac > 0.88) {
+                baseR *= 0.42;
+            } else if (frac > 0.76) {
+                baseR *= 0.66;
+            }
+            double coreR = Math.max(0.8, baseR * 0.44);
             int boughs = (giant ? 6 : 4) + random.nextInt(giant ? 3 : 2);
+            if (frac > 0.78) {
+                boughs = Math.max(2, (int) Math.round(boughs * 0.65));
+            }
             double[] angles = new double[boughs];
             double[] lengths = new double[boughs];
             double[] droops = new double[boughs];
@@ -192,17 +200,43 @@ public record RedwoodTreeFeature() implements Feature {
             }
         }
 
-        // Pointed leafy spire at the very top, plus a little tuft around it.
+        // Pointed leafy spires. Giant 2x2 redwoods get an irregular multi-peaked fork instead of one flat cap.
         int spireX = origin.getX() + (giant ? 1 : 0);
         int spireZ = origin.getZ() + (giant ? 1 : 0);
-        placeLeaf(level, new BlockPos(spireX, topY, spireZ));
-        placeLeaf(level, new BlockPos(spireX, topY + 1, spireZ));
-        placeLeaf(level, new BlockPos(spireX, topY + 2, spireZ));
         if (giant) {
-            placeLeaf(level, new BlockPos(spireX + 1, topY, spireZ));
-            placeLeaf(level, new BlockPos(spireX, topY, spireZ + 1));
+            placeLeafSpire(level, spireX, topY - 3, spireZ, 2.35 + random.nextDouble() * 0.45, 5 + random.nextInt(3));
+            int peaks = 2 + random.nextInt(2);
+            double peakAngle = random.nextDouble() * Math.PI * 2.0;
+            for (int p = 0; p < peaks; p++) {
+                double angle = peakAngle + p * (Math.PI * 2.0 / peaks) + (random.nextDouble() - 0.5) * 0.9;
+                double dist = 2.0 + random.nextDouble() * 2.0;
+                int px = (int) Math.floor(centerX + Math.cos(angle) * dist);
+                int pz = (int) Math.floor(centerZ + Math.sin(angle) * dist);
+                int peakTop = topY - 1 + random.nextInt(4);
+                int peakHeight = 3 + random.nextInt(3);
+                placeLeafSpire(level, px, peakTop - peakHeight, pz, 1.55 + random.nextDouble() * 0.65, peakHeight);
+            }
+        } else {
+            placeLeafSpire(level, spireX, topY - 1, spireZ, 1.45 + random.nextDouble() * 0.35, 3 + random.nextInt(2));
         }
         return true;
+    }
+
+    private static void placeLeafSpire(WorldGenLevel level, int centerX, int baseY, int centerZ,
+                                       double baseRadius, int height) {
+        for (int i = 0; i <= height; i++) {
+            double t = i / (double) Math.max(1, height);
+            double r = Math.max(0.38, baseRadius * (1.0 - 0.82 * t));
+            int ir = (int) Math.ceil(r);
+            int y = baseY + i;
+            for (int dx = -ir; dx <= ir; dx++) {
+                for (int dz = -ir; dz <= ir; dz++) {
+                    if (dx * dx + dz * dz <= r * r + 0.35) {
+                        placeLeaf(level, new BlockPos(centerX + dx, y, centerZ + dz));
+                    }
+                }
+            }
+        }
     }
 
     private static void placeRoot(WorldGenLevel level, BlockPos pos) {

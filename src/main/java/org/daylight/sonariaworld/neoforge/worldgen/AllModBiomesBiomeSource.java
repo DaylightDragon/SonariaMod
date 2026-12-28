@@ -15,6 +15,7 @@ import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.daylight.sonariaworld.SonariaWorldCommon;
+import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,8 +39,8 @@ import java.util.stream.Stream;
 public final class AllModBiomesBiomeSource extends BiomeSource {
     /** Block size of one biome region; multiple of 16 so chunks never cross biome borders. */
     public static final int REGION_BLOCKS = 512;
-    /** Maximum noise warp applied to chunk-aligned biome region borders (blocks); wider corridors use this margin. */
-    public static final double MAX_BORDER_WARP = 44.0;
+    /** Maximum noise warp applied to chunk-aligned biome region borders (blocks, approximate). */
+    public static final double MAX_BORDER_WARP = 120.0;
 
     public static final MapCodec<AllModBiomesBiomeSource> CODEC = RecordCodecBuilder.mapCodec(
         instance -> instance.group(
@@ -69,67 +70,26 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
         return this.modBiomes().stream();
     }
 
-    /** Biome for a world block position; evaluated at the containing chunk centre so whole chunks stay single-biome. */
+    /** Biome for a block position, quantised to the containing 4-block quart cell for consistency with chunk biomes. */
     public Holder<Biome> biomeAtBlock(int blockX, int blockZ) {
-        return this.biomeAtChunkCenter(blockX, blockZ);
+        return this.biomeAtQuart(QuartPos.fromBlock(blockX), QuartPos.fromBlock(blockZ));
     }
 
-    /** Biome for a noise/quart position; quantised to the containing chunk centre to keep biome borders chunk-aligned. */
+    /** Biome for a noise/quart position; continuous warped cell layout, no chunk-edge quantisation. */
     public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
-        return this.biomeAtChunkCenter(quartX << 2, quartZ << 2);
+        return this.biomeAtQuart(quartX, quartZ);
     }
 
-    private Holder<Biome> biomeAtChunkCenter(int blockX, int blockZ) {
+    private Holder<Biome> biomeAtQuart(int quartX, int quartZ) {
         List<Holder<Biome>> biomes = this.modBiomes();
         if (biomes.isEmpty()) {
             throw new IllegalStateException("No sonariaworld biomes are loaded for " + SonariaWorldCommon.MOD_ID);
         }
-        int chunkX = Math.floorDiv(blockX, 16);
-        int chunkZ = Math.floorDiv(blockZ, 16);
-        double centerX = chunkX * 16.0 + 8.0;
-        double centerZ = chunkZ * 16.0 + 8.0;
-        double wx = centerX + warpX(centerX, centerZ);
-        double wz = centerZ + warpZ(centerX, centerZ);
-        int cellX = Math.floorDiv((int) Math.floor(wx), REGION_BLOCKS);
-        int cellZ = Math.floorDiv((int) Math.floor(wz), REGION_BLOCKS);
-        int index = Math.floorMod(cellX + cellZ, biomes.size());
+        if (BiomeBorderField.biomeCount() != biomes.size()) {
+            BiomeBorderField.setBiomeCount(biomes.size());
+        }
+        int index = BiomeBorderField.biomeIndexAt(quartX * 4.0, quartZ * 4.0, REGION_BLOCKS, biomes.size());
         return biomes.get(index);
-    }
-
-    private static double warpX(double x, double z) {
-        return 26.0 * valueNoise(x * 0.0045 + 11.3, z * 0.0045 - 7.1)
-            + 14.0 * valueNoise(x * 0.0110 - 3.2, z * 0.0110 + 5.8);
-    }
-
-    private static double warpZ(double x, double z) {
-        return 26.0 * valueNoise(x * 0.0045 - 21.7, z * 0.0045 + 9.4)
-            + 14.0 * valueNoise(x * 0.0110 + 7.6, z * 0.0110 - 14.1);
-    }
-
-    private static double valueNoise(double x, double z) {
-        int xi = (int) Math.floor(x);
-        int zi = (int) Math.floor(z);
-        double fx = x - xi;
-        double fz = z - zi;
-        double u = fx * fx * (3.0 - 2.0 * fx);
-        double v = fz * fz * (3.0 - 2.0 * fz);
-        double n00 = hashUnit(xi, zi);
-        double n10 = hashUnit(xi + 1, zi);
-        double n01 = hashUnit(xi, zi + 1);
-        double n11 = hashUnit(xi + 1, zi + 1);
-        double a = n00 + (n10 - n00) * u;
-        double b = n01 + (n11 - n01) * u;
-        return a + (b - a) * v;
-    }
-
-    private static double hashUnit(int x, int z) {
-        long h = (x * 0x9E3779B97F4A7C15L) ^ (z * 0xC2B2AE3D27D4EB4FL);
-        h ^= h >>> 30;
-        h *= 0xBF58476D1CE4E5B9L;
-        h ^= h >>> 27;
-        h *= 0x94D049BB133111EBL;
-        h ^= h >>> 31;
-        return ((h >>> 11) * 0x1.0p-53) * 2.0 - 1.0;
     }
 
     private List<Holder<Biome>> modBiomes() {
@@ -180,6 +140,6 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
 
     @Override
     public NoiseBiomeResolver createResolver(Climate.Sampler sampler) {
-        return (quartX, quartY, quartZ) -> this.biomeAtChunkCenter(quartX << 2, quartZ << 2);
+        return (quartX, quartY, quartZ) -> this.biomeAtQuart(quartX, quartZ);
     }
 }

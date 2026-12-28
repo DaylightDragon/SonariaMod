@@ -137,8 +137,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   pool-mask patches and at least `CAVE_WALL_MARGIN=4` inside the hull become WATER (contained cave pools). Features:
   vanilla-block `RedwoodTreeFeature` (mangrove logs + persistent spruce foliage; crowns are radial drooping boughs
   around a shaped core, 4-8 boughs/tier with random length/angle/width/droop, stepped leaf thickness and visible
-  branch logs in lower/middle tiers (`frac<0.66`); giant 2x2 uses true `origin+1.0` centre, radius 8.6..10.2, height
-  27..38; spire top; leaf Y uses `origin.getY()+y`) and `RedwoodBushFeature` (persistent plain/flowering azalea domes);
+  branch logs in lower/middle tiers (`frac<0.66`); upper tiers shrink; giant 2x2 uses true `origin+1.0` centre,
+  radius 8.6..10.2, height 27..38, and an irregular multi-peaked fork of 2-3 extra leaf spires instead of one flat
+  cap; leaf Y uses `origin.getY()+y`) and `RedwoodBushFeature` (persistent plain/flowering azalea domes);
   biome JSON additionally uses vanilla tall grass/fern/flowers/berries/sugar cane/firefly bush and fixed brown-green
   grass/foliage effects. Seasonal tint is a future layer.
 - Shared hydrology `RiverField`/`RiverCarver` is feature-based, not one endless contour: lakes on
@@ -152,12 +153,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   combined world, terrain = Redwoods base in forest / Arch base in desert; RiverField instances cached per seed in
   generators. RiverCarver cuts/fills smooth banks (`bankExtra=4.5+hw*1.4`), forest/desert surfaces; sparse rock
   bridges per standalone river (chance 0.14, narrow vertices only). Standalone desert presets stay river-free.
-- Combined world routing includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512, applyRivers=false)`;
-  `AllModBiomesBiomeSource` auto-includes it (sorted biomes: arch, layered, redwoods), and warps biome region borders
-  by chunk-quantised value noise (amplitude 26+14, `MAX_BORDER_WARP=44`) so borders are wavy, not straight squares.
+- Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses two smooth climate noises
+  (`FREQ1=1/680`, `FREQ2=1/230`, weights 0.72/0.28); each loaded mod biome gets a centre on a radius-0.58 circle and
+  the nearest centre wins per column (continuous quart resolution in `AllModBiomesBiomeSource`). Border distance =
+  (d2-d1)/(2|centres|) climate margin divided by analytic climate gradient. Combined border corridors: Arch
+  formations 12/oases reach+24, Layered plateaus 32, Redwoods ponds/mountains ~32; Redwoods baseHeight equals Arch
+  base for first 24 blocks actual border then blends 48. `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride`
+  converts soil/sand surface caps column-by-column in mixed chunks to the continuous local biome palette (grass/
+  podzol/moss vs sand/red-sand/sandstone), while continuous quart biome lookup drives grass tint/features; border is
+  organic and not chunk-aligned. Commands `/sonaria worldgen redwood|redwoodpond [cellRadius]` teleport to mountain/pond.
+  Combined routing still includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512, applyRivers=false)`;
   `normal.json` preset order: `all_biomes`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla.
-  Combined border corridors use warp+clearance: Arch formations 56/oases reach+68, Layered plateau 76, Redwoods
-  ponds/mountains 80; Redwoods baseHeight equals Arch desert base for first 44 blocks from straight border then blends
-  over 48. Commands `/sonaria worldgen redwood|redwoodpond [cellRadius]` teleport to nearest Redwoods mountain/pond.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.
