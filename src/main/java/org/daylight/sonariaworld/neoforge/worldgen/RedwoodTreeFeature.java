@@ -112,7 +112,7 @@ public record RedwoodTreeFeature() implements Feature {
                     double pz = origin.getZ() + dz + 0.5;
                     double d = Math.sqrt((px - centerX) * (px - centerX) + (pz - centerZ) * (pz - centerZ));
                     if (d <= radius + 0.25) {
-                        placeLeaf(level, new BlockPos(origin.getX() + dx, y, origin.getZ() + dz));
+                        placeLeaf(level, new BlockPos(origin.getX() + dx, origin.getY() + y, origin.getZ() + dz));
                     }
                 }
             }

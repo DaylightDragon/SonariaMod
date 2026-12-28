@@ -31,6 +31,12 @@ public final class RedwoodsField {
     public static final double MOUNTAIN_CHANCE = 0.46;
     private static final int MOUNTAIN_QUERY_MARGIN = 140;
 
+    /** Noise-cave scale (blocks, roughly one feature wavelength) and carved fraction of mountain volume. */
+    public static final double MOUNTAIN_CAVE_SCALE = 26.0;
+    public static final double MOUNTAIN_CAVE_DENSITY = 0.46;
+    private static final double MOUNTAIN_CAVE_POOL_OFFSET = 5.5;
+    private static final double CAVE_WALL_MARGIN = 4.0;
+
     private static final int CACHE_LIMIT = 1024;
     private static final double ROCK_SLOPE_THRESHOLD = 0.62;
 
@@ -416,19 +422,7 @@ public final class RedwoodsField {
         }
         Primitive[] used = new Primitive[pCount];
         System.arraycopy(primitives, 0, used, 0, used.length);
-        // Cave: through-tunnel across the massif + central chamber + contained pool.
-        double caveAngle = rng.nextDouble() * Math.PI * 2.0;
-        double caveDirX = Math.cos(caveAngle);
-        double caveDirZ = Math.sin(caveAngle);
-        double tunnelHalfLength = maxReach * 1.15 + 12.0;
-        double tunnelRadH = 5.0 + rng.nextDouble() * 2.2;
-        double tunnelRadV = 4.1 + rng.nextDouble() * 1.1;
-        double chamberRx = mainRadius * (0.36 + rng.nextDouble() * 0.10);
-        double chamberRz = chamberRx * (0.75 + rng.nextDouble() * 0.22);
-        double chamberRy = 5.6 + rng.nextDouble() * 1.4;
-        Mountain mountain = new Mountain(cellX, cellZ, centerX, centerZ, baseY, mainRadius, mainHeight, used,
-            maxReach, caveDirX, caveDirZ, tunnelHalfLength, tunnelRadH, tunnelRadV,
-            chamberRx, chamberRz, chamberRy, rng);
+        Mountain mountain = new Mountain(cellX, cellZ, centerX, centerZ, baseY, mainRadius, mainHeight, used, rng);
         if (this.borderGrid > 0) {
             long regionX = (long) Math.floor(mountain.centerX / this.borderGrid);
             long regionZ = (long) Math.floor(mountain.centerZ / this.borderGrid);
@@ -647,26 +641,18 @@ public final class RedwoodsField {
         public final double poolY;
         private final Primitive[] primitives;
         private final double smoothK;
-        private final double caveDirX;
-        private final double caveDirZ;
-        private final double tunnelHalfLength;
-        private final double tunnelRadH;
-        private final double tunnelRadV;
-        private final double chamberRx;
-        private final double chamberRz;
-        private final double chamberRy;
-        private final double chamberY;
         private final double outerOffX;
         private final double outerOffY;
         private final double outerOffZ;
         private final double caveOffX;
         private final double caveOffY;
         private final double caveOffZ;
+        private final double poolOffX;
+        private final double poolOffZ;
+        private final double caveThreshold = 1.0 - MOUNTAIN_CAVE_DENSITY;
 
         Mountain(long cellX, long cellZ, double centerX, double centerZ, double baseY, double mainRadius,
-                 double mainHeight, Primitive[] primitives, double maxReach, double caveDirX, double caveDirZ,
-                 double tunnelHalfLength, double tunnelRadH, double tunnelRadV, double chamberRx, double chamberRz,
-                 double chamberRy, SiteRandom rng) {
+                 double mainHeight, Primitive[] primitives, SiteRandom rng) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.centerX = centerX;
@@ -676,22 +662,15 @@ public final class RedwoodsField {
             this.mainHeight = mainHeight;
             this.primitives = primitives;
             this.smoothK = 5.0 + rng.nextDouble() * 2.0;
-            this.caveDirX = caveDirX;
-            this.caveDirZ = caveDirZ;
-            this.tunnelHalfLength = tunnelHalfLength;
-            this.tunnelRadH = tunnelRadH;
-            this.tunnelRadV = tunnelRadV;
-            this.chamberRx = chamberRx;
-            this.chamberRz = chamberRz;
-            this.chamberRy = chamberRy;
-            this.chamberY = baseY + 8.0;
-            this.poolY = baseY + 4.9;
+            this.poolY = baseY + MOUNTAIN_CAVE_POOL_OFFSET;
             this.outerOffX = rng.nextDouble() * 200.0 - 100.0;
             this.outerOffY = rng.nextDouble() * 200.0 - 100.0;
             this.outerOffZ = rng.nextDouble() * 200.0 - 100.0;
             this.caveOffX = rng.nextDouble() * 200.0 - 100.0;
             this.caveOffY = rng.nextDouble() * 200.0 - 100.0;
             this.caveOffZ = rng.nextDouble() * 200.0 - 100.0;
+            this.poolOffX = rng.nextDouble() * 200.0 - 100.0;
+            this.poolOffZ = rng.nextDouble() * 200.0 - 100.0;
             double[] b = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE,
                 Double.MAX_VALUE, -Double.MAX_VALUE};
             for (Primitive p : primitives) {
@@ -707,6 +686,16 @@ public final class RedwoodsField {
 
         public int primitivesCount() {
             return this.primitives.length;
+        }
+
+        /** Preview/diagnostic helper: true when the point is inside the smooth primitive hull before cave carving. */
+        public boolean insideHull(double px, double py, double pz) {
+            return this.hullSdf(px, py, pz) < 0.0;
+        }
+
+        /** Preview/diagnostic helper: remapped 3D cave noise at a point. */
+        public double caveValue(double px, double py, double pz) {
+            return this.caveNoise01(px, py, pz);
         }
 
         public boolean intersects(int minX, int minZ, int maxX, int maxZ) {
@@ -739,29 +728,38 @@ public final class RedwoodsField {
             return d + 0.85 * n;
         }
 
-        private double caveField(double x, double y, double z) {
-            // Through-tunnel: slopes upward toward both mouths so the central pool stays contained.
-            double rx = x - this.centerX;
-            double rz = z - this.centerZ;
-            double along = rx * this.caveDirX + rz * this.caveDirZ;
-            double perp = -rx * this.caveDirZ + rz * this.caveDirX;
-            double len = this.tunnelHalfLength;
-            double t = clamp(along / len, -1.0, 1.0);
-            double centerLineY = this.baseY + 8.0 + 16.0 * t * t;
-            double wiggle = 1.3 * Math.sin(t * 3.4 + this.caveOffX * 0.02);
-            double qTunnel = (perp - wiggle) * (perp - wiggle) / (this.tunnelRadH * this.tunnelRadH)
-                + (y - centerLineY) * (y - centerLineY) / (this.tunnelRadV * this.tunnelRadV);
-            // Central chamber.
-            double qChamber = rx * rx / (this.chamberRx * this.chamberRx)
-                + rz * rz / (this.chamberRz * this.chamberRz)
-                + (y - this.chamberY) * (y - this.chamberY) / (this.chamberRy * this.chamberRy);
-            double q = Math.min(qTunnel, qChamber);
-            double n = RedwoodsField.this.noise.noise3((x + this.caveOffX) * 0.13,
-                (y + this.caveOffY) * 0.15, (z + this.caveOffZ) * 0.13);
-            return q - (1.0 + 0.20 * n);
+        /**
+         * Free-form cave noise remapped to [0, 1]. Horizontal wavelength is controlled by
+         * {@link RedwoodsField#MOUNTAIN_CAVE_SCALE}; vertical wavelength is slightly stretched so chambers stay broad.
+         */
+        private double caveNoise01(double x, double y, double z) {
+            double s = 1.0 / MOUNTAIN_CAVE_SCALE;
+            double n = 0.72 * RedwoodsField.this.noise.noise3(
+                    (x + this.caveOffX) * s,
+                    (y + this.caveOffY) * s * 0.82,
+                    (z + this.caveOffZ) * s)
+                + 0.28 * RedwoodsField.this.noise.noise3(
+                    (x + this.caveOffX * 1.7 + 17.3) * s * 2.1,
+                    (y + this.caveOffY * 0.7 - 9.1) * s * 2.25,
+                    (z + this.caveOffZ * 1.3 + 5.2) * s * 2.1);
+            return clamp(0.5 + 0.85 * n, 0.0, 1.0);
         }
 
-        /** Returns rock/water material at a world block, or AIR if outside the solid massif or inside a cave. */
+        /** Broad underground pool mask; below poolY only noise-cave pockets inside these patches hold water. */
+        private double poolMask(double x, double z) {
+            return 0.68 * RedwoodsField.this.noise.noise2(
+                    (x + this.poolOffX) * 0.024 + 11.3, (z + this.poolOffZ) * 0.024 - 7.1)
+                + 0.32 * RedwoodsField.this.noise.noise2(
+                    (x - this.poolOffZ) * 0.056 - 4.2, (z + this.poolOffX) * 0.056 + 8.7);
+        }
+
+        /**
+         * Returns rock/water material at a world block, or AIR if outside the solid massif or inside a carved cave.
+         * Caves are the upper tail (density {@link RedwoodsField#MOUNTAIN_CAVE_DENSITY}) of the 3D noise field; they
+         * can break through the hull anywhere, producing an arbitrary number and placement of openings. Below
+         * {@code poolY}, caves only carve in pool-mask patches and only away from the outer rock shell, so water is
+         * enclosed by rock and cannot leak out through low openings.
+         */
         public int materialAt(int x, int y, int z) {
             double px = x + 0.5;
             double py = y + 0.5;
@@ -770,13 +768,19 @@ public final class RedwoodsField {
                 || pz < this.minZ || pz > this.maxZ) {
                 return AIR;
             }
-            if (this.hullSdf(px, py, pz) >= 0.0) {
+            double hull = this.hullSdf(px, py, pz);
+            if (hull >= 0.0) {
                 return AIR;
             }
-            if (this.caveField(px, py, pz) < 0.0) {
-                if (py <= this.poolY) {
+            double cave = this.caveNoise01(px, py, pz);
+            if (py <= this.poolY) {
+                if (hull < -CAVE_WALL_MARGIN && this.poolMask(px, pz) > -0.05
+                    && cave > this.caveThreshold - 0.045) {
                     return WATER;
                 }
+                return this.rockMaterial(x, y, z);
+            }
+            if (cave > this.caveThreshold) {
                 return AIR;
             }
             return this.rockMaterial(x, y, z);

@@ -694,15 +694,18 @@ uses Minecraft's biome tint path and can follow its palette.
     yaw + pitched/rolled ±0.12-0.25 rad) embedded at stepped levels, echoing the layered plateau shelves;
   - primitive SDFs are combined with a polynomial smooth-min (`smoothK=5..7`), boxes have rounded-edge SDF
     (`rounding=1.7`) and a subtle 3D surface undulation (`0.85*noise3`) so silhouettes are softened, not sharp blocks.
-  - Caves: every massif gets one spacious **through-tunnel** across the whole footprint (elliptical cross-section
-    `radH 5..7.2`, `radV 4.1..5.2`, centreline `baseY + 8.0 + 16*t^2`, so floors rise quickly toward the mouths) and a central
-    chamber (`rx ~ 0.36-0.46*radius`, `ry 5.6..7.0`). Cave walls get ±20% 3D-noise irregularity. The chamber/tunnel
-    floor sits below `poolY = baseY + 4.9`, filling a contained cave pool; mouths stay above pool level so water cannot
-    spill. Material function returns `AIR` inside carved cave voids or `WATER` below pool level; top surface rock gets
-    moss/grass/podzol patches; cliff/side strata are horizontally banded stone/tuff/deepslate/mossy cobblestone/andesite.
+  - Caves are free-form 3D noise rather than a fixed tunnel/sphere: `MOUNTAIN_CAVE_SCALE = 26.0` blocks (horizontal
+    wavelength; vertical frequency 0.82x) and `MOUNTAIN_CAVE_DENSITY = 0.46` (upper noise tail carved; remapped
+    `0.5 + 0.85*(0.72*n1 + 0.28*n2)` with a second 2.1x-frequency octave gives broad winding chambers and arbitrary
+    numbers/placements of openings where the noise intersects the mountain hull). Above `poolY = baseY + 5.5` carved
+    noise is `AIR`; below `poolY` only noise pockets inside broad 2D pool-mask patches and at least `CAVE_WALL_MARGIN=4`
+    blocks inside the hull become `WATER`, enclosing cave pools in rock so water cannot leak through low cliff holes.
+    Preview stats on seed 12345: ~36% air, ~2% water of hull voxels. Top surface rock gets moss/grass/podzol patches;
+    cliff/side strata are horizontally banded stone/tuff/deepslate/mossy cobblestone/andesite.
 - Structures empty, no vanilla carvers. Spawn origin searches for dry calm forest within 6 chunk rings.
 - Features: `sonariaworld:redwood_tree` places single-trunk conifers (15-25 high) and giant 2x2-trunk redwoods
-  (24-35 high) from mangrove logs + layered persistent spruce-leaf cones; `sonariaworld:redwood_bush` places small
+  (24-35 high) from mangrove logs + layered persistent spruce-leaf cones (leaf positions use absolute
+  `origin.getY() + y`); `sonariaworld:redwood_bush` places small
   persistent plain/flowering azalea leaf domes. Biome vegetation list also includes vanilla tall grass
   (`patch_tall_grass_2`), taiga grass, large fern, flowers, flowers/mushrooms/pumpkin/sugar cane/berry/firefly bush.
 - Combined biomes: `AllModBiomesBiomeSource` automatically includes `sonariaworld:redwoods`; `CombinedSonariaChunkGenerator`

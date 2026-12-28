@@ -129,12 +129,15 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `RedwoodsField`/`RedwoodsChunkGenerator`): rolling brown-green hills (grass/podzol/moss/coarse/rooted dirt surfaces,
   stone/tuff/deepslate/mossy-cobble strata), organic ponds (`POND_CELL=104`, chance 0.32) with seagrass/lily pads
   placed by generator, and rocky massifs (`MOUNTAIN_CELL=220`, chance 0.46) built from 1-3 tilted rounded vertical
-  cylinders + 2-3 tilted horizontal rounded box slab layers, smooth-unioned (k~5-7) with soft 3D-noise edges. Each
-  massif has a spacious through-tunnel (`radH 5..7.2`, `radV 4.1..5.2`, centerline `baseY+8.0+16*t^2`) crossing to
-  both sides plus a central chamber and contained cave pool at `poolY=baseY+4.9`. Features: vanilla-block
-  `RedwoodTreeFeature` (mangrove logs + persistent spruce cone tiers; single or giant 2x2) and `RedwoodBushFeature`
-  (persistent plain/flowering azalea domes); biome JSON additionally uses vanilla tall grass/fern/flowers/berries/
-  sugar cane/firefly bush and fixed brown-green grass/foliage effects. Seasonal tint is a future layer.
+  cylinders + 2-3 tilted horizontal rounded box slab layers, smooth-unioned (k~5-7) with soft 3D-noise edges. Caves
+  are free-form 3D noise, not fixed tunnels: `MOUNTAIN_CAVE_SCALE=26.0` horizontal wavelength, vertical 0.82x,
+  `MOUNTAIN_CAVE_DENSITY=0.46` upper-tail carve (`0.5+0.85*(0.72*n1+0.28*n2)`, second octave 2.1x), giving arbitrary
+  numbers/placements of openings. Above `poolY=baseY+5.5` carved noise is AIR; below it only noise pockets inside 2D
+  pool-mask patches and at least `CAVE_WALL_MARGIN=4` inside the hull become WATER (contained cave pools). Features:
+  vanilla-block `RedwoodTreeFeature` (mangrove logs + persistent spruce cone tiers; single or giant 2x2; leaf Y uses
+  `origin.getY()+y`) and `RedwoodBushFeature` (persistent plain/flowering azalea domes); biome JSON additionally uses
+  vanilla tall grass/fern/flowers/berries/sugar cane/firefly bush and fixed brown-green grass/foliage effects.
+  Seasonal tint is a future layer.
 - Shared rivers `RiverField`/`RiverCarver`: unbounded warped-noise level-set rivers (`WATER_Y=66`), width noise from
   thin creek (~3 wide) to wide river (~19 wide), noise islands on wide stretches, smooth bank cut/fill in existing
   chunk blocks, forest/desert bank styles, sparse Newton-projected rounded rock bridges (`BRIDGE_CELL=192`, chance
