@@ -2257,6 +2257,34 @@ Supersedes the radius/feature-size notes in 20.8:
     `QuickPoint`; smoke packs `anchor_smoke` (radius300 default 20 checks), `anchor_smoke_r200` (custom preset
     radius200 15 checks).
 
+### 20.10 Less obvious biome shapes + bigger anchor-only Mountains/Floating landmarks (latest)
+
+- **More meandering/organic biome borders:** `AnchorLayout.warp` now uses 5 broad low-frequency layers
+  `44@0.0026, 46@0.0056, 58@0.0105, 40@0.020, 22@0.038` plus 5 fine layers
+  `20@0.058, 15@0.115, 11@0.24, 7@0.52, 4.5@1.10` (previously 4+5 weaker layers). Bigger mid-scale amplitudes produce
+  visible bays/peninsulas/wavy lobes instead of simple rounded Voronoi blobs while keeping the same reference anchor
+  layout and seed-to-seed variation. Low-frequency routing uses the 5 broad layers, block/surface biome lookup uses all
+  10. Seed16 shares: arch 9.59%, volcano 2.35%, floating 1.79%, layered 1.56%, mountains 1.01%, plains 8.27%, redwoods
+  15.54%, sea 46.44%, swamp 4.39%, tundra 9.06%. `AnchorRadiusProbe` seeds 16/12345/99/7 and seeds
+  1/42/777/5045795882071027972 at radii 200/250/300 all 11/11 landmarks present after the stronger warp.
+- **Bigger Mountains mountain + Floating island only in Anchor World:** `AnchorLayout.forcedLandmarkBoost()` returns
+  1.0 when no anchor layout is active (natural generation, `all_biomes`, standalone presets) and ramps 1.0 at minimum
+  radius 200 up to **1.30 at radius 300+**. `MountainsField.computeMassif` multiplies the from-anchor forced massif
+  scale by this boost (only when `forced != null`); `FloatingIslandsField.computeCluster` multiplies the forced
+  cluster's island scale by the boost only on normal (non-fallback) attempts. Natural massifs/clusters elsewhere are
+  unchanged, so this is anchor-world-only and does not alter other presets. Query bounds raised to cover the larger
+  footprints: `MountainsField.MAX_MASSIF_REACH 150 -> 230`, `FloatingIslandsField.MAX_CLUSTER_REACH 76 -> 115`.
+  Seed16 radius300: forced massif plan top rose 100 -> 109 (36 blocks above ground 73, 30% larger linear scale);
+  floating cluster is 30% larger with island top/center around `(97,142,-121)`. 1.45x was tested and rejected because
+  it blocked the floating cluster at seeds 12345/1 (radius300) and min radius200.
+- **Small-pocket floating fallback hardening:** forced floating clusters now try up to 64 attempts total (normal 14,
+  small 14, tiny 36); tiny attempts (>=28) place centers along a deterministic golden-angle spiral within the scaled
+  offset radius instead of random jumps, and tiny main radius minimum lowered to 1.5. Together with the boost ramp this
+  keeps the guaranteed floating cluster present at minimum radius 200 for all tested seeds.
+- **Updated smokes:** default radius300 anchor smoke (`anchor_smoke`, 20 checks) passes with updated floating point
+  `(97,142,-121)` and highland biome point `(47,-210)`; custom radius200 smoke (`anchor_smoke_r200`, 15 checks) passes
+  with updated floating point `(57,119,-83)`; combined `all_biomes` smoke (`smoke_nine_c14`) still all `PROBE_OK`.
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -2357,4 +2385,5 @@ Supersedes the radius/feature-size notes in 20.8:
   `plains_highlands` sub-biomes (excluded from `all_biomes`, which stays 9 biomes). Tundra forced-ridge query margin
   `RIDGE_CELL+310=630` fixes the x=0 ridge slice in small-radius worlds. Default-radius-300 (20 checks) and custom
   radius200 (15 checks) dedicated-server smokes, offline radius probes 200..5000, and combined all_biomes smoke all
-  PROBE_OK. Details in 20.8-20.9.
+  PROBE_OK. Stronger wavy biome warp + anchor-only 1.30x bigger forced Mountains massif / Floating cluster (ramped from
+  min radius 200), full details in 20.8-20.10.

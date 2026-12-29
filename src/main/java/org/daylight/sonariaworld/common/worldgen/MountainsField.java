@@ -56,7 +56,7 @@ public final class MountainsField {
 
     private static final ConcurrentHashMap<Long, MountainsField> RAW_SAMPLERS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, MountainsField> COMBINED_FEATURE_FIELDS = new ConcurrentHashMap<>();
-    private static final double MAX_MASSIF_REACH = 150.0;
+    private static final double MAX_MASSIF_REACH = 230.0;
     private static final double MAX_CRAG_REACH = 56.0;
     private static final double BORDER_CLEARANCE = 24.0;
 
@@ -252,7 +252,8 @@ public final class MountainsField {
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
-            double featureScale = AnchorLayout.featureScale();
+            double featureScale = AnchorLayout.featureScale()
+                * (forced != null ? AnchorLayout.forcedLandmarkBoost() : 1.0);
             double scale = (0.92 + rng.nextDouble() * 0.42) * (0.92 + 0.20 * rugged) * featureScale;
             int type = rng.nextInt(4);
             double preReach = 95.0 * scale;

@@ -98,7 +98,7 @@ public final class FloatingIslandsField {
     private static final ConcurrentHashMap<Long, FloatingIslandsField> COMBINED_FEATURE_FIELDS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, FloatingIslandsField> COMBINED_OCEAN_FIELDS = new ConcurrentHashMap<>();
     private static final ThreadLocal<double[]> OCEAN_WEIGHTS = ThreadLocal.withInitial(() -> new double[7]);
-    private static final double MAX_CLUSTER_REACH = 76.0;
+    private static final double MAX_CLUSTER_REACH = 115.0;
     private static final double MAX_REEF_REACH = 22.0;
     private static final double BORDER_CLEARANCE = 22.0;
 
@@ -541,23 +541,32 @@ public final class FloatingIslandsField {
         if (forced == null && rng.nextDouble() > chance) {
             return null;
         }
-        int attempts = forced != null ? 40 : (nearMountains ? 26 : 14);
+        int attempts = forced != null ? 64 : (nearMountains ? 26 : 14);
         for (int attempt = 0; attempt < attempts; attempt++) {
             // Near-mountain cells (and small custom-radius worlds) get extra fallback attempts with smaller
             // solo-ish islets so narrow coastal water pockets still receive floating islands.
             boolean fallbackSmall = (nearMountains && attempt >= 16) || (forced != null && attempt >= 14);
             boolean tinySmall = forced != null && attempt >= 28;
             boolean forcedSmall = forced != null && fallbackSmall;
-            double featureScale = AnchorLayout.featureScale();
+            double featureScale = AnchorLayout.featureScale()
+                * (forced != null && !fallbackSmall ? AnchorLayout.forcedLandmarkBoost() : 1.0);
             double cx;
             double cz;
             if (forced != null) {
                 cx = forced[0];
                 cz = forced[1];
                 if (forcedSmall) {
-                    double off = (tinySmall ? 28.0 : 18.0) * Math.max(featureScale, 0.50);
-                    cx += (rng.nextDouble() * 2.0 - 1.0) * off;
-                    cz += (rng.nextDouble() * 2.0 - 1.0) * off;
+                    double off = (tinySmall ? 28.0 : 18.0) * Math.max(AnchorLayout.featureScale(), 0.50);
+                    if (tinySmall) {
+                        int k = attempt - 28;
+                        double rr = off * Math.sqrt((k + 0.5) / 36.0);
+                        double aa = k * 2.399963229728653;
+                        cx += Math.cos(aa) * rr;
+                        cz += Math.sin(aa) * rr;
+                    } else {
+                        cx += (rng.nextDouble() * 2.0 - 1.0) * off;
+                        cz += (rng.nextDouble() * 2.0 - 1.0) * off;
+                    }
                 }
             } else {
                 cx = cellX * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
@@ -571,7 +580,7 @@ public final class FloatingIslandsField {
             }
             double mainR = tinySmall ? 4.5 + rng.nextDouble() * 3.0
                 : (fallbackSmall ? 8.5 + rng.nextDouble() * 5.0 : 12.0 + rng.nextDouble() * 11.0);
-            mainR = Math.max(tinySmall ? 2.2 : 3.2, mainR * featureScale);
+            mainR = Math.max(tinySmall ? 1.5 : 3.2, mainR * featureScale);
             int mainTop = 108 + rng.nextInt(42);
             double mainDepth = Math.max(4.0,
                 (16.0 + rng.nextDouble() * Math.min(38.0, Math.max(5.0, mainTop - 88.0))) * featureScale);

@@ -22,6 +22,10 @@ public final class AnchorLayout {
     public static final double DEFAULT_RADIUS = 300.0;
     public static final double MIN_RADIUS = 200.0;
     public static final double MAX_RADIUS = 5000.0;
+    /** Extra size multiplier for the guaranteed anchor-world Mountains massif (only the forced massif). */
+    public static final double FORCED_MOUNTAIN_BOOST = 1.30;
+    /** Extra size multiplier for the guaranteed anchor-world Floating Islands cluster (only non-fallback attempts). */
+    public static final double FORCED_FLOATING_BOOST = 1.30;
     /** Smooth outer coast ramp width inside the ragged circular coast (blocks, scaled with radius). */
     public static final double OUTER_COAST_WIDTH = 45.0;
     /** Ragged coast base radius before multi-octave noise (blocks, scaled with radius). */
@@ -169,6 +173,19 @@ public final class AnchorLayout {
             return 1.0;
         }
         return Math.max(0.08, Math.min(1.0, layout.scale()));
+    }
+
+    /**
+     * Extra boost for the anchor-world Mountains massif and Floating Islands cluster. The boost ramps in from 1.0 at
+     * the minimum radius 200 up to 1.30 at radius 300+, so tiny worlds keep enough room for both guaranteed landmarks.
+     */
+    public static double forcedLandmarkBoost() {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout == null) {
+            return 1.0;
+        }
+        double t = Math.max(0.0, Math.min(1.0, (layout.scale() - MIN_RADIUS / WORLD_RADIUS) / (0.30 - MIN_RADIUS / WORLD_RADIUS)));
+        return 1.0 + (FORCED_MOUNTAIN_BOOST - 1.0) * t;
     }
 
     public static AnchorLayout create(long seed) {
@@ -339,27 +356,29 @@ public final class AnchorLayout {
         double cz = z / this.scale;
         // Multi-octave domain warp: broad lobes plus progressively finer ragged hooks/notches on every biome border.
         double wx = cx
-            + 22.0 * this.noise.noise2(cx * 0.0031 + 11.3, cz * 0.0031 - 7.9)
-            + 15.0 * this.noise.noise2(cx * 0.0071 - 4.2, cz * 0.0071 + 6.1)
-            + 11.0 * this.noise.noise2(cx * 0.016 + 9.2, cz * 0.016 - 3.6)
-            + 8.0 * this.noise.noise2(cx * 0.036 - 6.4, cz * 0.036 + 4.7);
+            + 44.0 * this.noise.noise2(cx * 0.0026 + 11.3, cz * 0.0026 - 7.9)
+            + 46.0 * this.noise.noise2(cx * 0.0056 - 4.2, cz * 0.0056 + 6.1)
+            + 58.0 * this.noise.noise2(cx * 0.0105 + 9.2, cz * 0.0105 - 3.6)
+            + 40.0 * this.noise.noise2(cx * 0.020 - 6.4, cz * 0.020 + 4.7)
+            + 22.0 * this.noise.noise2(cx * 0.038 + 7.7, cz * 0.038 - 9.1);
         double wz = cz
-            + 22.0 * this.noise.noise2(cx * 0.0031 - 5.7, cz * 0.0031 + 13.4)
-            + 15.0 * this.noise.noise2(cx * 0.0071 + 9.2, cz * 0.0071 - 3.6)
-            + 11.0 * this.noise.noise2(cx * 0.016 - 7.1, cz * 0.016 + 8.3)
-            + 8.0 * this.noise.noise2(cx * 0.036 + 3.8, cz * 0.036 - 5.2);
+            + 44.0 * this.noise.noise2(cx * 0.0026 - 5.7, cz * 0.0026 + 13.4)
+            + 46.0 * this.noise.noise2(cx * 0.0056 + 9.2, cz * 0.0056 - 3.6)
+            + 58.0 * this.noise.noise2(cx * 0.0105 - 7.1, cz * 0.0105 + 8.3)
+            + 40.0 * this.noise.noise2(cx * 0.020 + 3.8, cz * 0.020 - 5.2)
+            + 22.0 * this.noise.noise2(cx * 0.038 - 2.9, cz * 0.038 + 6.8);
         if (fine) {
             // Extra fine ragged layers (all-biomes style): large notches/bays plus small jagged hooks on every border.
-            wx += 12.0 * this.noise.noise2(cx * 0.055 + 2.8, cz * 0.055 - 8.2)
-                + 9.0 * this.noise.noise2(cx * 0.11 - 7.7, cz * 0.11 + 1.9)
-                + 6.5 * this.noise.noise2(cx * 0.24 + 4.4, cz * 0.24 - 6.1)
-                + 4.5 * this.noise.noise2(cx * 0.52 - 1.8, cz * 0.52 + 8.3)
-                + 3.0 * this.noise.noise2(cx * 1.10 + 9.6, cz * 1.10 - 3.7);
-            wz += 12.0 * this.noise.noise2(cx * 0.055 - 6.4, cz * 0.055 + 4.7)
-                + 9.0 * this.noise.noise2(cx * 0.11 + 5.1, cz * 0.11 - 8.6)
-                + 6.5 * this.noise.noise2(cx * 0.24 - 3.2, cz * 0.24 + 7.5)
-                + 4.5 * this.noise.noise2(cx * 0.52 + 6.9, cz * 0.52 - 2.4)
-                + 3.0 * this.noise.noise2(cx * 1.10 - 8.3, cz * 1.10 + 5.4);
+            wx += 20.0 * this.noise.noise2(cx * 0.058 + 2.8, cz * 0.058 - 8.2)
+                + 15.0 * this.noise.noise2(cx * 0.115 - 7.7, cz * 0.115 + 1.9)
+                + 11.0 * this.noise.noise2(cx * 0.24 + 4.4, cz * 0.24 - 6.1)
+                + 7.0 * this.noise.noise2(cx * 0.52 - 1.8, cz * 0.52 + 8.3)
+                + 4.5 * this.noise.noise2(cx * 1.10 + 9.6, cz * 1.10 - 3.7);
+            wz += 20.0 * this.noise.noise2(cx * 0.058 - 6.4, cz * 0.058 + 4.7)
+                + 15.0 * this.noise.noise2(cx * 0.115 + 5.1, cz * 0.115 - 8.6)
+                + 11.0 * this.noise.noise2(cx * 0.24 - 3.2, cz * 0.24 + 7.5)
+                + 7.0 * this.noise.noise2(cx * 0.52 + 6.9, cz * 0.52 - 2.4)
+                + 4.5 * this.noise.noise2(cx * 1.10 - 8.3, cz * 1.10 + 5.4);
         }
         out[0] = wx * this.scale;
         out[1] = wz * this.scale;

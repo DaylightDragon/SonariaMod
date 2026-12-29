@@ -827,8 +827,8 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   complex); large Arch Desert center/lower-right (4 sites) containing both Arch lakes (oasis ~(470,70) and "Ozero"
   ~(760,-270), scaled); upper-left `sea` inlet (3 sites), Swamp left (2), Volcano far-left, Redwoods lower-left/center
   (4 + lower-right placeholder), Tundra bottom (3 forced ridges), Floating center-right (1 forced cluster); +/-10
-  jitter; 4 broad + 5 fine warp layers + 9-layer ragged coast (`OUTER_COAST_BASE=968`, clamp now **0.92R..1.02R**
-  scaled). **Tundra x=0 slice fix:** forced Tundra anchors can collide in one 320-cell at small radii and get
+  jitter; 5 broad + 5 fine stronger meandering warp layers (`44/46/58/40/22` low amps, `20/15/11/7/4.5` fine) +
+  9-layer ragged coast (`OUTER_COAST_BASE=968`, clamp now **0.92R..1.02R** scaled). **Tundra x=0 slice fix:** forced Tundra anchors can collide in one 320-cell at small radii and get
   remapped to a neighbor cell; `TundraField.RIDGE_QUERY_MARGIN` increased from 310 to **RIDGE_CELL+310=630** so all
   chunks around the real ridge center see the remapped cell (verified seed `5045795882071027972` radius600 continuous
   across x=0). **Plains sub-biomes:** `PlainsSubBiomes` adds `plains_grove` (lush dense `plains_grove_tree` count4,
@@ -842,13 +842,18 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   after delegates/RiverCarver before border surface override carves 2 Arch lakes + central river (`AnchorWaterPlan`
   cache key `(seed, radius)`, scaled widths). Combined generator binds seed+radius (`anchorRadius()`) in
   createState/buildTerrain/getBaseColumn, canonicalizes sub-biome paths, handles `"sea"` route/surface/ocean, origin
-  (0,0). Probes: `AnchorRadiusProbe` seeds 16/12345/99/7/5045795882071027972 etc radii 200/300 all 11/11; seed16
+  (0,0). Anchor-only landmark boost: `AnchorLayout.forcedLandmarkBoost()` = 1.0 without anchor layout / at radius200,
+  ramps to **1.30 at radius300+**, applied only to forced Mountains massif scale and forced Floating cluster normal
+  attempts (natural/all_biomes untouched); `MAX_MASSIF_REACH=230`, `MAX_CLUSTER_REACH=115`; tiny floating fallback uses
+  deterministic golden-angle spiral offsets and minR1.5 (64 forced attempts). Probes: `AnchorRadiusProbe` seeds
+  16/12345/99/7/1/42/777/5045795882071027972 radii 200/250/300 all 11/11; seed16
   radii 600/1000/1500/3000/5000 all 11/11 (radius150 occasionally misses floating -> min200). Default radius300
-  dedicated-server smoke (`smoke_packs/anchor_smoke`, **20 checks all PROBE_OK**: 2 scaled Plains structures, massif,
-  volcano, plateau, floating island, 3 Tundra ridges, 2 lakes, river, inner/floating/outer sea, biome checks
-  `plains_highlands` (-100,-195), `plains_grove` (-115,-250), `plains` meadow (-49,-230)); custom radius200 smoke
-  (`anchor_smoke_r200`, 15 checks all PROBE_OK); combined all_biomes smoke (`smoke_nine_c13`) all PROBE_OK; Tundra
+  dedicated-server smoke (`smoke_packs/anchor_smoke`, **20 checks all PROBE_OK**: 2 scaled Plains structures, massif
+  top (140,109,-83), volcano, plateau, floating island (97,142,-121), 3 Tundra ridges, 2 lakes, river,
+  inner/floating/outer sea, biome checks `plains_highlands` (47,-210), `plains_grove` (-115,-250), `plains` meadow
+  (-49,-230)); custom radius200 smoke (`anchor_smoke_r200`, 15 checks all PROBE_OK, floating (57,119,-83)); combined
+  all_biomes smoke (`smoke_nine_c14`) all PROBE_OK; Tundra
   cut probe continuous across x=0 for bug seed/radius600; `HighlandProbe` seed16 radius300 highland rock31.0%.
-  Full details docs/WORLDGEN.md 20.8-20.9.
+  Full details docs/WORLDGEN.md 20.8-20.10.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.
