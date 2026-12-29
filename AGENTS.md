@@ -700,5 +700,42 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `CoastProbe`, `MountainsVoxelRender`, `IslandsVoxelRender`. Smoke (seed16): standalone mountains
   (`smoke_packs/mountains_standalone`) and floating_islands (`islands_standalone`, includes forced tree/bush features)
   and combined all_biomes (`combined_nine`) all PROBE_OK with no errors/warnings; combined smoke coords in docs 20.3.
+- **Layout/coast/reef polish pass (latest, supersedes stale numbers above):** `BiomeBorderField` now supports explicit
+  layout control: `centerRadius(index)` sets biome share (floating .42 large, volcano .66 small, default .58) and
+  `ringSlot(index,count)` sets angular order/neighbours. For 9 biomes ring order is
+  arch - volcano - layered - plains - redwoods - swamp - tundra - mountains - floating_islands - arch (ocean borders
+  Mountains + Arch; Plains no longer borders Mountains). Shares: arch 8.6%, volcano 5.3%, floating 24.4%, layered
+  12.2%, mountains 7.0%, plains 11.8%, redwoods 10.9%, swamp 8.9%, tundra 10.8%. All non-ocean `lowSpecialWeights`
+  groups now normalize `gap=d2-d1` by fixed `4*CENTER_RADIUS*sin(pi/count)` instead of local `2*len` (removed
+  Voronoi-corner height jumps/terrace bands near triple borders); `lowGap(x,z)` public probe helper. Ocean group weight
+  is now real-block coast distance: `distBlocks=(dist2-dist1)/|grad(dist2-dist1)|` from smooth low-frequency climate
+  gradient, smoothstepped over `OCEAN_COAST_WIDTH=110` with boost `1-(1-s)^2`; water ~11.1% of all columns (~45% of
+  ocean low-biome region). `CombinedSonariaChunkGenerator` routes **every chunk overlapping ocean region**
+  (`FloatingIslandsField.chunkUsesOcean`, 5x5 samples `oceanWeight>0.002`, `oceanRegionRouteCache`) to floating delegate
+  and skips border surface override for floating chunks. Dry ocean columns use `coastalGroundMaterial`: underwater
+  sand/gravel/clay/sandstone, beach at `groundTop<=WATER_Y+3`, lush grass/moss/podzol/coarse meadow above; ocean-region
+  chunks get biome trees/bushes/flowers on dry coast; generator seagrass density .085. Reefs: `REEF_CELL=144`,
+  `REEF_CHANCE=.36`, 8 attempts jitter +/-28, `MAX_REEF_REACH=22` (observed 14.2), 230 reefs / 144 peeking in 61x61
+  cells (was 79). Reef shape = 1-3 narrow spires (`topR 1.5..3.2`, `bottomScale .86..1.20`, no giant seabed cone) +
+  small head cap; material ids now 33 adding `SANDSTONE=31`, `DARK_PRISMARINE=32`; `reefMaterial` uses 3D-ish x,y,z
+  patch noise (no vertical stripes): mostly stone/sandstone/gravel/tuff/prismarine/dark prismarine, 2.2% sea lantern,
+  coral blocks only top 1-3 layers in patches, exposed islet caps sand/sandstone/stone + sparse coral. Island density:
+  `ISLAND_CHANCE=.68` base, `REEF_CELL` as above, `ISLAND_CELL=176`; `nearMountains` ring samples 180/350/540 blocks
+  around cell centre -> chance 1.0, 26 attempts (16 normal + 10 smaller fallback mainR 8.5..13.5 islets), satellite .88,
+  tinies 2-3 (vs far chance .68, 14 attempts, satellite .55, tinies 1-2). 61x61 scan: near 690 cells/366 sea -> 175
+  clusters (47.8% sea), avg 4.16 islands/0.56 bridges; far 371/172 -> 59 clusters (34.3%), avg 3.44/0.44. Standalone
+  41x41: 1155 clusters, 513 bridges, 483 ponds+falls, max cluster reach 68.4, island 42.3. Mountains polish: base
+  rugged amp `3.5 + 8.0*r + 2.0*r^2` around `73.5+1.0*r`, max reach 137/top 219; `mountains.json` now same lush shared
+  vegetation list as plains + `forest_rock`, `mountains_tree` count2+rarity2. Latest smoke (seed16, all PROBE_OK):
+  standalone mountains coords `(-164,145,-101)` stone top, `(-185,84,-104)` stone body, cave `(-187,92,-103)`, grass
+  `(-191,85,-95)`, snow `(-172,117,-104)`, ground `(-100,74,-42)`; standalone islands unchanged island/pond/fall/bridge
+  coords except reef top `(82,65,70)` stone; combined mountains `(-130,174,718)` snow, `(-158,82,714)` mossy cobble,
+  cave `(-159,92,721)`, grass `(-162,90,714)`, snow `(-158,90,724)`, ground `(-63,74,771)`; combined island cluster
+  cell(2,-6) center `(453,-977)`: grass `(428,113,-1010)`, body solid `(437,100,-974)`, cave air `(436,104,-974)`, pond
+  `(454,112,-980)` water, fall `(454,87,-981)` water, bridge `(466,119,-961)` spruce planks, fence `(462,118,-963)`,
+  lantern `(462,119,-963)`, sea `(537,62,-977)`, water below island `(453,62,-977)`, coast grass `(390,72,-1075)`,
+  coast sand `(390,63,-1015)`, coast water `(390,62,-1040)`, reef coral top `(193,66,-641)` horn coral, dark prismarine
+  `(193,51,-642)`, sandstone `(193,56,-642)`. Details: docs/WORLDGEN.md 20.4. Temp probes: `OceanGapProbe`,
+  `OceanCandidateProbe`, `OceanLineProbe`, `MountainIslandProbe`, `CoastSmokeFind`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

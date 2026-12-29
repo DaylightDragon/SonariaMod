@@ -93,6 +93,8 @@ public final class FloatingIslandsChunkGenerator extends ChunkGenerator {
         states[FloatingIslandsField.PLANKS] = Blocks.SPRUCE_PLANKS.defaultBlockState();
         states[FloatingIslandsField.PLANKS_DARK] = Blocks.DARK_OAK_PLANKS.defaultBlockState();
         states[FloatingIslandsField.STONE_BRICKS] = Blocks.STONE_BRICKS.defaultBlockState();
+        states[FloatingIslandsField.SANDSTONE] = Blocks.SANDSTONE.defaultBlockState();
+        states[FloatingIslandsField.DARK_PRISMARINE] = Blocks.DARK_PRISMARINE.defaultBlockState();
         return states;
     }
 
@@ -341,7 +343,7 @@ public final class FloatingIslandsChunkGenerator extends ChunkGenerator {
                         BlockState floor = getBlock(chunk, sections, lx, plan.groundTop(), lz);
                         if (isSeaFloorPlantable(floor)
                             && getBlock(chunk, sections, lx, plan.groundTop() + 1, lz).is(Blocks.WATER)
-                            && roll(seed ^ 0x5EA61A55L, x, plan.groundTop(), z) < 0.045) {
+                            && roll(seed ^ 0x5EA61A55L, x, plan.groundTop(), z) < 0.085) {
                             setBlock(chunk, sections, lx, plan.groundTop() + 1, lz, SEAGRASS);
                         }
                     }

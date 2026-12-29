@@ -1884,6 +1884,88 @@ Two new independent biomes were added, each with its own preset and shell/biome 
     lantern `(775,124,-778)`, sea `(878,62,-788)`, water below island `(786,62,-788)`, reef top `(275,66,851)`
     horn coral block. No server errors/warnings; feature-order cycle checks clean.
 
+### 20.4 Layout control, mountain-adjacent island density, coastal/reef polish (latest)
+
+Feedback pass after the 9-biome introduction:
+
+- **Biome size and neighbour control (`BiomeBorderField`)**:
+  - Size/share is controlled by the climate-space centre radius (`centerRadius(index)`): closer to the climate origin
+    claims a bigger Voronoi share. Current radii: `CENTER_RADIUS=0.58`, `VOLCANO_CENTER_RADIUS=0.66` (smaller volcano),
+    `FLOATING_CENTER_RADIUS=0.42` (larger ocean).
+  - Proximity/adjacency is controlled by `ringSlot(index,count)`: for 9 biomes the custom ring order is
+    `arch_desert(0) - extinct_volcano(1) - layered_plateau_desert(2) - plains(3) - redwoods(4) - swamp(5) -
+    tundra(6) - mountains(7) - floating_islands(8)`. This makes Floating Islands share its main border with Mountains
+    (and Arch Desert), and moves Plains away from Mountains (Plains now neighbours Layered Plateau and Redwoods).
+    Measured low-biome grid shares (80x80 climate grid): arch 8.6%, volcano 5.3%, floating 24.4%, layered 12.2%,
+    mountains 7.0%, plains 11.8%, redwoods 10.9%, swamp 8.9%, tundra 10.8%.
+  - All non-ocean terrain blend groups now use a continuous `gap = d2 - d1` normalized by the fixed layout constant
+    `4*CENTER_RADIUS*sin(pi/count)` instead of dividing by the local `2*len` (which jumped whenever the second-nearest
+    biome changed at a Voronoi corner). This removes cliff/terrace-band height discontinuities near triple borders (the
+    weird stepped Plains-near-mountain terrain). `public static double lowGap(x,z)` exposes the continuous gap for
+    probes/tools.
+- **Mountains foothills polish**:
+  - `rawBaseHeight` ruggedness amplitude reduced to `3.5 + 8.0*r + 2.0*r^2` around `73.5 + 1.0*r` (gentler rolling
+    alpine meadow, fewer step stripes around massifs). Max observed massif reach 137.0 (<150), crag 36.7 (<56), peak
+    `topEstimate=219`.
+  - `mountains.json` now matches the lush Plains surface detail: stage 2 includes `minecraft:forest_rock`, stage 9 uses
+    the same shared flower/tall-grass/fern/mushroom/pumpkin/sugar-cane/firefly/berry feature order with
+    `sonariaworld:mountains_tree`; `mountains_tree.json` is count 2 + rarity_filter 2 (avg ~1 tree attempt/chunk like
+    plains, failing on bare rock/snow), so mountain coasts/foothills are not sparse or barren.
+- **Ocean terrain weight and coastal generation**:
+  - Ocean group weight now uses a **real-block coast distance** derived from the smooth low-frequency climate gap and
+    its gradient: `distBlocks = (dist2 - dist1) / |grad(dist2 - dist1)|`, then smoothstep over
+    `OCEAN_COAST_WIDTH=110.0` blocks with a mild boost `1-(1-s)^2`. This gives one uniform gentle coast profile
+    everywhere (no climate-gradient pinched cliffs and no Voronoi-corner jumps); sea floor stays 37..59 and water fills
+    to `WATER_Y=62`, ~11.1% of all columns (~45% of the 24.4% floating-islands low-biome region).
+  - Dry columns inside the ocean region are no longer barren sand/gravel or foreign-striped rock:
+    `FloatingIslandsField.coastalGroundMaterial` paints ocean floor sand/gravel/clay/sandstone below sea level, a
+    sand/gravel/sandstone beach at/just above sea level (`groundTop <= WATER_Y+3`), and a lush grass/moss/podzol/
+    coarse-dirt meadow with soil/stone sublayers above that. Actual biome features (floating_tree/floating_bush/
+    flowers/tall grass/ferns/etc.) decorate these coastal meadows naturally.
+  - Combined routing now routes **every chunk overlapping the smooth ocean region** (`chunkUsesOcean`, 5x5 samples of
+    `oceanWeight > 0.002`) to the floating delegate (`oceanRegionRouteCache`; priority volcano core > tundra ridge >
+    plateau footprint > volcano ridge > mountains footprint > floating ocean region/island footprints > plains > low
+    biome), in both `buildTerrain` and `getBaseColumn`. `applyBorderSurfaceOverride` is skipped for floating-islands
+    chunks so foreign jagged-biome palettes never repaint coastal slopes (old orange/white/grey crater stripes).
+    `applyCombinedOceanFill` remains as fallback for any foreign chunk with a small ocean-weight edge.
+  - Generator decor: seagrass density raised to 8.5% of suitable sea-floor columns; hanging roots/shroomlights and bridge
+    lamp posts unchanged. Ocean border test blocks now verify grass coast, beach sand and sea water.
+- **Island density near Mountains** (`FloatingIslandsField.nearMountains`):
+  - Cells within ring samples 180/350/540 blocks of a Mountains low-biome cell get `chance = 1.0` (vs 0.68 elsewhere),
+    26 attempts (16 normal + 10 fallback attempts using smaller 8.5..13.5-radius islets so narrow coastal water still
+    receives islands, vs 14 attempts elsewhere), satellite chance 0.88 (vs 0.55) and 2-3 tiny islets (vs 1-2).
+  - 61x61 combined cell scan: near-mountain ocean cells 690 (sea 366) -> 175 clusters (47.8% of sea cells), avg 4.16
+    islands and 0.56 bridges per cluster; far cells 371 (sea 172) -> 59 clusters (34.3%), avg 3.44 islands / 0.44
+    bridges. Combined with the Mountains-Floating border adjacency, islands visibly cluster along mountain coasts.
+  - Standalone 41x41 scan: 1155 clusters, 513 bridges, 483 ponds+waterfalls, max cluster reach 68.4 (<76), max island
+    reach 42.3.
+- **Compact reefs and familiar palette**:
+  - Reefs are now much more numerous but compact: `REEF_CELL=144`, `REEF_CHANCE=0.36`, 8 attempts jitter +/-28,
+    `MAX_REEF_REACH=22` (observed 14.2). 61x61 combined cells contain 230 reefs (144 peeking above water), up from 79.
+  - Geometry no longer pulls a huge cone mound from the sea floor: 1-3 narrow near-vertical coral/rock spires
+    (radius 1.5..3.2, `bottomScale 0.86..1.20`, from sea floor to top 58..61 submerged or 63..66 peeking) + a small
+    rounded coral head cap, optional short side knob and optional tiny disc ledge; only 0-1 small undercut cuts.
+  - Palette: two new material ids `SANDSTONE=31`, `DARK_PRISMARINE=32` (`MATERIAL_COUNT=33`, mapped in generator and
+    temp renderer). `reefMaterial` uses 3D-ish patch noise (x,y,z) so no vertical single-colour stripes: mostly
+    stone/sandstone/gravel/tuff with prismarine/dark prismarine patches and sparse sea lanterns (2.2%), coral blocks
+    only on the top 1-3 layers in patches; exposed islet caps are mostly sand/sandstone/stone with sparse coral crust.
+- **Updated dedicated-server smoke (seed 16, all PROBE_OK, no errors/warnings)**:
+  - Standalone `sonariaworld:mountains`: top `(-164,145,-101)` stone, body `(-185,84,-104)` stone, cave air
+    `(-187,92,-103)`, grass ledge `(-191,85,-95)`, snow cap `(-172,117,-104)`, ground `(-100,74,-42)` grass.
+  - Standalone `sonariaworld:floating_islands`: unchanged island/pond/waterfall/bridge checks, reef top now
+    `(82,65,70)` stone; forced tree at `(100,181,100)` oak log, bush at `(104,181,100)` flowering azalea leaves.
+  - Combined `sonariaworld:all_biomes`: Mountains coordinates `(-130,174,718)` snow top, `(-158,82,714)` mossy cobble
+    body, `(-159,92,721)` cave air, `(-162,90,714)` grass ledge, `(-158,90,724)` snow ledge, `(-63,74,771)` ground
+    grass; island cluster cell(2,-6) center `(453,-977)`: grass `(428,113,-1010)`, body solid `(437,100,-974)`, cave
+    `(436,104,-974)` air, pond `(454,112,-980)` water, waterfall `(454,87,-981)` water, bridge `(466,119,-961)`
+    spruce planks, fence `(462,118,-963)` oak fence, lantern `(462,119,-963)`, sea `(537,62,-977)` water, water below
+    island `(453,62,-977)`, coastal grass `(390,72,-1075)`, beach sand `(390,63,-1015)`, coastal water
+    `(390,62,-1040)`; reef at `(198,-640)`: coral top `(193,66,-641)` horn coral block, `(193,51,-642)` dark prismarine,
+    `(193,56,-642)` sandstone.
+  - New temp probes/renderers: `OceanGapProbe`, `OceanCandidateProbe`, `OceanLineProbe`, `MountainIslandProbe`,
+    `CoastSmokeFind`, updated `IslandsVoxelRender` colors; smoke packs `mountains_standalone`, `islands_standalone`,
+    `combined_nine` updated in archpreview.
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -1941,3 +2023,12 @@ Two new independent biomes were added, each with its own preset and shell/biome 
   `/sonaria worldgen floating|reef`. Layout is now 9 sorted dynamic biomes (all previous combined shares/centres moved);
   verified by probes/renders and standalone mountains, standalone floating_islands and combined all_biomes dedicated-server
   smoke tests (all PROBE_OK); details in section 20.3 above.
+- Layout/visual polish pass: custom 9-biome ring order puts Floating Islands next to Mountains and Arch (Plains no longer
+  borders Mountains); continuous gap normalization for all terrain blend weights removes Voronoi-corner cliff bands;
+  Mountains base made gentler with lush Plains-style forest_rock/tree/vegetation and gentler `mountains_tree` (count 2 /
+  rarity 2); ocean weight switched to real-block coast distance (110-block uniform beach ramp) with boosted ramp, dry
+  ocean-region columns use a beach/lush coastal-meadow palette + biome features, all ocean-region chunks route to the
+  floating delegate and skip border surface override; island cluster chance/attempts/fallback small islets boosted near
+  Mountains (near 175/366 vs far 59/172 sea cells); reefs made ~3x more common (cell 144 chance .36) as compact narrow
+  coral/rock spires (max reach 14.2, no giant seabed mound) with a familiar stone/sandstone/prismarine/dark-prismarine +
+  coral-cap palette (added material ids 31/32); smoke tests updated and all passing; details in section 20.4 above.

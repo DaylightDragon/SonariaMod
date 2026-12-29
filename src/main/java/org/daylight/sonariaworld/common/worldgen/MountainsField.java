@@ -153,8 +153,8 @@ public final class MountainsField {
         double medium = this.fbm2(wx * 0.0140 - 4.6, wz * 0.0140 + 9.1, 2);
         double detail = this.noise.noise2(wx * 0.045 + 2.7, wz * 0.045 - 6.3);
         double rugged = this.ruggedness(wx, wz);
-        double amp = 4.5 + 11.5 * rugged + 3.0 * rugged * rugged;
-        return 74.0 + 1.5 * rugged + amp * (0.58 * macro + 0.29 * medium + 0.13 * detail);
+        double amp = 3.5 + 8.0 * rugged + 2.0 * rugged * rugged;
+        return 73.5 + 1.0 * rugged + amp * (0.58 * macro + 0.29 * medium + 0.13 * detail);
     }
 
     private double fbm2(double x, double z, int octaves) {

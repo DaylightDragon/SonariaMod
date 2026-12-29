@@ -82,6 +82,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ConcurrentHashMap<Long, Boolean> plainsRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> mountainsRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> floatingRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> oceanRegionRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, LayeredPlateauField> layeredRouteFields = new ConcurrentHashMap<>();
 
     private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, PlainsField plains,
@@ -182,10 +183,11 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             && this.intersectsVolcanoRidgeCoreCached(seed, minX, minZ);
         boolean mountainRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
             && this.intersectsMountainsRouteCached(seed, minX, minZ);
-        boolean islandRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
-            && this.intersectsFloatingRouteCached(seed, minX, minZ);
+        boolean floatingRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
+            && (this.intersectsOceanRegionCached(seed, minX, minZ)
+                || this.intersectsFloatingRouteCached(seed, minX, minZ));
         boolean plainsRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
-            && !islandRoute && this.intersectsPlainsRouteCached(seed, minX, minZ);
+            && !floatingRoute && this.intersectsPlainsRouteCached(seed, minX, minZ);
         final String routePath;
         if (volcanoSite) {
             routePath = "extinct_volcano";
@@ -197,7 +199,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             routePath = "extinct_volcano";
         } else if (mountainRoute) {
             routePath = "mountains";
-        } else if (islandRoute) {
+        } else if (floatingRoute) {
             routePath = "floating_islands";
         } else if (plainsRoute) {
             routePath = "plains";
@@ -307,7 +309,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             route = "extinct_volcano";
         } else if (this.intersectsMountainsRouteCached(seed, chunkMinX, chunkMinZ)) {
             route = "mountains";
-        } else if (this.intersectsFloatingRouteCached(seed, chunkMinX, chunkMinZ)) {
+        } else if (this.intersectsOceanRegionCached(seed, chunkMinX, chunkMinZ)
+            || this.intersectsFloatingRouteCached(seed, chunkMinX, chunkMinZ)) {
             route = "floating_islands";
         } else if (this.intersectsPlainsRouteCached(seed, chunkMinX, chunkMinZ)) {
             route = "plains";
@@ -398,6 +401,19 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return result;
     }
 
+    /** Cached chunk-level test for any ocean-region portion (including natural dry coastal slopes). */
+    private boolean intersectsOceanRegionCached(long seed, int chunkMinX, int chunkMinZ) {
+        long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.oceanRegionRouteCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        boolean result = FloatingIslandsField.chunkUsesOcean(seed, chunkMinX, chunkMinZ,
+            chunkMinX + 15, chunkMinZ + 15);
+        this.oceanRegionRouteCache.put(key, result);
+        return result;
+    }
+
     /** Cached chunk-level test for an accepted combined Floating Islands cluster/reef footprint overlapping this chunk. */
     private boolean intersectsFloatingRouteCached(long seed, int chunkMinX, int chunkMinZ) {
         long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
@@ -445,6 +461,11 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
      * patch a real biome patch (the 4x4 feature/biome cells approximate the same contour around their centres).
      */
     private boolean[][] applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath, long seed) {
+        if ("floating_islands".equals(chunkBiomePath)) {
+            // Ocean-biome chunks keep their own continuous coastal/beach/meadow palette; repainting jagged foreign
+            // biome patches here used to create striped coastal craters at the ocean border.
+            return null;
+        }
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();

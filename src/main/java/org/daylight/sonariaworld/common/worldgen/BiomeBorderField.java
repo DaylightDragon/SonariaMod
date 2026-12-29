@@ -35,9 +35,8 @@ public final class BiomeBorderField {
     private static final double VOLCANO_CENTER_RADIUS = 0.66;
     /** The Floating Islands ocean biome gets a larger share (closer to the climate-space origin). */
     private static final double FLOATING_CENTER_RADIUS = 0.42;
-    /** Wider coastal blend margins for the ocean weight so sea floors slope gently into neighbouring land. */
-    private static final double OCEAN_FLAT_MARGIN = 0.012;
-    private static final double OCEAN_BLEND_MARGIN = 0.18;
+    /** Ocean coast transition width in real blocks, measured from the smooth Voronoi border via climate gradient. */
+    private static final double OCEAN_COAST_WIDTH = 110.0;
     private static final double CENTER_ROTATION = 0.65;
 
     private static volatile int biomeCount = 1;
@@ -207,21 +206,42 @@ public final class BiomeBorderField {
         }
         double gap = Math.max(0.0, d2 - d1);
         if (group == 6) {
-            // Dedicated continuous coastal blend for the ocean. The raw bisector gap is continuous even where the
-            // second-nearest biome changes at a Voronoi corner, so the sea-floor height field has no tiny cliffs.
-            double oceanMargin = gap / 0.86;
-            if (oceanMargin <= OCEAN_FLAT_MARGIN) {
+            // Ocean coast is measured in real blocks (continuous gap / gradient of the linear bisector gap) over the
+            // low-frequency climate field. This avoids both Voronoi-corner jumps and climate-gradient-dependent pinch
+            // points, giving one uniform gentle beach/coast profile all around the ocean biome.
+            double c1x = centerX(first, count);
+            double c1z = centerZ(first, count);
+            double c2x = centerX(second, count);
+            double c2z = centerZ(second, count);
+            double dist1 = Math.sqrt(d1);
+            double dist2 = Math.sqrt(d2);
+            double gapDist = Math.max(0.0, dist2 - dist1);
+            double v1x = a - c1x;
+            double v1z = b - c1z;
+            double v2x = a - c2x;
+            double v2z = b - c2z;
+            double inv1 = 1.0 / Math.max(1.0e-9, dist1);
+            double inv2 = 1.0 / Math.max(1.0e-9, dist2);
+            double gradX = (v2x * g[2] + v2z * g[4]) * inv2 - (v1x * g[2] + v1z * g[4]) * inv1;
+            double gradZ = (v2x * g[3] + v2z * g[5]) * inv2 - (v1x * g[3] + v1z * g[5]) * inv1;
+            double gradMag = Math.sqrt(gradX * gradX + gradZ * gradZ);
+            double distBlocks = gradMag > 1.0e-9 ? gapDist / gradMag : OCEAN_COAST_WIDTH * 2.0;
+            if (distBlocks <= 0.0) {
                 return;
             }
-            if (oceanMargin >= OCEAN_FLAT_MARGIN + OCEAN_BLEND_MARGIN) {
+            if (distBlocks >= OCEAN_COAST_WIDTH) {
                 out[6] = 1.0;
                 return;
             }
-            double ot = (oceanMargin - OCEAN_FLAT_MARGIN) / OCEAN_BLEND_MARGIN;
-            out[6] = ot * ot * (3.0 - 2.0 * ot);
+            double ot = distBlocks / OCEAN_COAST_WIDTH;
+            double os = ot * ot * (3.0 - 2.0 * ot);
+            // Mild boost pushes the shoreline a little inward while keeping the beach ramp gentle.
+            out[6] = 1.0 - (1.0 - os) * (1.0 - os);
             return;
         }
-        double margin = gap / (2.0 * len);
+        // Continuous margin: squared bisector gap normalized by a layout constant instead of the local 2*len, which
+        // jumps when the second-nearest biome changes at a Voronoi corner and used to cause terrain cliff bands.
+        double margin = gap / standardGapNorm(count);
         if (margin <= flatMargin) {
             return;
         }
@@ -286,7 +306,7 @@ public final class BiomeBorderField {
         return t * t * (3.0 - 2.0 * t);
     }
 
-    /** Climate-space centre radius; the volcano centre sits closer to the origin so its biome claims less territory. */
+    /** Climate-space centre radius; closer to the origin gives the biome a larger Voronoi share. */
     private static double centerRadius(int index) {
         if (index == floatingIslandsIndex && floatingIslandsIndex >= 0) {
             return FLOATING_CENTER_RADIUS;
@@ -294,19 +314,79 @@ public final class BiomeBorderField {
         return index == volcanoIndex && volcanoIndex >= 0 ? VOLCANO_CENTER_RADIUS : CENTER_RADIUS;
     }
 
+    /**
+     * Optional custom ring slot (angular order) for the 9-biome layout. Reordering slots controls which biomes are
+     * Voronoi neighbours: arch - volcano - layered - plains - redwoods - swamp - tundra - mountains - floating
+     * islands - arch. That puts the floating-islands ocean next to Mountains (and Arch Desert) instead of between
+     * Volcano and Layered Plateau. Other biome counts fall back to sorted index order.
+     */
+    private static int ringSlot(int index, int count) {
+        if (count == 9 && redwoodsIndex >= 0 && tundraIndex >= 0 && swampIndex >= 0 && volcanoIndex >= 0
+            && layeredIndex >= 0 && plainsIndex >= 0 && mountainsIndex >= 0 && floatingIslandsIndex >= 0) {
+            if (index == volcanoIndex) return 1;
+            if (index == layeredIndex) return 2;
+            if (index == plainsIndex) return 3;
+            if (index == redwoodsIndex) return 4;
+            if (index == swampIndex) return 5;
+            if (index == tundraIndex) return 6;
+            if (index == mountainsIndex) return 7;
+            if (index == floatingIslandsIndex) return 8;
+            return 0; // arch desert / remaining fallback
+        }
+        return index;
+    }
+
     /** Climate-space centre of the biome with the given sorted mod-biome index. */
     private static double centerX(int index, int count) {
         if (count <= 1) {
             return 0.0;
         }
-        return centerRadius(index) * Math.cos(CENTER_ROTATION + index * (Math.PI * 2.0 / count));
+        return centerRadius(index) * Math.cos(CENTER_ROTATION + ringSlot(index, count) * (Math.PI * 2.0 / count));
     }
 
     private static double centerZ(int index, int count) {
         if (count <= 1) {
             return 0.0;
         }
-        return centerRadius(index) * Math.sin(CENTER_ROTATION + index * (Math.PI * 2.0 / count));
+        return centerRadius(index) * Math.sin(CENTER_ROTATION + ringSlot(index, count) * (Math.PI * 2.0 / count));
+    }
+
+    /** Typical 2*centre-distance normalisation so margins stay continuous across Voronoi corner second-neighbour swaps. */
+    private static double standardGapNorm(int count) {
+        return 4.0 * CENTER_RADIUS * Math.sin(Math.PI / Math.max(2, count));
+    }
+
+    /**
+     * Gap between the nearest and second-nearest low-frequency climate biome centres at (x,z). Unlike
+     * {@code (d2-d1)/(2*len)} this value is continuous everywhere (including Voronoi corners where the second-nearest
+     * biome identity changes), so it is used for all smooth terrain blend weights and proximity probes.
+     */
+    public static double lowGap(double x, double z) {
+        int count = biomeCount;
+        if (count <= 1) {
+            return 1.0;
+        }
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        double d1 = Double.MAX_VALUE;
+        double d2 = Double.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            double dx = a - centerX(i, count);
+            double dz = b - centerZ(i, count);
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+        if (d2 == Double.MAX_VALUE) {
+            return 1.0;
+        }
+        return Math.max(0.0, d2 - d1);
     }
 
     private static double climateA(double x, double z) {

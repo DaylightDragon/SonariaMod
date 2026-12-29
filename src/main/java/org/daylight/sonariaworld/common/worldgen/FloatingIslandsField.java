@@ -60,7 +60,9 @@ public final class FloatingIslandsField {
     public static final int PLANKS = 28;
     public static final int PLANKS_DARK = 29;
     public static final int STONE_BRICKS = 30;
-    public static final int MATERIAL_COUNT = 31;
+    public static final int SANDSTONE = 31;
+    public static final int DARK_PRISMARINE = 32;
+    public static final int MATERIAL_COUNT = 33;
 
     // Span kinds stored in ColumnPlan.
     public static final byte SPAN_ISLAND = 0;
@@ -70,9 +72,9 @@ public final class FloatingIslandsField {
     public static final byte SPAN_WATER = 4;
 
     public static final int ISLAND_CELL = 176;
-    public static final int REEF_CELL = 192;
-    public static final double ISLAND_CHANCE = 0.80;
-    public static final double REEF_CHANCE = 0.25;
+    public static final int REEF_CELL = 144;
+    public static final double ISLAND_CHANCE = 0.68;
+    public static final double REEF_CHANCE = 0.36;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long NOISE_SALT = 0x1F3A7C59L;
@@ -86,7 +88,7 @@ public final class FloatingIslandsField {
     private static final ConcurrentHashMap<Long, FloatingIslandsField> COMBINED_OCEAN_FIELDS = new ConcurrentHashMap<>();
     private static final ThreadLocal<double[]> OCEAN_WEIGHTS = ThreadLocal.withInitial(() -> new double[7]);
     private static final double MAX_CLUSTER_REACH = 76.0;
-    private static final double MAX_REEF_REACH = 36.0;
+    private static final double MAX_REEF_REACH = 22.0;
     private static final double BORDER_CLEARANCE = 22.0;
 
     private final long seed;
@@ -148,6 +150,20 @@ public final class FloatingIslandsField {
             return field.rawBaseHeight(x, z) < WATER_Y ? WATER_Y : Integer.MIN_VALUE;
         }
         return WATER_Y;
+    }
+
+    /** True if the chunk overlaps the smooth floating-islands ocean region (dry coastal slopes included). */
+    public static boolean chunkUsesOcean(long seed, int minX, int minZ, int maxX, int maxZ) {
+        for (int ix = 0; ix <= 4; ix++) {
+            int x = minX + (maxX - minX) * ix / 4;
+            for (int iz = 0; iz <= 4; iz++) {
+                int z = minZ + (maxZ - minZ) * iz / 4;
+                if (combinedOceanWeight(seed, x, z) > 0.002) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** True if any sample in the inclusive box is a combined-world ocean column (used to skip whole foreign chunks). */
@@ -505,10 +521,15 @@ public final class FloatingIslandsField {
 
     private Cluster computeCluster(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, CLUSTER_SALT, cellX, cellZ), CLUSTER_RANDOM_SALT, 0L, 0L));
-        if (rng.nextDouble() > ISLAND_CHANCE) {
+        double cellCx = cellX * ISLAND_CELL + ISLAND_CELL * 0.5;
+        double cellCz = cellZ * ISLAND_CELL + ISLAND_CELL * 0.5;
+        boolean nearMountains = this.nearMountains(cellCx, cellCz);
+        double chance = nearMountains ? 1.0 : ISLAND_CHANCE;
+        if (rng.nextDouble() > chance) {
             return null;
         }
-        for (int attempt = 0; attempt < 16; attempt++) {
+        int attempts = nearMountains ? 26 : 14;
+        for (int attempt = 0; attempt < attempts; attempt++) {
             double cx = cellX * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
             double cz = cellZ * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
             if (this.borderGrid > 0) {
@@ -517,7 +538,10 @@ public final class FloatingIslandsField {
                     continue;
                 }
             }
-            double mainR = 12.0 + rng.nextDouble() * 11.0;
+            // Near-mountain cells get extra fallback attempts with smaller solo-ish islets so narrow coastal water
+            // pockets still receive floating islands close to the mountains.
+            boolean fallbackSmall = nearMountains && attempt >= 16;
+            double mainR = fallbackSmall ? 8.5 + rng.nextDouble() * 5.0 : 12.0 + rng.nextDouble() * 11.0;
             int mainTop = 108 + rng.nextInt(42);
             double mainDepth = 16.0 + rng.nextDouble() * Math.min(38.0, Math.max(5.0, mainTop - 88.0));
             // Pond parameters are decided before cuts so we can keep the pond basin pristine.
@@ -563,7 +587,7 @@ public final class FloatingIslandsField {
                 fallCols, fallTop, rng);
             islands.add(main);
             Island satellite = null;
-            if (rng.nextDouble() < 0.58) {
+            if (rng.nextDouble() < (nearMountains ? 0.88 : 0.55)) {
                 double satR = 7.5 + rng.nextDouble() * 6.5;
                 double minDist = mainR * 0.80 + satR * 0.80 + 9.0;
                 double satDist = Math.max(minDist, 30.0 + rng.nextDouble() * 10.0);
@@ -579,7 +603,7 @@ public final class FloatingIslandsField {
                 }
             }
             // One or two tiny floating rock islets around the cluster for extra silhouette detail.
-            int tinies = 1 + rng.nextInt(2);
+            int tinies = nearMountains ? 2 + rng.nextInt(2) : 1 + rng.nextInt(2);
             for (int t = 0; t < tinies; t++) {
                 double ta = rng.nextDouble() * Math.PI * 2.0;
                 double td = (mainR + 10.0) * (0.70 + rng.nextDouble() * 0.65);
@@ -886,6 +910,33 @@ public final class FloatingIslandsField {
         return true;
     }
 
+    /**
+     * True when the cell lies close to the Mountains biome (checked by ring sampling of the low-frequency climate
+     * layout). Near-mountain ocean cells get guaranteed cluster chance, more placement attempts and richer clusters
+     * (extra satellites/islets), so floating islands visibly gather along the mountain coast.
+     */
+    private boolean nearMountains(double x, double z) {
+        if (this.borderGrid <= 0) {
+            return false;
+        }
+        int midx = BiomeBorderField.mountainsIndex();
+        int count = BiomeBorderField.biomeCount();
+        if (midx < 0 || midx >= count || count <= 1) {
+            return false;
+        }
+        double[] radii = {180.0, 350.0, 540.0};
+        for (int r = 0; r < radii.length; r++) {
+            for (int k = 0; k < 8; k++) {
+                double a = k * Math.PI / 4.0 + r * 0.31;
+                if (BiomeBorderField.lowBiomeIndexAt(x + Math.cos(a) * radii[r], z + Math.sin(a) * radii[r],
+                    this.borderGrid, count) == midx) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean centerInOceanBiome(double cx, double cz) {
         int count = BiomeBorderField.biomeCount();
         int idx = BiomeBorderField.floatingIslandsIndex();
@@ -921,94 +972,100 @@ public final class FloatingIslandsField {
         if (rng.nextDouble() > REEF_CHANCE) {
             return null;
         }
-        for (int attempt = 0; attempt < 6; attempt++) {
-            double cx = cellX * REEF_CELL + REEF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 34.0;
-            double cz = cellZ * REEF_CELL + REEF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 34.0;
-            if (this.borderGrid > 0 && !this.centerInOceanBiome(cx, cz)) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            double cx = cellX * REEF_CELL + REEF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+            double cz = cellZ * REEF_CELL + REEF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+            if (this.borderGrid > 0 && (!this.centerInOceanBiome(cx, cz)
+                || !this.isOverSeaColumn((int) Math.floor(cx), (int) Math.floor(cz)))) {
                 continue;
             }
             double floorH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
-            if (floorH > WATER_Y - 1.0) {
+            if (floorH > WATER_Y - 2.0) {
                 continue;
             }
-            double preReach = 24.0;
-            if (this.borderGrid > 0) {
-                if (!this.isOverSeaColumn((int) Math.floor(cx), (int) Math.floor(cz))
-                    || this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),
-                        (int) Math.floor(cz - preReach), (int) Math.ceil(cx + preReach),
-                        (int) Math.ceil(cz + preReach))) {
-                    continue;
-                }
+            double preReach = 16.0;
+            if (this.borderGrid > 0 && this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),
+                (int) Math.floor(cz - preReach), (int) Math.ceil(cx + preReach), (int) Math.ceil(cz + preReach))) {
+                continue;
             }
             List<PrimitiveSculpt.Prim> prims = new ArrayList<>();
             List<PrimitiveSculpt.Cut> cuts = new ArrayList<>();
             double reach = 0.0;
             int topEstimate = (int) Math.floor(floorH);
-            boolean peek = rng.nextDouble() < 0.42;
-            int top = peek ? WATER_Y + 2 + rng.nextInt(5) : WATER_Y - 4 + rng.nextInt(4);
+            boolean peek = rng.nextDouble() < 0.48;
+            int top = peek ? WATER_Y + 1 + rng.nextInt(4) : WATER_Y - 4 + rng.nextInt(4);
+            if (top < floorH + 4.0) {
+                top = (int) Math.ceil(floorH) + 4;
+            }
             int lumps = 1 + rng.nextInt(3);
             for (int l = 0; l < lumps; l++) {
                 double a = rng.nextDouble() * Math.PI * 2.0;
-                double d = l == 0 ? rng.nextDouble() * 2.2 : 3.0 + rng.nextDouble() * 6.5;
+                double d = l == 0 ? rng.nextDouble() * 1.4 : 2.4 + rng.nextDouble() * 3.0;
                 double lx = cx + Math.cos(a) * d;
                 double lz = cz + Math.sin(a) * d;
-                double lrx = 2.6 + rng.nextDouble() * 3.8;
-                double lrz = lrx * (0.72 + rng.nextDouble() * 0.4);
+                double topR = 1.5 + rng.nextDouble() * 1.7;
+                double topRz = topR * (0.78 + rng.nextDouble() * 0.34);
                 int lTop = l == 0 ? top : top - rng.nextInt(4);
-                double lBottom = floorH - 2.5;
-                if (lTop <= lBottom + 2.0) {
-                    lTop = (int) Math.ceil(lBottom) + 3;
+                if (lTop < floorH + 3.5) {
+                    lTop = (int) Math.ceil(floorH) + 4;
                 }
-                double bottomScale = Math.max(1.4, (lrx * (1.25 + rng.nextDouble() * 0.45)) / lrx);
-                double topRx = lrx * (0.48 + rng.nextDouble() * 0.22);
-                double topRz = lrz * (0.48 + rng.nextDouble() * 0.22);
+                double lBottom = floorH - 1.8;
+                // Narrow near-vertical coral/rock spire: only a small base collar instead of a huge seabed mound.
+                double bottomScale = 0.86 + rng.nextDouble() * 0.34;
+                double angle = rng.nextDouble() * Math.PI;
                 double phase = rng.nextDouble() * Math.PI * 2.0;
                 double phase2 = rng.nextDouble() * Math.PI * 2.0;
-                prims.add(PrimitiveSculpt.cone(lx, lBottom, lz, lTop, topRx, topRz, bottomScale,
-                    rng.nextDouble() * Math.PI, (rng.nextDouble() * 2.0 - 1.0) * 0.8,
-                    (rng.nextDouble() * 2.0 - 1.0) * 0.8, phase, phase2));
-                // Rounded coral head / boulder shoulder.
-                double br = lrx * (0.55 + rng.nextDouble() * 0.28);
-                double by = floorH + (lTop - floorH) * (0.35 + rng.nextDouble() * 0.25);
-                prims.add(PrimitiveSculpt.blob(lx + (rng.nextDouble() * 2.0 - 1.0) * lrx * 0.4, by,
-                    lz + (rng.nextDouble() * 2.0 - 1.0) * lrz * 0.4, br,
-                    Math.max(1.8, (lTop - floorH) * 0.36), br * (0.75 + rng.nextDouble() * 0.35),
-                    rng.nextDouble() * Math.PI, (rng.nextDouble() * 2.0 - 1.0) * 0.1,
-                    (rng.nextDouble() * 2.0 - 1.0) * 0.1, phase, phase2));
-                reach = Math.max(reach, Math.hypot(lx - cx, lz - cz) + lrx * bottomScale * 1.3 + 2.0);
-                topEstimate = Math.max(topEstimate, lTop + 1);
-                if (l == 0 && peek && rng.nextDouble() < 0.7) {
-                    // A small broken coral-crusted ledge overhanging the islet top.
-                    double sr = 1.4 + rng.nextDouble() * 2.0;
-                    prims.add(PrimitiveSculpt.disc(lx + (rng.nextDouble() * 2.0 - 1.0) * 2.0,
-                        lTop + 0.5 - 0.8, lz + (rng.nextDouble() * 2.0 - 1.0) * 2.0, sr,
-                        sr * (0.7 + rng.nextDouble() * 0.3), 0.8, rng.nextDouble() * Math.PI,
+                prims.add(PrimitiveSculpt.cone(lx, lBottom, lz, lTop, topR, topRz, bottomScale, angle,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.6, (rng.nextDouble() * 2.0 - 1.0) * 0.6, phase, phase2));
+                double headR = topR * (0.82 + rng.nextDouble() * 0.26);
+                prims.add(PrimitiveSculpt.blob(lx + (rng.nextDouble() * 2.0 - 1.0) * 0.5,
+                    lTop - 0.6 + rng.nextDouble() * 1.2, lz + (rng.nextDouble() * 2.0 - 1.0) * 0.5,
+                    headR, 1.1 + rng.nextDouble() * 1.3, headR * (0.78 + rng.nextDouble() * 0.28),
+                    rng.nextDouble() * Math.PI, (rng.nextDouble() * 2.0 - 1.0) * 0.08,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.08, phase, phase2));
+                if (rng.nextDouble() < 0.42) {
+                    double ka = rng.nextDouble() * Math.PI * 2.0;
+                    double kd = topR * (0.72 + rng.nextDouble() * 0.30);
+                    double kr = topR * (0.34 + rng.nextDouble() * 0.26);
+                    prims.add(PrimitiveSculpt.blob(lx + Math.cos(ka) * kd,
+                        lTop - (2.0 + rng.nextDouble() * 4.0), lz + Math.sin(ka) * kd,
+                        kr, kr * (0.85 + rng.nextDouble() * 0.45), kr * 0.9, ka,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.08, (rng.nextDouble() * 2.0 - 1.0) * 0.08,
+                        phase, phase2));
+                }
+                if (l == 0 && peek && rng.nextDouble() < 0.55) {
+                    double sr = 1.1 + rng.nextDouble() * 1.2;
+                    prims.add(PrimitiveSculpt.disc(lx + (rng.nextDouble() * 2.0 - 1.0) * 1.2,
+                        lTop + 0.5 - 0.7, lz + (rng.nextDouble() * 2.0 - 1.0) * 1.2, sr,
+                        sr * (0.72 + rng.nextDouble() * 0.26), 0.7, rng.nextDouble() * Math.PI,
                         (rng.nextDouble() * 2.0 - 1.0) * 0.06, (rng.nextDouble() * 2.0 - 1.0) * 0.06,
                         phase, phase2));
                 }
+                reach = Math.max(reach, Math.hypot(lx - cx, lz - cz)
+                    + topR * Math.max(1.0, bottomScale) * 1.30 + 1.5);
+                topEstimate = Math.max(topEstimate, lTop + 2);
             }
-            int caveCuts = rng.nextInt(3);
+            int caveCuts = rng.nextInt(2);
             for (int c = 0; c < caveCuts; c++) {
                 double a = rng.nextDouble() * Math.PI * 2.0;
-                double d = rng.nextDouble() * 4.0;
-                double y = floorH + 2.0 + rng.nextDouble() * Math.max(1.0, (top - floorH) * 0.55);
+                double d = rng.nextDouble() * 1.8;
+                double y = floorH + 2.0 + rng.nextDouble() * Math.max(1.0, (top - floorH) * 0.45);
                 cuts.add(PrimitiveSculpt.cut(cx + Math.cos(a) * d, y, cz + Math.sin(a) * d,
-                    1.4 + rng.nextDouble() * 1.8, 1.0 + rng.nextDouble() * 1.2,
-                    1.4 + rng.nextDouble() * 1.8, rng.nextDouble() * Math.PI,
+                    1.2 + rng.nextDouble() * 1.2, 0.9 + rng.nextDouble() * 0.9,
+                    1.2 + rng.nextDouble() * 1.2, rng.nextDouble() * Math.PI,
                     rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0));
             }
-            double warpAmp = 1.0 + rng.nextDouble() * 0.5;
-            reach += warpAmp * 1.5 + 2.0;
+            double warpAmp = 0.8 + rng.nextDouble() * 0.4;
+            reach += warpAmp * 1.4 + 1.5;
             if (this.borderGrid > 0) {
                 if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - reach),
-                        (int) Math.floor(cz - reach), (int) Math.ceil(cx + reach),
-                        (int) Math.ceil(cz + reach))) {
+                    (int) Math.floor(cz - reach), (int) Math.ceil(cx + reach), (int) Math.ceil(cz + reach))) {
                     continue;
                 }
                 boolean overSea = true;
-                double rr = Math.min(reach * 0.70, 14.0);
-                for (int k = 0; k < 8; k++) {
-                    double a = k * Math.PI / 4.0;
+                double rr = Math.min(reach * 0.65, 9.0);
+                for (int k = 0; k < 6; k++) {
+                    double a = k * Math.PI / 3.0;
                     if (!this.isOverSeaColumn((int) Math.floor(cx + Math.cos(a) * rr),
                         (int) Math.floor(cz + Math.sin(a) * rr))) {
                         overSea = false;
@@ -1237,7 +1294,8 @@ public final class FloatingIslandsField {
             }
         }
         if (y <= plan.groundTop) {
-            return this.oceanFloorMaterial(plan, x, y, z);
+            return plan.waterLevel == Integer.MIN_VALUE ? this.coastalGroundMaterial(plan, x, y, z)
+                : this.oceanFloorMaterial(plan, x, y, z);
         }
         if (plan.waterLevel != Integer.MIN_VALUE && y <= plan.waterLevel) {
             return WATER;
@@ -1305,31 +1363,106 @@ public final class FloatingIslandsField {
     }
 
     private int reefMaterial(ColumnPlan plan, int x, int y, int z, int spanLo, int spanHi) {
-        double n = this.noise.noise2(x * 0.11 + 4.7, z * 0.11 - 8.3);
-        double n2 = this.noise.noise2(x * 0.27 - 6.1, z * 0.27 + 3.4);
-        if (y == spanHi) {
+        int topDepth = spanHi - y;
+        // 3D-ish patch noise (includes y) avoids vertical single-colour stripes on tall coral/rock spires.
+        double p = this.noise.noise2(x * 0.16 + y * 0.21 + 4.1, z * 0.16 - y * 0.17 - 7.3)
+            + 0.5 * this.noise.noise2(x * 0.31 - y * 0.25 + 1.7, z * 0.31 + y * 0.22 + 2.9);
+        double q = this.noise.noise2(x * 0.22 + 8.2, z * 0.22 - 3.4);
+        if (topDepth == 0) {
             if (spanHi > WATER_Y) {
-                // Exposed reef islet top: prismarine/coral crust with stone pockets.
-                if (n > 0.34) return PRISMARINE_BRICKS;
-                if (n > 0.05) return PRISMARINE;
-                if (n2 > 0.25) return CORAL_PINK;
-                if (n2 > -0.05) return CORAL_YELLOW;
+                // Familiar tiny sandy/rocky reef islet with sparse coral crust on top.
+                if (q > 0.42) return CORAL_PINK;
+                if (q < -0.48) return CORAL_YELLOW;
+                if (q > 0.18) return SAND;
+                if (q < -0.26) return SANDSTONE;
                 return STONE;
             }
-            if (n > 0.42) return CORAL_PURPLE;
-            if (n > 0.16) return CORAL_PINK;
-            if (n > -0.10) return CORAL_RED;
-            if (n > -0.36) return CORAL_BLUE;
+            // Submerged reef summit: pale rock/prismarine with coral patches (not full-height stripes).
+            if (q > 0.34) return CORAL_PINK;
+            if (q < -0.38) return CORAL_YELLOW;
+            if (p > 0.28) return PRISMARINE;
+            if (p < -0.34) return SANDSTONE;
+            return STONE;
+        }
+        if (topDepth <= 2) {
+            if (spanHi > WATER_Y) {
+                if (p > 0.34) return CORAL_RED;
+                if (p < -0.34) return SANDSTONE;
+                return q > 0.1 ? SAND : STONE;
+            }
+            if (p > 0.42) return CORAL_RED;
+            if (p < -0.46) return CORAL_PURPLE;
+            if (p > 0.16) return PRISMARINE_BRICKS;
+            if (p < -0.16) return SANDSTONE;
             return PRISMARINE;
         }
-        if (roll(this.seed ^ 0x5EAA1L, x, y, z) < 0.035) {
+        if (roll(this.seed ^ 0x5EAA1L, x, y, z) < 0.022) {
             return SEA_LANTERN;
         }
-        if (n2 > 0.38) return CORAL_YELLOW;
-        if (n2 > 0.12) return CORAL_BLUE;
-        if (n > 0.18) return PRISMARINE_BRICKS;
-        if (n > -0.22) return PRISMARINE;
-        return y <= spanLo + 2 ? STONE : PRISMARINE;
+        if (p > 0.42) return PRISMARINE;
+        if (p > 0.24) return DARK_PRISMARINE;
+        if (p < -0.40) return GRAVEL;
+        if (p < -0.22) return SANDSTONE;
+        if (q > 0.38) return TUFF;
+        return STONE;
+    }
+
+    private int coastalGroundMaterial(ColumnPlan plan, int x, int y, int z) {
+        int above = plan.groundTop - WATER_Y;
+        int depth = plan.groundTop - y;
+        double n = this.noise.noise2(x * 0.065 + 8.4, z * 0.065 - 3.1);
+        if (above <= 1) {
+            if (depth == 0) {
+                double beach = this.noise.noise2(x * 0.075 + 2.1, z * 0.075 - 5.4);
+                if (beach > 0.30) return GRAVEL;
+                if (beach < -0.42) return CLAY;
+                return SAND;
+            }
+            if (depth <= 2) return n < -0.24 ? SANDSTONE : SAND;
+            if (depth <= 4) return SANDSTONE;
+            if (depth <= 6) return depth == 5 ? STONE : SANDSTONE;
+            return this.oceanFloorMaterial(plan, x, y, z);
+        }
+        if (above <= 3) {
+            if (depth == 0) {
+                if (n > 0.16) return GRASS;
+                if (n > -0.12) return MOSS;
+                if (n > -0.34) return SAND;
+                return COARSE_DIRT;
+            }
+            if (depth <= 2) return n > -0.10 ? SAND : (n > -0.34 ? COARSE_DIRT : DIRT);
+            if (depth <= 4) return SANDSTONE;
+            if (depth <= 6) return STONE;
+            return this.oceanFloorMaterial(plan, x, y, z);
+        }
+        // Lush coastal meadow above the beach, with normal soil/grass and vanilla biome features on top.
+        if (depth == 0) {
+            double broad = this.noise.noise2(x * 0.017 + 11.3, z * 0.017 - 6.8)
+                + 0.40 * this.noise.noise2(x * 0.0065 - 5.4, z * 0.0065 + 11.2);
+            double detail = this.noise.noise2(x * 0.075 + 2.9, z * 0.075 - 9.1);
+            if (broad > 0.08) {
+                return detail > 0.28 ? MOSS : GRASS;
+            }
+            if (broad > -0.12) {
+                return detail > 0.12 ? MOSS : (detail < -0.42 ? PODZOL : GRASS);
+            }
+            if (broad > -0.34) {
+                return detail > 0.20 ? MOSS : (detail < -0.10 ? PODZOL : COARSE_DIRT);
+            }
+            return detail > 0.22 ? MOSS : (detail < -0.24 ? COARSE_DIRT : PODZOL);
+        }
+        if (depth <= 2) {
+            double sn = this.noise.noise2(x * 0.07 + 9.3, z * 0.07 - 3.7);
+            if (sn > 0.24) return MOSS;
+            if (sn > -0.05) return DIRT;
+            if (sn > -0.34) return COARSE_DIRT;
+            return PODZOL;
+        }
+        if (depth <= 4) {
+            int pick = (int) (roll(this.seed ^ 0x4411L, x, depth, z) * 4.0);
+            return pick == 0 ? ROOTED_DIRT : (pick == 1 ? COARSE_DIRT : (pick == 2 ? GRAVEL : DIRT));
+        }
+        return this.oceanFloorMaterial(plan, x, y, z);
     }
 
     private int oceanFloorMaterial(ColumnPlan plan, int x, int y, int z) {
