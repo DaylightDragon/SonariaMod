@@ -324,12 +324,20 @@ public final class RiverCarver {
                 double factor = sample.bankFactor();
                 int targetTop;
                 if (solidTop < shoreY) {
-                    targetTop = shoreY + (int) Math.round(factor * 1.5);
+                    // Low shore: a 1-block containment lip at the water edge that then descends smoothly to the natural
+                    // terrain height by factor=1 (old formula kept raising the outer bank above waterY, creating a
+                    // raised dirt shelf with a vertical cliff at its outer edge).
+                    double lipTop = shoreY + 1.0;
+                    int blended = (int) Math.round(lipTop + (solidTop - lipTop) * factor);
+                    targetTop = Math.max(shoreY, blended);
                 } else {
-                    targetTop = shoreY + (int) Math.round((solidTop - shoreY) * factor);
+                    targetTop = (int) Math.round(shoreY + (solidTop - shoreY) * factor);
                 }
                 if (maxNearWaterY > targetTop) {
-                    targetTop = maxNearWaterY;
+                    // Higher adjacent channel water: keep a containment lip near the water and fade it into the
+                    // natural bank toward the outer slope instead of holding a flat raised shelf.
+                    double fade = Math.max(0.0, 1.0 - factor);
+                    targetTop = Math.max(targetTop, (int) Math.round(targetTop + (maxNearWaterY - targetTop) * fade));
                 }
                 int clearTo = Math.max(highest, Math.max(solidTop, targetTop));
                 if (targetTop > solidTop) {

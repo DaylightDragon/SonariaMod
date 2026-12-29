@@ -47,12 +47,12 @@ public final class PlainsField {
     public static final int BASALT = 20;
     public static final int MATERIAL_COUNT = 21;
 
-    public static final int FORMATION_CELL = 132;
+    public static final int FORMATION_CELL = 176;
     /** Rare large rock massifs (arch groups, giant mesas, colossal towers); one every ~700 blocks inside Plains. */
     public static final int MEGA_CELL = 416;
     public static final int POND_CELL = 112;
     public static final int SPRING_CELL = 176;
-    public static final double FORMATION_CHANCE = 0.42;
+    public static final double FORMATION_CHANCE = 0.36;
     public static final double MEGA_CHANCE = 0.34;
     public static final double POND_CHANCE = 0.64;
     public static final double SPRING_CHANCE = 0.26;
@@ -66,8 +66,8 @@ public final class PlainsField {
 
     private static final ConcurrentHashMap<Long, PlainsField> RAW_SAMPLERS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, PlainsField> COMBINED_FEATURE_FIELDS = new ConcurrentHashMap<>();
-    private static final double MAX_FORMATION_REACH = 64.0;
-    private static final double MAX_MEGA_REACH = 96.0;
+    private static final double MAX_FORMATION_REACH = 84.0;
+    private static final double MAX_MEGA_REACH = 128.0;
     private static final double MAX_POND_REACH = 32.0;
     private static final double MAX_SPRING_REACH = 38.0;
 
@@ -906,6 +906,52 @@ public final class PlainsField {
             double ry = (1.4 + this.rng.nextDouble() * 1.3) * Math.min(radiusMul, 1.8);
             this.cut(cxCut, yMid, czCut, r * 1.15, ry, r, dir);
         }
+
+        /** Random negative-primitive bite (lobed ellipsoid cut) gnawing a notch/hole out of a column side. */
+        void randomBite(Cyl c, Random rng, double sizeMul) {
+            double frac = 0.12 + rng.nextDouble() * 0.74;
+            double y = this.baseTop + (c.top - this.baseTop) * frac;
+            double a = rng.nextDouble() * Math.PI * 2.0;
+            double dist = Math.max(c.rx, c.rz) * (0.62 + rng.nextDouble() * 0.62);
+            double bx = c.xAt(y) + Math.cos(a) * dist;
+            double bz = c.zAt(y) + Math.sin(a) * dist;
+            double size = Math.max(c.rx, c.rz) * (0.34 + rng.nextDouble() * 0.34) * sizeMul;
+            double ry = Math.max(1.1, size * (0.62 + rng.nextDouble() * 0.55));
+            this.cut(bx, y, bz, size * (1.0 + rng.nextDouble() * 0.35), ry,
+                size * (0.95 + rng.nextDouble() * 0.35), rng.nextDouble() * Math.PI);
+        }
+
+        /** Random bite out of a disc/table rim so caps are not clean circles/ellipses. */
+        void capBite(double x, double y, double z, double rx, double rz, Random rng, double sizeMul) {
+            double a = rng.nextDouble() * Math.PI * 2.0;
+            double bx = x + Math.cos(a) * rx * (0.72 + rng.nextDouble() * 0.36);
+            double bz = z + Math.sin(a) * rz * (0.72 + rng.nextDouble() * 0.36);
+            double size = (1.0 + rng.nextDouble() * 1.45) * this.scale * sizeMul;
+            double ry = (0.9 + rng.nextDouble() * 1.3) * sizeMul;
+            this.cut(bx, y - rng.nextDouble() * 1.8 * this.scale, bz, size * (0.85 + rng.nextDouble() * 0.55),
+                ry, size * (0.85 + rng.nextDouble() * 0.55), rng.nextDouble() * Math.PI);
+        }
+
+        /** Small spiral of 1-block-rise mossy shelves wrapping a column side: theoretical climbing steps. */
+        void climbSteps(Cyl c, Random rng, double startAngle, int steps) {
+            double dir = rng.nextBoolean() ? 1.0 : -1.0;
+            double a = startAngle;
+            double rad = Math.max(c.rx, c.rz);
+            for (int i = 0; i < steps; i++) {
+                double y = this.baseTop + 1.0 + i * 1.0;
+                if (y >= c.top - 1.0) {
+                    break;
+                }
+                double dist = rad * (1.28 - 0.08 * i) + 0.35 * rng.nextDouble();
+                double sx = c.xAt(y) + Math.cos(a) * dist;
+                double sz = c.zAt(y) + Math.sin(a) * dist;
+                double rr = rad * (0.66 + rng.nextDouble() * 0.26);
+                this.disc(sx, sz, y, rr, rr * (0.72 + rng.nextDouble() * 0.28),
+                    (0.8 + rng.nextDouble() * 0.35) * this.scale, a + rng.nextDouble() * 0.6,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.03, (rng.nextDouble() * 2.0 - 1.0) * 0.03);
+                a += dir * (0.50 + rng.nextDouble() * 0.26);
+            }
+        }
     }
 
     private FormationSite computeFormation(long cellX, long cellZ) {
@@ -913,14 +959,14 @@ public final class PlainsField {
         if (rng.nextDouble() > FORMATION_CHANCE) {
             return null;
         }
-        double cx = cellX * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 34.0;
-        double cz = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 34.0;
+        double cx = cellX * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 44.0;
+        double cz = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 44.0;
         if (this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
             return null;
         }
         double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
         double rugged = this.ruggedness(cx, cz);
-        double scale = (0.84 + rng.nextDouble() * 0.34) * (0.86 + 0.32 * rugged);
+        double scale = (0.78 + rng.nextDouble() * 0.44) * (0.84 + 0.34 * rugged);
         int type = rng.nextInt(4);
         FormBuilder fb = new FormBuilder(cx, cz, baseH, scale, rng);
         switch (type) {
@@ -969,7 +1015,7 @@ public final class PlainsField {
         }
         double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
         double rugged = this.ruggedness(cx, cz);
-        double scale = (0.96 + rng.nextDouble() * 0.18) * (0.92 + 0.18 * rugged);
+        double scale = (1.03 + rng.nextDouble() * 0.32) * (0.94 + 0.16 * rugged);
         int type = 4 + rng.nextInt(3);
         FormBuilder fb = new FormBuilder(cx, cz, baseH, scale, rng);
         switch (type) {
@@ -1043,235 +1089,459 @@ public final class PlainsField {
     }
 
     private void buildPillarCluster(FormBuilder fb, Random rng) {
-        int n = 2 + rng.nextInt(4);
-        double[] px = new double[n];
-        double[] pz = new double[n];
+        int n = 3 + rng.nextInt(5);
+        double spread = (5.5 + rng.nextDouble() * 8.0) * fb.scale;
+        Cyl[] cols = new Cyl[n];
+        double[] ptop = new double[n];
         double[] prx = new double[n];
         double[] prz = new double[n];
         double[] pang = new double[n];
-        double[] ptop = new double[n];
-        Cyl[] cols = new Cyl[n];
-        double spread = (4.5 + rng.nextDouble() * 6.5) * fb.scale;
+        double[] ppx = new double[n];
+        double[] ppz = new double[n];
         for (int i = 0; i < n; i++) {
             double ang = rng.nextDouble() * Math.PI * 2.0;
-            double dist = i == 0 ? rng.nextDouble() * 2.2 * fb.scale
-                : spread * (0.45 + 0.55 * rng.nextDouble());
-            px[i] = fb.cx + Math.cos(ang) * dist;
-            pz[i] = fb.cz + Math.sin(ang) * dist;
-            double rb = (1.75 + rng.nextDouble() * 2.55) * fb.scale;
-            double ra = rb * (0.72 + rng.nextDouble() * 0.62);
-            if (ra > 5.8) {
-                ra = 5.8;
-            }
+            double dist = i == 0 ? rng.nextDouble() * 2.6 * fb.scale
+                : spread * (0.28 + 0.72 * Math.pow(rng.nextDouble(), 0.85));
+            double px = fb.cx + Math.cos(ang) * dist;
+            double pz = fb.cz + Math.sin(ang) * dist;
+            double rb = (1.35 + rng.nextDouble() * 2.55) * fb.scale;
+            double ra = rb * (0.70 + rng.nextDouble() * 0.66);
             if (rng.nextDouble() < 0.18) {
-                ra *= 1.22;
-                rb *= 1.18;
+                ra *= 1.24;
+                rb *= 1.16;
             }
+            double capMax = 6.4 * fb.scale;
+            if (ra > capMax) ra = capMax;
+            if (rb > capMax) rb = capMax;
+            double h = (i == 0 ? 10.0 + rng.nextDouble() * 13.0 : 5.0 + rng.nextDouble() * 18.0) * fb.scale;
+            ppx[i] = px;
+            ppz[i] = pz;
             prx[i] = ra;
             prz[i] = rb;
             pang[i] = rng.nextDouble() * Math.PI;
-            double h = (i == 0 ? 12.0 + rng.nextDouble() * 11.0 : 7.0 + rng.nextDouble() * 13.0) * fb.scale;
             ptop[i] = fb.baseTop + Math.floor(h);
         }
-        if (rng.nextDouble() < 0.72) {
-            int plinths = 1 + (rng.nextBoolean() ? 1 : 0);
-            for (int j = 0; j < plinths; j++) {
-                double ox = (rng.nextDouble() * 2.0 - 1.0) * 4.2 * fb.scale;
-                double oz = (rng.nextDouble() * 2.0 - 1.0) * 4.2 * fb.scale;
-                double orx = (5.4 + rng.nextDouble() * 4.4) * fb.scale;
-                double orz = orx * (0.64 + rng.nextDouble() * 0.40);
-                fb.blob(fb.cx + ox, fb.baseH + 1.5 + rng.nextDouble() * 1.2, fb.cz + oz,
-                    orx, 2.1 + rng.nextDouble() * 1.8, orz, rng.nextDouble() * Math.PI);
-            }
+        int plinths = 1 + rng.nextInt(3);
+        for (int j = 0; j < plinths; j++) {
+            double ox = (rng.nextDouble() * 2.0 - 1.0) * spread * 0.55;
+            double oz = (rng.nextDouble() * 2.0 - 1.0) * spread * 0.55;
+            double orx = (3.6 + rng.nextDouble() * 4.2) * fb.scale;
+            double orz = orx * (0.58 + rng.nextDouble() * 0.48);
+            fb.blob(fb.cx + ox, fb.baseH + 1.3 + rng.nextDouble() * 1.6, fb.cz + oz,
+                orx, 1.7 + rng.nextDouble() * 1.8, orz, rng.nextDouble() * Math.PI);
         }
         for (int i = 0; i < n; i++) {
-            fb.blob(px[i], fb.baseH + 1.4 + rng.nextDouble() * 1.0, pz[i],
-                prx[i] * 1.20, 1.8 + rng.nextDouble() * 1.2, prz[i] * 1.20, rng.nextDouble() * Math.PI);
-            cols[i] = fb.cyl(px[i], pz[i], prx[i], prz[i], pang[i], ptop[i], 1.1 + rng.nextDouble() * 1.8);
+            if (rng.nextDouble() < 0.82) {
+                fb.blob(ppx[i], fb.baseH + 1.2 + rng.nextDouble() * 1.2, ppz[i],
+                    prx[i] * (1.08 + rng.nextDouble() * 0.28), 1.5 + rng.nextDouble() * 1.4,
+                    prz[i] * (1.08 + rng.nextDouble() * 0.28), rng.nextDouble() * Math.PI);
+            }
+            cols[i] = fb.cyl(ppx[i], ppz[i], prx[i], prz[i], pang[i], ptop[i],
+                0.9 + rng.nextDouble() * 2.0);
         }
-        int tables = 1 + rng.nextInt(2);
-        for (int k = 0; k < tables; k++) {
+        int stubs = 1 + rng.nextInt(4);
+        for (int s = 0; s < stubs; s++) {
+            double ang = rng.nextDouble() * Math.PI * 2.0;
+            double dist = spread * (0.55 + rng.nextDouble() * 0.85);
+            double sx = fb.cx + Math.cos(ang) * dist;
+            double sz = fb.cz + Math.sin(ang) * dist;
+            double sr = (0.8 + rng.nextDouble() * 1.25) * fb.scale;
+            double sh = (2.0 + rng.nextDouble() * 5.5) * fb.scale;
+            if (rng.nextDouble() < 0.55) {
+                fb.blob(sx, fb.baseH + 1.0 + rng.nextDouble() * 0.8, sz, sr * 1.5, 1.1 + rng.nextDouble() * 0.9,
+                    sr * 1.4, rng.nextDouble() * Math.PI);
+            }
+            fb.cyl(sx, sz, sr, sr * (0.72 + rng.nextDouble() * 0.42), rng.nextDouble() * Math.PI,
+                fb.baseTop + Math.floor(sh + 1.0), 0.8 + rng.nextDouble() * 1.1);
+        }
+        int caps = 1 + rng.nextInt(3);
+        for (int k = 0; k < caps; k++) {
             int i = rng.nextInt(n);
-            double topBlock = ptop[i] - (k == 0 ? rng.nextDouble() * 1.5 : rng.nextDouble() * 4.0);
-            double drx = Math.min(10.5 * fb.scale, prx[i] * (1.35 + rng.nextDouble() * 1.10));
-            double drz = Math.min(8.5 * fb.scale, prz[i] * (1.35 + rng.nextDouble() * 1.00));
             Cyl c = cols[i];
+            double topBlock = ptop[i] - rng.nextDouble() * 1.6;
+            double drx = Math.min(11.0 * fb.scale, prx[i] * (1.32 + rng.nextDouble() * 1.25));
+            double drz = Math.min(9.2 * fb.scale, prz[i] * (1.28 + rng.nextDouble() * 1.18));
             fb.disc(c.xAt(topBlock), c.zAt(topBlock), topBlock, drx, drz,
-                (1.15 + rng.nextDouble() * 1.0) * fb.scale,
-                pang[i] + (rng.nextDouble() - 0.5) * 0.7,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.032, (rng.nextDouble() * 2.0 - 1.0) * 0.032);
-        }
-        if (n >= 2 && rng.nextDouble() < 0.62) {
-            int ib = n >= 3 && rng.nextBoolean() ? 2 : 1;
-            Cyl c0 = cols[0];
-            Cyl c1 = cols[ib];
-            fb.arch(c0.xAtFrac(fb.baseTop, 0.60), c0.zAtFrac(fb.baseTop, 0.60), prx[0], prz[0], pang[0], ptop[0],
-                c1.xAtFrac(fb.baseTop, 0.60), c1.zAtFrac(fb.baseTop, 0.60), prx[ib], prz[ib], pang[ib], ptop[ib]);
-        }
-        int tallest = 0;
-        for (int i = 1; i < n; i++) {
-            if (ptop[i] > ptop[tallest]) {
-                tallest = i;
-            }
-        }
-        if (ptop[tallest] - fb.baseTop >= 12.0 && rng.nextDouble() < 0.68) {
-            Cyl c = cols[tallest];
-            fb.window(c.xAtFrac(fb.baseTop, 0.64), c.zAtFrac(fb.baseTop, 0.64),
-                prx[tallest], prz[tallest], pang[tallest], ptop[tallest], rng.nextDouble() < 0.58);
-        }
-        int caves = 1 + rng.nextInt(2);
-        for (int c = 0; c < caves; c++) {
-            int i = rng.nextInt(n);
-            Cyl col = cols[i];
-            fb.cave(col.xAtFrac(fb.baseTop, 0.22), col.zAtFrac(fb.baseTop, 0.22),
-                prx[i], prz[i], ptop[i], 0.06, 0.38);
-        }
-    }
-
-    private void buildMesaTables(FormBuilder fb, Random rng) {
-        int tables = 1 + rng.nextInt(3);
-        for (int i = 0; i < tables; i++) {
-            double offAng = rng.nextDouble() * Math.PI * 2.0;
-            double offDist = i == 0 ? rng.nextDouble() * 2.5 * fb.scale
-                : (11.0 + rng.nextDouble() * 8.0) * fb.scale;
-            double tx = fb.cx + Math.cos(offAng) * offDist;
-            double tz = fb.cz + Math.sin(offAng) * offDist;
-            double trunkRx = (2.25 + rng.nextDouble() * 1.95) * fb.scale;
-            double trunkRz = trunkRx * (0.78 + rng.nextDouble() * 0.36);
-            double trunkAng = rng.nextDouble() * Math.PI;
-            int tableTop = fb.baseTop + (int) Math.floor((8.5 + rng.nextDouble() * 11.5) * fb.scale);
-            if (rng.nextDouble() < 0.70) {
-                double brx = trunkRx * (1.55 + rng.nextDouble() * 0.35);
-                fb.blob(tx + (rng.nextDouble() - 0.5) * 1.6, fb.baseH + 1.5 + rng.nextDouble() * 1.2,
-                    tz + (rng.nextDouble() - 0.5) * 1.6, brx, 2.2 + rng.nextDouble() * 1.6,
-                    brx * (0.68 + rng.nextDouble() * 0.32), rng.nextDouble() * Math.PI);
-            }
-            Cyl trunk = fb.cyl(tx, tz, trunkRx, trunkRz, trunkAng, tableTop - 1, 1.1 + rng.nextDouble() * 1.5);
-            double capRx = Math.min(11.0 * fb.scale, trunkRx * (1.75 + rng.nextDouble() * 1.35));
-            double capRz = Math.min(9.0 * fb.scale, trunkRz * (1.65 + rng.nextDouble() * 1.25));
-            double capThick = (1.25 + rng.nextDouble() * 1.15) * fb.scale;
-            fb.disc(trunk.xAt(tableTop), trunk.zAt(tableTop), tableTop, capRx, capRz, capThick,
-                trunkAng + (rng.nextDouble() * 2.0 - 1.0) * 0.75,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.040, (rng.nextDouble() * 2.0 - 1.0) * 0.040);
-            if (rng.nextDouble() < 0.58) {
-                int secondTop = tableTop - (3 + rng.nextInt(4));
-                if (secondTop > fb.baseTop + 4) {
-                    fb.disc(trunk.xAt(secondTop), trunk.zAt(secondTop), secondTop,
-                        capRx * (0.68 + rng.nextDouble() * 0.24),
-                        capRz * (0.68 + rng.nextDouble() * 0.24), capThick * (0.72 + rng.nextDouble() * 0.2),
-                        trunkAng + (rng.nextDouble() * 2.0 - 1.0) * 0.9,
-                        (rng.nextDouble() * 2.0 - 1.0) * 0.036, (rng.nextDouble() * 2.0 - 1.0) * 0.036);
+                (1.05 + rng.nextDouble() * 1.15) * fb.scale,
+                pang[i] + (rng.nextDouble() - 0.5) * 0.85,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.045, (rng.nextDouble() * 2.0 - 1.0) * 0.045);
+            if (rng.nextDouble() < 0.24) {
+                double lower = topBlock - (2.5 + rng.nextDouble() * 4.0) * fb.scale;
+                if (lower > fb.baseTop + 3.0) {
+                    fb.disc(c.xAt(lower), c.zAt(lower), lower, drx * (0.62 + rng.nextDouble() * 0.22),
+                        drz * (0.62 + rng.nextDouble() * 0.22), (0.9 + rng.nextDouble() * 0.8) * fb.scale,
+                        pang[i] + (rng.nextDouble() - 0.5) * 0.9,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
                 }
             }
-            if (rng.nextDouble() < 0.45) {
-                double ang = rng.nextDouble() * Math.PI * 2.0;
-                double dist = capRx * (0.72 + rng.nextDouble() * 0.42);
-                double sx = trunk.xAt(tableTop) + Math.cos(ang) * dist;
-                double sz = trunk.zAt(tableTop) + Math.sin(ang) * dist;
-                double sr = (1.1 + rng.nextDouble() * 1.15) * fb.scale;
-                double sh = (tableTop - fb.baseTop) * (0.42 + rng.nextDouble() * 0.30);
-                fb.cyl(sx, sz, sr, sr * (0.80 + rng.nextDouble() * 0.38), rng.nextDouble() * Math.PI,
-                    fb.baseTop + sh, 0.9 + rng.nextDouble() * 1.2);
+        }
+        int shelves = rng.nextInt(3);
+        for (int k = 0; k < shelves; k++) {
+            int i = rng.nextInt(n);
+            Cyl c = cols[i];
+            double frac = 0.32 + rng.nextDouble() * 0.38;
+            double shTop = fb.baseTop + (ptop[i] - fb.baseTop) * frac;
+            fb.disc(c.xAt(shTop), c.zAt(shTop), shTop, prx[i] * (1.15 + rng.nextDouble() * 0.55),
+                prz[i] * (1.12 + rng.nextDouble() * 0.50), (0.85 + rng.nextDouble() * 0.75) * fb.scale,
+                pang[i] + (rng.nextDouble() - 0.5) * 0.9,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+        }
+        int arches = 1 + (n >= 4 && rng.nextDouble() < 0.45 ? 1 : 0);
+        for (int k = 0; k < arches; k++) {
+            int a = rng.nextInt(n);
+            int b = -1;
+            for (int t = 0; t < 14; t++) {
+                int cand = rng.nextInt(n);
+                if (cand == a) continue;
+                double dx = ppx[cand] - ppx[a];
+                double dz = ppz[cand] - ppz[a];
+                double d = Math.hypot(dx, dz);
+                if (d > (prx[a] + prz[a] + prx[cand] + prz[cand]) * 0.36 && d < spread * 2.3) {
+                    b = cand;
+                    break;
+                }
             }
-            if (rng.nextDouble() < 0.78) {
-                fb.cave(trunk.xAtFrac(fb.baseTop, 0.25), trunk.zAtFrac(fb.baseTop, 0.25),
-                    trunkRx, trunkRz, tableTop - 1, 0.12, 0.48);
+            if (b < 0) b = (a + 1 + rng.nextInt(n - 1)) % n;
+            Cyl c0 = cols[a];
+            Cyl c1 = cols[b];
+            double f = 0.52 + rng.nextDouble() * 0.14;
+            fb.arch(c0.xAtFrac(fb.baseTop, f), c0.zAtFrac(fb.baseTop, f), prx[a], prz[a], pang[a], ptop[a],
+                c1.xAtFrac(fb.baseTop, f), c1.zAtFrac(fb.baseTop, f), prx[b], prz[b], pang[b], ptop[b]);
+        }
+        int windows = 1 + rng.nextInt(2);
+        for (int k = 0; k < windows; k++) {
+            int i = rng.nextInt(n);
+            double frac = 0.48 + rng.nextDouble() * 0.24;
+            Cyl c = cols[i];
+            fb.windowAt(c.xAtFrac(fb.baseTop, frac), c.zAtFrac(fb.baseTop, frac),
+                prx[i], prz[i], pang[i], fb.baseTop + (ptop[i] - fb.baseTop) * frac, rng.nextBoolean());
+        }
+        int caves = 2 + rng.nextInt(3);
+        for (int k = 0; k < caves; k++) {
+            int i = rng.nextInt(n);
+            Cyl c = cols[i];
+            double frac = 0.12 + rng.nextDouble() * 0.34;
+            fb.cave(c.xAtFrac(fb.baseTop, frac), c.zAtFrac(fb.baseTop, frac),
+                prx[i], prz[i], ptop[i], frac, Math.min(0.78, frac + 0.16));
+        }
+        fb.climbSteps(cols[rng.nextInt(n)], rng, rng.nextDouble() * Math.PI * 2.0, 3 + rng.nextInt(2));
+        int edgeBites = 1 + rng.nextInt(3);
+        for (int k = 0; k < edgeBites; k++) {
+            int i = rng.nextInt(n);
+            Cyl c = cols[i];
+            double top = ptop[i] - rng.nextDouble() * 1.2;
+            fb.capBite(c.xAt(top), top, c.zAt(top), prx[i] * 2.1, prz[i] * 2.1, rng, 1.0);
+        }
+        int bites = 2 + rng.nextInt(3);
+        for (int k = 0; k < bites; k++) {
+            fb.randomBite(cols[rng.nextInt(n)], rng, 1.0);
+        }
+        scatterFootBoulders(fb, rng, fb.cx, fb.cz, spread * 0.55 + 3.0 * fb.scale, 2 + rng.nextInt(3));
+    }
+    private void buildMesaTables(FormBuilder fb, Random rng) {
+        int n = 2 + rng.nextInt(4);
+        double spread = (7.0 + rng.nextDouble() * 11.0) * fb.scale;
+        Cyl[] trunks = new Cyl[n];
+        double[] ttop = new double[n];
+        double[] trx = new double[n];
+        double[] trz = new double[n];
+        double[] tang = new double[n];
+        for (int i = 0; i < n; i++) {
+            double ang = rng.nextDouble() * Math.PI * 2.0;
+            double dist = i == 0 ? rng.nextDouble() * 3.0 * fb.scale
+                : spread * (0.22 + 0.78 * Math.pow(rng.nextDouble(), 0.9));
+            double tx = fb.cx + Math.cos(ang) * dist;
+            double tz = fb.cz + Math.sin(ang) * dist;
+            double trunkRx = (1.65 + rng.nextDouble() * 2.25) * fb.scale;
+            double trunkRz = trunkRx * (0.72 + rng.nextDouble() * 0.42);
+            double trunkAng = rng.nextDouble() * Math.PI;
+            double top = fb.baseTop + Math.floor((5.5 + rng.nextDouble() * 16.5) * fb.scale);
+            if (i == 0) top += Math.floor(2.5 * fb.scale);
+            trx[i] = trunkRx; trz[i] = trunkRz; tang[i] = trunkAng; ttop[i] = top;
+            if (rng.nextDouble() < 0.68) {
+                double brx = trunkRx * (1.35 + rng.nextDouble() * 0.55);
+                fb.blob(tx + (rng.nextDouble() - 0.5) * 2.2 * fb.scale, fb.baseH + 1.2 + rng.nextDouble() * 1.4,
+                    tz + (rng.nextDouble() - 0.5) * 2.2 * fb.scale, brx, 1.7 + rng.nextDouble() * 1.8,
+                    brx * (0.62 + rng.nextDouble() * 0.38), rng.nextDouble() * Math.PI);
+            }
+            trunks[i] = fb.cyl(tx, tz, trunkRx, trunkRz, trunkAng, top, 0.9 + rng.nextDouble() * 1.8);
+        }
+        int plinths = 1 + rng.nextInt(3);
+        for (int j = 0; j < plinths; j++) {
+            double ox = (rng.nextDouble() * 2.0 - 1.0) * spread * 0.6;
+            double oz = (rng.nextDouble() * 2.0 - 1.0) * spread * 0.6;
+            fb.blob(fb.cx + ox, fb.baseH + 1.2 + rng.nextDouble() * 1.3, fb.cz + oz,
+                (3.2 + rng.nextDouble() * 3.6) * fb.scale, 1.5 + rng.nextDouble() * 1.6,
+                (2.4 + rng.nextDouble() * 3.0) * fb.scale, rng.nextDouble() * Math.PI);
+        }
+        for (int i = 0; i < n; i++) {
+            Cyl trunk = trunks[i];
+            double capRx = Math.min(11.5 * fb.scale, trx[i] * (1.55 + rng.nextDouble() * 1.35));
+            double capRz = Math.min(9.5 * fb.scale, trz[i] * (1.50 + rng.nextDouble() * 1.30));
+            double capThick = (1.05 + rng.nextDouble() * 1.15) * fb.scale;
+            double topBlock = ttop[i] - rng.nextDouble() * 0.9;
+            double offA = rng.nextDouble() * Math.PI * 2.0;
+            double offD = rng.nextDouble() * 0.55 * fb.scale;
+            double capX = trunk.xAt(topBlock) + Math.cos(offA) * offD;
+            double capZ = trunk.zAt(topBlock) + Math.sin(offA) * offD;
+            double capAng = tang[i] + (rng.nextDouble() - 0.75) * 0.85;
+            double tiltX = (rng.nextDouble() * 2.0 - 1.0) * 0.048;
+            double tiltZ = (rng.nextDouble() * 2.0 - 1.0) * 0.048;
+            fb.disc(capX, capZ, topBlock, capRx, capRz, capThick, capAng, tiltX, tiltZ);
+            if (rng.nextDouble() < 0.38) {
+                fb.capBite(capX, topBlock, capZ, capRx, capRz, rng, 1.0);
+            }
+            if (rng.nextDouble() < 0.48) {
+                int secondTop = (int) Math.floor(topBlock - (2.5 + rng.nextDouble() * 4.5) * fb.scale);
+                if (secondTop > fb.baseTop + 2) {
+                    double sAng = tang[i] + (rng.nextDouble() - 0.5) * 1.1;
+                    double sOff = capRx * (0.10 + rng.nextDouble() * 0.18);
+                    double sX = trunk.xAt(secondTop) + Math.cos(sAng) * sOff;
+                    double sZ = trunk.zAt(secondTop) + Math.sin(sAng) * sOff;
+                    fb.disc(sX, sZ, secondTop, capRx * (0.58 + rng.nextDouble() * 0.28),
+                        capRz * (0.58 + rng.nextDouble() * 0.28), capThick * (0.62 + rng.nextDouble() * 0.25),
+                        capAng + (rng.nextDouble() - 0.5) * 0.9,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.045, (rng.nextDouble() * 2.0 - 1.0) * 0.045);
+                }
+            }
+            if (rng.nextDouble() < 0.32) {
+                double shelfFrac = 0.28 + rng.nextDouble() * 0.34;
+                double shelfTop = fb.baseTop + (ttop[i] - fb.baseTop) * shelfFrac;
+                fb.disc(trunk.xAt(shelfTop), trunk.zAt(shelfTop), shelfTop, trx[i] * (1.05 + rng.nextDouble() * 0.5),
+                    trz[i] * (1.0 + rng.nextDouble() * 0.45), (0.75 + rng.nextDouble() * 0.7) * fb.scale,
+                    tang[i] + (rng.nextDouble() - 0.5) * 0.8,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+            }
+            if (rng.nextDouble() < 0.55) {
+                double sAng = rng.nextDouble() * Math.PI * 2.0;
+                double dist = capRx * (0.62 + rng.nextDouble() * 0.46);
+                double sx = capX + Math.cos(sAng) * dist;
+                double sz = capZ + Math.sin(sAng) * dist;
+                double sr = (0.9 + rng.nextDouble() * 1.25) * fb.scale;
+                double sh = (ttop[i] - fb.baseTop) * (0.35 + rng.nextDouble() * 0.42);
+                Cyl side = fb.cyl(sx, sz, sr, sr * (0.74 + rng.nextDouble() * 0.42), rng.nextDouble() * Math.PI,
+                    fb.baseTop + Math.floor(sh + 1.0), 0.8 + rng.nextDouble() * 1.1);
+                if (rng.nextDouble() < 0.45) {
+                    double sTop = side.top - rng.nextDouble() * 0.5;
+                    fb.disc(side.xAt(sTop), side.zAt(sTop), sTop, sr * (1.25 + rng.nextDouble() * 0.4),
+                        sr * (1.15 + rng.nextDouble() * 0.35), (0.75 + rng.nextDouble() * 0.5) * fb.scale,
+                        rng.nextDouble() * Math.PI, (rng.nextDouble() * 2.0 - 1.0) * 0.04,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+                }
+            }
+            if (rng.nextDouble() < 0.64) {
+                double fr = 0.10 + rng.nextDouble() * 0.34;
+                fb.cave(trunk.xAtFrac(fb.baseTop, fr), trunk.zAtFrac(fb.baseTop, fr),
+                    trx[i], trz[i], ttop[i], fr, Math.min(0.72, fr + 0.16));
+            }
+            if (rng.nextDouble() < 0.34 && ttop[i] - fb.baseTop > 9.0 * fb.scale) {
+                double fr = 0.44 + rng.nextDouble() * 0.24;
+                double wy = fb.baseTop + (ttop[i] - fb.baseTop) * fr;
+                fb.windowAt(trunk.xAt(wy), trunk.zAt(wy), trx[i], trz[i], tang[i], wy, rng.nextBoolean());
             }
         }
+        if (n >= 2 && rng.nextDouble() < 0.42) {
+            int a = rng.nextInt(n);
+            int b = (a + 1 + rng.nextInt(n - 1)) % n;
+            Cyl c0 = trunks[a];
+            Cyl c1 = trunks[b];
+            double f = 0.46 + rng.nextDouble() * 0.14;
+            fb.archBig(c0.xAtFrac(fb.baseTop, f), c0.zAtFrac(fb.baseTop, f), ttop[a],
+                c1.xAtFrac(fb.baseTop, f), c1.zAtFrac(fb.baseTop, f), ttop[b], 0.42, 0.58,
+                (1.5 + rng.nextDouble() * 0.8) * fb.scale, (1.8 + rng.nextDouble() * 2.2) * fb.scale);
+        }
+        fb.climbSteps(trunks[0], rng, rng.nextDouble() * Math.PI * 2.0, 3 + rng.nextInt(2));
+        int bites = 2 + rng.nextInt(3);
+        for (int k = 0; k < bites; k++) {
+            fb.randomBite(trunks[rng.nextInt(n)], rng, 0.9);
+        }
+        scatterFootBoulders(fb, rng, fb.cx, fb.cz, spread * 0.5 + 3.0 * fb.scale, 2 + rng.nextInt(3));
     }
 
     private void buildArchCluster(FormBuilder fb, Random rng) {
+        int n = 3 + rng.nextInt(4);
+        double spacing = (6.5 + rng.nextDouble() * 8.5) * fb.scale;
         double dirAng = rng.nextDouble() * Math.PI * 2.0;
         double dx = Math.cos(dirAng);
         double dz = Math.sin(dirAng);
-        double spacing = (10.0 + rng.nextDouble() * 10.0) * fb.scale;
-        double x0 = fb.cx - dx * spacing * 0.5;
-        double z0 = fb.cz - dz * spacing * 0.5;
-        double x1 = fb.cx + dx * spacing * 0.5;
-        double z1 = fb.cz + dz * spacing * 0.5;
-        double r0 = (2.2 + rng.nextDouble() * 2.3) * fb.scale;
-        double r1 = (2.2 + rng.nextDouble() * 2.3) * fb.scale;
-        double rz0 = r0 * (0.72 + rng.nextDouble() * 0.42);
-        double rz1 = r1 * (0.72 + rng.nextDouble() * 0.42);
-        double a0 = rng.nextDouble() * Math.PI;
-        double a1 = rng.nextDouble() * Math.PI;
-        double t0 = fb.baseTop + (11.0 + rng.nextDouble() * 12.0) * fb.scale;
-        double t1 = fb.baseTop + (9.0 + rng.nextDouble() * 13.0) * fb.scale;
-        if (rng.nextDouble() < 0.75) {
-            fb.blob(fb.cx, fb.baseH + 1.5 + rng.nextDouble() * 1.2, fb.cz,
-                spacing * (0.38 + rng.nextDouble() * 0.22), 2.4 + rng.nextDouble() * 1.8,
-                spacing * (0.22 + rng.nextDouble() * 0.20), rng.nextDouble() * Math.PI);
+        double px = -dz;
+        double pz = dx;
+        Cyl[] cols = new Cyl[n];
+        double[] cx = new double[n];
+        double[] cz = new double[n];
+        double[] ctop = new double[n];
+        double[] crx = new double[n];
+        double[] crz = new double[n];
+        double[] cang = new double[n];
+        for (int i = 0; i < n; i++) {
+            double u = (i - (n - 1) * 0.5) * spacing * (0.72 + rng.nextDouble() * 0.38);
+            double v = (rng.nextDouble() * 2.0 - 1.0) * spacing * (0.45 + rng.nextDouble() * 0.55);
+            double x = fb.cx + dx * u + px * v;
+            double z = fb.cz + dz * u + pz * v;
+            double r = (1.7 + rng.nextDouble() * 2.0) * fb.scale;
+            double rz = r * (0.72 + rng.nextDouble() * 0.40);
+            double ang = rng.nextDouble() * Math.PI;
+            double top = fb.baseTop + Math.floor((8.0 + rng.nextDouble() * 15.0) * fb.scale);
+            cx[i] = x; cz[i] = z; crx[i] = r; crz[i] = rz; cang[i] = ang; ctop[i] = top;
+            if (rng.nextDouble() < 0.66) {
+                fb.blob(x + (rng.nextDouble() - 0.5) * 2.0 * fb.scale, fb.baseH + 1.2 + rng.nextDouble() * 1.3,
+                    z + (rng.nextDouble() - 0.5) * 2.0 * fb.scale, r * (1.3 + rng.nextDouble() * 0.4),
+                    1.8 + rng.nextDouble() * 1.5, rz * (1.3 + rng.nextDouble() * 0.4), rng.nextDouble() * Math.PI);
+            }
+            cols[i] = fb.cyl(x, z, r, rz, ang, top, 0.9 + rng.nextDouble() * 1.8);
         }
-        Cyl c0 = fb.cyl(x0, z0, r0, rz0, a0, t0, 1.0 + rng.nextDouble() * 1.6);
-        Cyl c1 = fb.cyl(x1, z1, r1, rz1, a1, t1, 1.0 + rng.nextDouble() * 1.6);
-        fb.arch(c0.xAtFrac(fb.baseTop, 0.60), c0.zAtFrac(fb.baseTop, 0.60), r0, rz0, a0, t0,
-            c1.xAtFrac(fb.baseTop, 0.60), c1.zAtFrac(fb.baseTop, 0.60), r1, rz1, a1, t1);
-        if (rng.nextDouble() < 0.55) {
-            double capTop = Math.max(t0, t1) + rng.nextDouble() * 3.0;
-            double capY = Math.min(capTop, Math.max(t0, t1) + 0.2);
-            boolean left = rng.nextBoolean();
-            Cyl cc = left ? c0 : c1;
-            double cr = (left ? r0 : r1) * (1.5 + rng.nextDouble() * 0.9);
-            fb.disc(cc.xAt(capY), cc.zAt(capY), capTop, cr, cr * (0.72 + rng.nextDouble() * 0.34),
-                (1.1 + rng.nextDouble() * 0.9) * fb.scale, rng.nextDouble() * Math.PI,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.035, (rng.nextDouble() * 2.0 - 1.0) * 0.035);
+        int plinths = 1 + rng.nextInt(3);
+        for (int k = 0; k < plinths; k++) {
+            fb.blob(fb.cx + (rng.nextDouble() * 2.0 - 1.0) * spacing * 0.7,
+                fb.baseH + 1.2 + rng.nextDouble() * 1.5, fb.cz + (rng.nextDouble() * 2.0 - 1.0) * spacing * 0.7,
+                (3.2 + rng.nextDouble() * 3.2) * fb.scale, 1.8 + rng.nextDouble() * 1.7,
+                (2.4 + rng.nextDouble() * 2.8) * fb.scale, rng.nextDouble() * Math.PI);
         }
-        if (rng.nextDouble() < 0.55) {
-            boolean first = t0 >= t1;
-            Cyl cw = first ? c0 : c1;
-            double wy = fb.baseTop + (Math.max(t0, t1) - fb.baseTop) * 0.62;
-            fb.window(cw.xAt(wy), cw.zAt(wy), first ? r0 : r1, first ? rz0 : rz1,
-                first ? a0 : a1, Math.max(t0, t1), rng.nextDouble() < 0.55);
-        }
-        fb.cave(c0.xAtFrac(fb.baseTop, 0.22), c0.zAtFrac(fb.baseTop, 0.22), r0, rz0, t0, 0.08, 0.42);
-        if (rng.nextDouble() < 0.65) {
-            fb.cave(c1.xAtFrac(fb.baseTop, 0.22), c1.zAtFrac(fb.baseTop, 0.22), r1, rz1, t1, 0.08, 0.42);
-        }
-        if (rng.nextDouble() < 0.45) {
+        int stubs = 1 + rng.nextInt(3);
+        for (int s = 0; s < stubs; s++) {
             double ang = rng.nextDouble() * Math.PI * 2.0;
-            double dist = spacing * (0.36 + rng.nextDouble() * 0.16);
-            double sx = fb.cx + Math.cos(ang + 1.7) * dist;
-            double sz = fb.cz + Math.sin(ang + 1.7) * dist;
-            double sr = (1.2 + rng.nextDouble() * 1.1) * fb.scale;
-            double sh = (8.0 + rng.nextDouble() * 9.0) * fb.scale;
-            fb.cyl(sx, sz, sr, sr * (0.76 + rng.nextDouble() * 0.38), rng.nextDouble() * Math.PI,
-                fb.baseTop + sh, 0.9 + rng.nextDouble() * 1.2);
+            double dist = spacing * (0.5 + rng.nextDouble() * 0.75);
+            double sx = fb.cx + Math.cos(ang) * dist;
+            double sz = fb.cz + Math.sin(ang) * dist;
+            double sr = (0.85 + rng.nextDouble() * 1.3) * fb.scale;
+            double sh = (2.0 + rng.nextDouble() * 6.5) * fb.scale;
+            fb.cyl(sx, sz, sr, sr * (0.7 + rng.nextDouble() * 0.5), rng.nextDouble() * Math.PI,
+                fb.baseTop + Math.floor(sh + 1.0), 0.8 + rng.nextDouble() * 1.1);
         }
+        int arches = 1 + rng.nextInt(3);
+        for (int k = 0; k < arches; k++) {
+            int a = rng.nextInt(n);
+            int b = -1;
+            double best = 1.0e9;
+            for (int t = 0; t < 16; t++) {
+                int cand = rng.nextInt(n);
+                if (cand == a) continue;
+                double d = Math.hypot(cx[cand] - cx[a], cz[cand] - cz[a]);
+                double minD = (crx[a] + crz[a] + crx[cand] + crz[cand]) * 0.34;
+                if (d > minD && d < spacing * 2.5) {
+                    b = cand;
+                    break;
+                }
+                if (d < best && d > minD) {
+                    best = d;
+                    b = cand;
+                }
+            }
+            if (b < 0) b = (a + 1 + rng.nextInt(n - 1)) % n;
+            double f = 0.48 + rng.nextDouble() * 0.18;
+            fb.arch(cols[a].xAtFrac(fb.baseTop, f), cols[a].zAtFrac(fb.baseTop, f), crx[a], crz[a], cang[a], ctop[a],
+                cols[b].xAtFrac(fb.baseTop, f), cols[b].zAtFrac(fb.baseTop, f), crx[b], crz[b], cang[b], ctop[b]);
+        }
+        int caps = 1 + rng.nextInt(2);
+        for (int k = 0; k < caps; k++) {
+            int i = rng.nextInt(n);
+            Cyl c = cols[i];
+            double topBlock = ctop[i] - rng.nextDouble() * 0.8;
+            double capR = Math.min(10.5 * fb.scale, crx[i] * (1.35 + rng.nextDouble() * 0.8));
+            double capRz = Math.min(8.5 * fb.scale, crz[i] * (1.3 + rng.nextDouble() * 0.75));
+            fb.disc(c.xAt(topBlock), c.zAt(topBlock), topBlock, capR, capRz,
+                (0.95 + rng.nextDouble() * 0.95) * fb.scale, rng.nextDouble() * Math.PI,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+            if (rng.nextDouble() < 0.45) {
+                fb.capBite(c.xAt(topBlock), topBlock, c.zAt(topBlock), capR, capRz, rng, 1.0);
+            }
+        }
+        int windows = 1 + rng.nextInt(2);
+        for (int k = 0; k < windows; k++) {
+            int i = rng.nextInt(n);
+            double fr = 0.46 + rng.nextDouble() * 0.26;
+            double wy = fb.baseTop + (ctop[i] - fb.baseTop) * fr;
+            fb.windowAt(cols[i].xAt(wy), cols[i].zAt(wy), crx[i], crz[i], cang[i], wy, rng.nextBoolean());
+        }
+        int caves = 2 + rng.nextInt(3);
+        for (int k = 0; k < caves; k++) {
+            int i = rng.nextInt(n);
+            double fr = 0.10 + rng.nextDouble() * 0.34;
+            fb.cave(cols[i].xAtFrac(fb.baseTop, fr), cols[i].zAtFrac(fb.baseTop, fr),
+                crx[i], crz[i], ctop[i], fr, Math.min(0.72, fr + 0.16));
+        }
+        fb.climbSteps(cols[rng.nextInt(n)], rng, rng.nextDouble() * Math.PI * 2.0, 3 + rng.nextInt(2));
+        int bites = 2 + rng.nextInt(3);
+        for (int k = 0; k < bites; k++) {
+            fb.randomBite(cols[rng.nextInt(n)], rng, 1.0);
+        }
+        scatterFootBoulders(fb, rng, fb.cx, fb.cz, spacing * 0.8 + 3.0 * fb.scale, 2 + rng.nextInt(3));
     }
 
     private void buildTotemFin(FormBuilder fb, Random rng) {
-        double rx = (3.0 + rng.nextDouble() * 2.0) * fb.scale;
-        double rz = (1.5 + rng.nextDouble() * 1.0) * fb.scale;
-        double angle = rng.nextDouble() * Math.PI;
-        double top = fb.baseTop + (14.0 + rng.nextDouble() * 14.0) * fb.scale;
-        if (rng.nextDouble() < 0.75) {
-            fb.blob(fb.cx + (rng.nextDouble() - 0.5) * 2.0, fb.baseH + 1.5 + rng.nextDouble() * 1.2,
-                fb.cz + (rng.nextDouble() - 0.5) * 2.0, rx * (1.35 + rng.nextDouble() * 0.35),
-                2.2 + rng.nextDouble() * 1.6, rz * (1.55 + rng.nextDouble() * 0.4), angle);
+        int fins = 1 + rng.nextInt(3);
+        List<Cyl> cols = new ArrayList<>();
+        double spread = (5.0 + rng.nextDouble() * 5.5) * fb.scale;
+        for (int i = 0; i < fins; i++) {
+            double ang = rng.nextDouble() * Math.PI * 2.0;
+            double dist = i == 0 ? rng.nextDouble() * 1.8 * fb.scale
+                : spread * (0.35 + rng.nextDouble() * 0.75);
+            double x = fb.cx + Math.cos(ang) * dist;
+            double z = fb.cz + Math.sin(ang) * dist;
+            double rx = (2.2 + rng.nextDouble() * 2.0) * fb.scale;
+            double rz = rx * (0.38 + rng.nextDouble() * 0.36);
+            double angle = rng.nextDouble() * Math.PI;
+            double hScale = i == 0 ? 1.0 : 0.48 + rng.nextDouble() * 0.50;
+            double top = fb.baseTop + Math.floor((11.0 + rng.nextDouble() * 16.0) * fb.scale * hScale + 2.0);
+            if (rng.nextDouble() < 0.72) {
+                fb.blob(x + (rng.nextDouble() - 0.5) * 1.8, fb.baseH + 1.2 + rng.nextDouble() * 1.3,
+                    z + (rng.nextDouble() - 0.5) * 1.8, rx * (1.25 + rng.nextDouble() * 0.35),
+                    1.7 + rng.nextDouble() * 1.5, rz * (1.45 + rng.nextDouble() * 0.45), rng.nextDouble() * Math.PI);
+            }
+            Cyl main = fb.cyl(x, z, rx, rz, angle, top, 0.9 + rng.nextDouble() * 1.8);
+            cols.add(main);
+            if (rng.nextDouble() < 0.55) {
+                double fr = 0.45 + rng.nextDouble() * 0.30;
+                double wy = fb.baseTop + (top - fb.baseTop) * fr;
+                fb.windowAt(main.xAt(wy), main.zAt(wy), rx, rz, angle, wy, rng.nextDouble() < 0.74);
+            }
+            if (rng.nextDouble() < 0.40) {
+                fb.cave(main.xAtFrac(fb.baseTop, 0.12), main.zAtFrac(fb.baseTop, 0.12), rx, rz, top, 0.06, 0.30,
+                    0.85 + rng.nextDouble() * 0.4);
+            }
+            if (rng.nextDouble() < 0.52) {
+                double capY = top - rng.nextDouble() * 1.0;
+                double cr = Math.min(8.5 * fb.scale, rx * (1.25 + rng.nextDouble() * 0.62));
+                double crz = Math.min(7.0 * fb.scale, rz * (1.6 + rng.nextDouble() * 0.85));
+                fb.disc(main.xAt(capY), main.zAt(capY), capY, cr, crz,
+                    (0.9 + rng.nextDouble() * 0.85) * fb.scale, angle + (rng.nextDouble() - 0.5) * 0.7,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.045, (rng.nextDouble() * 2.0 - 1.0) * 0.045);
+                if (rng.nextDouble() < 0.4) {
+                    fb.capBite(main.xAt(capY), capY, main.zAt(capY), cr, crz, rng, 1.0);
+                }
+            }
+            if (i > 0 && rng.nextDouble() < 0.34) {
+                Cyl base = cols.get(0);
+                double f = 0.42 + rng.nextDouble() * 0.18;
+                fb.arch(base.xAtFrac(fb.baseTop, f), base.zAtFrac(fb.baseTop, f), base.rx, base.rz, angle, base.top,
+                    main.xAtFrac(fb.baseTop, f), main.zAtFrac(fb.baseTop, f), rx, rz, angle, top);
+            }
+            int finlets = rng.nextInt(3);
+            for (int f = 0; f < finlets; f++) {
+                double a = rng.nextDouble() * Math.PI * 2.0;
+                double d = rx * (1.4 + rng.nextDouble() * 1.2);
+                double sx = main.xAtFrac(fb.baseTop, 0.2) + Math.cos(a) * d;
+                double sz = main.zAtFrac(fb.baseTop, 0.2) + Math.sin(a) * d;
+                double sr = (0.75 + rng.nextDouble() * 1.0) * fb.scale;
+                double sh = (2.0 + rng.nextDouble() * 7.0) * fb.scale * hScale;
+                fb.cyl(sx, sz, sr, sr * (0.55 + rng.nextDouble() * 0.55), rng.nextDouble() * Math.PI,
+                    fb.baseTop + Math.floor(sh + 1.0), 0.8 + rng.nextDouble() * 1.2);
+            }
         }
-        Cyl main = fb.cyl(fb.cx, fb.cz, rx, rz, angle, top, 1.0 + rng.nextDouble() * 1.6);
-        if (rng.nextDouble() < 0.58) {
-            double sx = fb.cx + (rng.nextDouble() * 2.0 - 1.0) * (rx + 1.8) * 0.62;
-            double sz = fb.cz + (rng.nextDouble() * 2.0 - 1.0) * (rx + 1.8) * 0.62;
-            double sr = rx * (0.55 + rng.nextDouble() * 0.25);
-            fb.cyl(sx, sz, sr, sr * (0.62 + rng.nextDouble() * 0.35), rng.nextDouble() * Math.PI,
-                fb.baseTop + (top - fb.baseTop) * (0.42 + rng.nextDouble() * 0.34),
-                0.9 + rng.nextDouble() * 1.4);
+        int bites = 1 + rng.nextInt(3);
+        for (int k = 0; k < bites; k++) {
+            fb.randomBite(cols.get(rng.nextInt(cols.size())), rng, 0.95);
         }
-        fb.window(main.xAtFrac(fb.baseTop, 0.64), main.zAtFrac(fb.baseTop, 0.64), rx, rz, angle, top, true);
-        if (rng.nextDouble() < 0.40) {
-            double h = top - fb.baseTop;
-            double y2 = fb.baseTop + h * (0.32 + rng.nextDouble() * 0.14);
-            fb.cut(main.xAt(y2) + (rng.nextDouble() * 2.0 - 1.0) * rx * 0.16, y2, main.zAt(y2), rx * 0.42,
-                1.7 + rng.nextDouble() * 1.2, rz * 2.2 + 1.5, angle);
+        if (rng.nextDouble() < 0.55) {
+            Cyl c = cols.get(0);
+            double y2 = fb.baseTop + (c.top - fb.baseTop) * (0.24 + rng.nextDouble() * 0.22);
+            fb.cut(c.xAt(y2) + (rng.nextDouble() * 2.0 - 1.0) * c.rx * 0.25, y2,
+                c.zAt(y2) + (rng.nextDouble() * 2.0 - 1.0) * c.rx * 0.25,
+                c.rx * (0.35 + rng.nextDouble() * 0.2), 1.4 + rng.nextDouble() * 1.3,
+                c.rz * 2.0 + 1.2, rng.nextDouble() * Math.PI);
         }
-        fb.cave(main.xAtFrac(fb.baseTop, 0.18), main.zAtFrac(fb.baseTop, 0.18), rx, rz, top, 0.06, 0.24);
-        if (rng.nextDouble() < 0.42) {
-            fb.disc(main.xAt(top - 1.0), main.zAt(top - 1.0), top - 1.0, rx * (1.35 + rng.nextDouble() * 0.45),
-                rz * (1.65 + rng.nextDouble() * 0.60), (1.05 + rng.nextDouble() * 0.8) * fb.scale,
-                angle + (rng.nextDouble() - 0.5) * 0.6,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.035, (rng.nextDouble() * 2.0 - 1.0) * 0.035);
-        }
+        fb.climbSteps(cols.get(0), rng, rng.nextDouble() * Math.PI * 2.0, 3 + rng.nextInt(2));
+        scatterFootBoulders(fb, rng, fb.cx, fb.cz, spread * 0.6 + 2.5 * fb.scale, 1 + rng.nextInt(3));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1280,198 +1550,449 @@ public final class PlainsField {
 
     /** Type 4: two or three massive pillars bridged by thick organic arches, giant table caps and oval windows. */
     private void buildColossalArch(FormBuilder fb, Random rng) {
+        int mains = 2 + rng.nextInt(3);
         double dirAng = rng.nextDouble() * Math.PI * 2.0;
         double dx = Math.cos(dirAng);
         double dz = Math.sin(dirAng);
         double px = -dz;
         double pz = dx;
-        double spacing = (18.0 + rng.nextDouble() * 7.0) * fb.scale;
-        double x0 = fb.cx - dx * spacing * 0.5;
-        double z0 = fb.cz - dz * spacing * 0.5;
-        double x1 = fb.cx + dx * spacing * 0.5;
-        double z1 = fb.cz + dz * spacing * 0.5;
-        double r0 = (3.6 + rng.nextDouble() * 1.4) * fb.scale;
-        double r1 = (3.3 + rng.nextDouble() * 1.4) * fb.scale;
-        double rz0 = r0 * (0.80 + rng.nextDouble() * 0.30);
-        double rz1 = r1 * (0.80 + rng.nextDouble() * 0.30);
-        double a0 = rng.nextDouble() * Math.PI;
-        double a1 = rng.nextDouble() * Math.PI;
-        double t0 = fb.baseTop + (34.0 + rng.nextDouble() * 10.0) * fb.scale;
-        double t1 = fb.baseTop + (28.0 + rng.nextDouble() * 10.0) * fb.scale;
-        // mossy foot blobs / plinths
-        fb.blob(x0, fb.baseH + 2.0 + rng.nextDouble() * 1.0, z0, r0 * (1.45 + rng.nextDouble() * 0.25),
-            2.6 + rng.nextDouble() * 1.4, rz0 * (1.45 + rng.nextDouble() * 0.25), rng.nextDouble() * Math.PI);
-        fb.blob(x1, fb.baseH + 2.0 + rng.nextDouble() * 1.0, z1, r1 * (1.45 + rng.nextDouble() * 0.25),
-            2.6 + rng.nextDouble() * 1.4, rz1 * (1.45 + rng.nextDouble() * 0.25), rng.nextDouble() * Math.PI);
-        Cyl c0 = fb.cyl(x0, z0, r0, rz0, a0, t0, 1.2 + rng.nextDouble() * 1.5);
-        Cyl c1 = fb.cyl(x1, z1, r1, rz1, a1, t1, 1.2 + rng.nextDouble() * 1.5);
-        // thick organic arch between the two main pillars
-        fb.archBig(c0.xAtFrac(fb.baseTop, 0.56), c0.zAtFrac(fb.baseTop, 0.56), t0,
-            c1.xAtFrac(fb.baseTop, 0.56), c1.zAtFrac(fb.baseTop, 0.56), t1, 0.48, 0.64,
-            (2.4 + rng.nextDouble() * 0.8) * fb.scale, (3.0 + rng.nextDouble() * 3.0) * fb.scale);
-        // optional third pillar set sideways, optionally tied in with a lower arch
-        if (rng.nextDouble() < 0.72) {
-            double side = rng.nextBoolean() ? 1.0 : -1.0;
-            double off = (spacing * (0.34 + rng.nextDouble() * 0.14));
-            double x2 = fb.cx + px * side * off + dx * (rng.nextDouble() * 4.0 - 2.0);
-            double z2 = fb.cz + pz * side * off + dz * (rng.nextDouble() * 4.0 - 2.0);
-            double r2 = (2.6 + rng.nextDouble() * 1.0) * fb.scale;
-            double rz2 = r2 * (0.82 + rng.nextDouble() * 0.28);
-            double a2 = rng.nextDouble() * Math.PI;
-            double t2 = fb.baseTop + (17.0 + rng.nextDouble() * 10.0) * fb.scale;
-            fb.blob(x2, fb.baseH + 1.9 + rng.nextDouble() * 0.9, z2, r2 * 1.5, 2.3 + rng.nextDouble() * 1.2,
-                rz2 * 1.5, rng.nextDouble() * Math.PI);
-            Cyl c2 = fb.cyl(x2, z2, r2, rz2, a2, t2, 1.0 + rng.nextDouble() * 1.4);
-            boolean toFirst = Math.hypot(x2 - x0, z2 - z0) <= Math.hypot(x2 - x1, z2 - z1);
-            Cyl bc = toFirst ? c0 : c1;
-            double bt = toFirst ? t0 : t1;
-            if (rng.nextDouble() < 0.65) {
-                fb.archBig(bc.xAtFrac(fb.baseTop, 0.42), bc.zAtFrac(fb.baseTop, 0.42), bt,
-                    c2.xAtFrac(fb.baseTop, 0.42), c2.zAtFrac(fb.baseTop, 0.42), t2, 0.34, 0.48,
-                    (1.9 + rng.nextDouble() * 0.6) * fb.scale, (1.8 + rng.nextDouble() * 2.0) * fb.scale);
+        double spacing = (15.0 + rng.nextDouble() * 9.0) * fb.scale;
+        double bow = (rng.nextDouble() * 2.0 - 1.0) * 5.0 * fb.scale;
+        Cyl[] mainCols = new Cyl[mains];
+        double[] mainTop = new double[mains];
+        double[] mainRx = new double[mains];
+        double[] mainRz = new double[mains];
+        double[] mainAng = new double[mains];
+        double[] mainX = new double[mains];
+        double[] mainZ = new double[mains];
+        for (int i = 0; i < mains; i++) {
+            double t = mains == 1 ? 0.5 : i / (double) (mains - 1);
+            double u = (i - (mains - 1) * 0.5) * spacing * (0.88 + rng.nextDouble() * 0.24);
+            double v = bow * 4.0 * t * (1.0 - t) + (rng.nextDouble() * 2.0 - 1.0) * 4.0 * fb.scale;
+            double x = fb.cx + dx * u + px * v;
+            double z = fb.cz + dz * u + pz * v;
+            double r = (3.6 + rng.nextDouble() * 2.4) * fb.scale;
+            double rz = r * (0.78 + rng.nextDouble() * 0.34);
+            double a = rng.nextDouble() * Math.PI;
+            double top = fb.baseTop + Math.floor((32.0 + rng.nextDouble() * 18.0) * fb.scale);
+            mainX[i] = x; mainZ[i] = z; mainRx[i] = r; mainRz[i] = rz; mainAng[i] = a; mainTop[i] = top;
+            fb.blob(x, fb.baseH + 2.0 + rng.nextDouble() * 1.4, z, r * (1.35 + rng.nextDouble() * 0.28),
+                2.5 + rng.nextDouble() * 1.8, rz * (1.35 + rng.nextDouble() * 0.28), rng.nextDouble() * Math.PI);
+            mainCols[i] = fb.cyl(x, z, r, rz, a, top, 1.1 + rng.nextDouble() * 1.8);
+        }
+        int plinths = 2 + rng.nextInt(3);
+        for (int j = 0; j < plinths; j++) {
+            double ox = (rng.nextDouble() * 2.0 - 1.0) * spacing * mains * 0.45;
+            double oz = (rng.nextDouble() * 2.0 - 1.0) * spacing * mains * 0.45;
+            double orx = (4.5 + rng.nextDouble() * 5.5) * fb.scale;
+            fb.blob(fb.cx + ox, fb.baseH + 1.8 + rng.nextDouble() * 1.8, fb.cz + oz, orx,
+                2.2 + rng.nextDouble() * 2.2, orx * (0.62 + rng.nextDouble() * 0.42), rng.nextDouble() * Math.PI);
+        }
+        List<Cyl> all = new ArrayList<>();
+        List<Double> allTop = new ArrayList<>();
+        for (int i = 0; i < mains; i++) {
+            all.add(mainCols[i]);
+            allTop.add(mainTop[i]);
+        }
+        int sats = 3 + rng.nextInt(4);
+        for (int s = 0; s < sats; s++) {
+            Cyl anchor = mainCols[rng.nextInt(mains)];
+            double a = rng.nextDouble() * Math.PI * 2.0;
+            double d = (2.5 + rng.nextDouble() * 11.0) * fb.scale;
+            double sx = anchor.xAtFrac(fb.baseTop, 0.2) + Math.cos(a) * (anchor.rx + d);
+            double sz = anchor.zAtFrac(fb.baseTop, 0.2) + Math.sin(a) * (anchor.rz + d);
+            double sr = (1.5 + rng.nextDouble() * 1.9) * fb.scale;
+            double srz = sr * (0.72 + rng.nextDouble() * 0.4);
+            double sTop = fb.baseTop + Math.floor((7.0 + rng.nextDouble() * 20.0) * fb.scale);
+            if (rng.nextDouble() < 0.55) {
+                fb.blob(sx, fb.baseH + 1.6 + rng.nextDouble() * 1.2, sz, sr * 1.5, 1.9 + rng.nextDouble() * 1.5,
+                    srz * 1.5, rng.nextDouble() * Math.PI);
+            }
+            Cyl sat = fb.cyl(sx, sz, sr, srz, rng.nextDouble() * Math.PI, sTop, 0.9 + rng.nextDouble() * 1.5);
+            all.add(sat);
+            allTop.add(sTop);
+            if (rng.nextDouble() < 0.35) {
+                double cy = sTop - rng.nextDouble() * 0.8;
+                fb.disc(sat.xAt(cy), sat.zAt(cy), cy, sr * (1.3 + rng.nextDouble() * 0.5),
+                    srz * (1.3 + rng.nextDouble() * 0.45), (0.9 + rng.nextDouble() * 0.8) * fb.scale,
+                    rng.nextDouble() * Math.PI, (rng.nextDouble() * 2.0 - 1.0) * 0.04,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.04);
             }
         }
-        // giant mushroom table caps on both main pillars
-        double cap0 = Math.min(13.0, r0 * (1.75 + rng.nextDouble() * 0.50));
-        double cap1 = Math.min(13.0, r1 * (1.75 + rng.nextDouble() * 0.50));
-        double capY0 = t0 - rng.nextDouble() * 1.2;
-        fb.disc(c0.xAt(capY0), c0.zAt(capY0), capY0, cap0, cap0 * (0.72 + rng.nextDouble() * 0.22),
-            (1.9 + rng.nextDouble() * 0.9) * fb.scale, a0 + (rng.nextDouble() - 0.5) * 0.6,
-            (rng.nextDouble() * 2.0 - 1.0) * 0.025, (rng.nextDouble() * 2.0 - 1.0) * 0.025);
-        if (rng.nextDouble() < 0.8) {
-            double capY1 = t1 - rng.nextDouble() * 1.3;
-            fb.disc(c1.xAt(capY1), c1.zAt(capY1), capY1, cap1, cap1 * (0.72 + rng.nextDouble() * 0.22),
-                (1.7 + rng.nextDouble() * 0.9) * fb.scale, a1 + (rng.nextDouble() - 0.5) * 0.6,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.025, (rng.nextDouble() * 2.0 - 1.0) * 0.025);
+        int arches = 2 + rng.nextInt(3);
+        for (int k = 0; k < arches; k++) {
+            int count = all.size();
+            int a = rng.nextInt(count);
+            int b = -1;
+            double best = 1.0e9;
+            for (int t = 0; t < 20; t++) {
+                int cand = rng.nextInt(count);
+                if (cand == a) continue;
+                Cyl ca = all.get(a);
+                Cyl cb = all.get(cand);
+                double ya = fb.baseTop + (ca.top - fb.baseTop) * 0.5;
+                double yb = fb.baseTop + (cb.top - fb.baseTop) * 0.5;
+                double d = Math.hypot(ca.xAt(ya) - cb.xAt(yb), ca.zAt(ya) - cb.zAt(yb));
+                double minD = (ca.rx + ca.rz + cb.rx + cb.rz) * 0.30;
+                if (d > minD && d < spacing * 2.4) {
+                    b = cand;
+                    break;
+                }
+                if (d > minD && d < best) {
+                    best = d;
+                    b = cand;
+                }
+            }
+            if (b < 0) b = (a + 1 + rng.nextInt(count - 1)) % count;
+            Cyl ca = all.get(a);
+            Cyl cb = all.get(b);
+            double f = 0.34 + rng.nextDouble() * 0.30;
+            double tube = (1.9 + rng.nextDouble() * 1.1) * fb.scale;
+            double up = (2.5 + rng.nextDouble() * 3.5) * fb.scale;
+            fb.archBig(ca.xAtFrac(fb.baseTop, f), ca.zAtFrac(fb.baseTop, f), allTop.get(a),
+                cb.xAtFrac(fb.baseTop, f), cb.zAtFrac(fb.baseTop, f), allTop.get(b), f - 0.05, f + 0.12, tube, up);
         }
-        // oval windows and shallow side caves
-        if (rng.nextDouble() < 0.75) {
-            fb.window(c0.xAtFrac(fb.baseTop, 0.64), c0.zAtFrac(fb.baseTop, 0.64),
-                r0, rz0, a0, t0, rng.nextDouble() < 0.55);
+        int caps = 0;
+        int capCount = Math.max(2, mains - 1 + rng.nextInt(2));
+        for (int k = 0; k < mains && caps < capCount; k++) {
+            if (k > 0 && rng.nextDouble() < 0.25) continue;
+            Cyl c = mainCols[k];
+            double top = mainTop[k] - rng.nextDouble() * 1.4;
+            double capR = Math.min(16.5, mainRx[k] * (1.55 + rng.nextDouble() * 0.58));
+            double capRz = capR * (0.72 + rng.nextDouble() * 0.22);
+            double offA = rng.nextDouble() * Math.PI * 2.0;
+            double offD = capR * (0.04 + rng.nextDouble() * 0.14);
+            double cx = c.xAt(top) + Math.cos(offA) * offD;
+            double cz = c.zAt(top) + Math.sin(offA) * offD;
+            double thick = (1.8 + rng.nextDouble() * 1.2) * fb.scale;
+            fb.disc(cx, cz, top, capR, capRz, thick, mainAng[k] + (rng.nextDouble() - 0.5) * 0.8,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.036, (rng.nextDouble() * 2.0 - 1.0) * 0.036);
+            caps++;
+            if (rng.nextDouble() < 0.55) fb.capBite(cx, top, cz, capR, capRz, rng, 1.25);
+            if (rng.nextDouble() < 0.48 && top - 4.0 * fb.scale > fb.baseTop) {
+                double shelfTop = top - (5.0 + rng.nextDouble() * 7.0) * fb.scale;
+                fb.disc(c.xAt(shelfTop), c.zAt(shelfTop), shelfTop, capR * (0.60 + rng.nextDouble() * 0.22),
+                    capRz * (0.60 + rng.nextDouble() * 0.22), thick * (0.70 + rng.nextDouble() * 0.25),
+                    mainAng[k] + (rng.nextDouble() - 0.5) * 0.9,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.036, (rng.nextDouble() * 2.0 - 1.0) * 0.036);
+            }
         }
-        if (rng.nextDouble() < 0.70) {
-            fb.window(c1.xAtFrac(fb.baseTop, 0.64), c1.zAtFrac(fb.baseTop, 0.64),
-                r1, rz1, a1, t1, rng.nextDouble() < 0.45);
+        int shelves = 2 + rng.nextInt(3);
+        for (int k = 0; k < shelves; k++) {
+            int i = rng.nextInt(all.size());
+            Cyl c = all.get(i);
+            double top = allTop.get(i);
+            double fr = 0.26 + rng.nextDouble() * 0.42;
+            double sy = fb.baseTop + (top - fb.baseTop) * fr;
+            double rad = Math.min(11.0, Math.max(c.rx, c.rz) * (1.25 + rng.nextDouble() * 0.6));
+            fb.disc(c.xAt(sy), c.zAt(sy), sy, rad, rad * (0.68 + rng.nextDouble() * 0.26),
+                (0.9 + rng.nextDouble() * 0.8) * fb.scale, rng.nextDouble() * Math.PI,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
         }
-        fb.cave(c0.xAtFrac(fb.baseTop, 0.22), c0.zAtFrac(fb.baseTop, 0.22), r0, rz0, t0, 0.08, 0.42, 1.45);
-        fb.cave(c1.xAtFrac(fb.baseTop, 0.22), c1.zAtFrac(fb.baseTop, 0.22), r1, rz1, t1, 0.08, 0.42, 1.45);
-        if (rng.nextDouble() < 0.65) {
-            fb.cave(c0.xAtFrac(fb.baseTop, 0.54), c0.zAtFrac(fb.baseTop, 0.54),
-                r0, rz0, t0, 0.45, 0.68, 1.3);
+        int windows = 2 + rng.nextInt(3);
+        for (int k = 0; k < windows; k++) {
+            int i = rng.nextInt(all.size());
+            Cyl c = all.get(i);
+            double top = allTop.get(i);
+            double fr = 0.38 + rng.nextDouble() * 0.34;
+            double wy = fb.baseTop + (top - fb.baseTop) * fr;
+            fb.windowAt(c.xAt(wy), c.zAt(wy), c.rx, c.rz, rng.nextDouble() * Math.PI, wy, rng.nextBoolean());
         }
-        scatterFootBoulders(fb, rng, x0, z0, r0, 2);
-        scatterFootBoulders(fb, rng, x1, z1, r1, 2);
+        int caves = 4 + rng.nextInt(4);
+        for (int k = 0; k < caves; k++) {
+            int i = rng.nextInt(all.size());
+            Cyl c = all.get(i);
+            double top = allTop.get(i);
+            double fr = 0.08 + rng.nextDouble() * 0.42;
+            fb.cave(c.xAtFrac(fb.baseTop, fr), c.zAtFrac(fb.baseTop, fr), c.rx, c.rz, top, fr,
+                Math.min(0.74, fr + 0.16), 1.25 + rng.nextDouble() * 0.45);
+        }
+        fb.climbSteps(mainCols[0], rng, rng.nextDouble() * Math.PI * 2.0, 4 + rng.nextInt(2));
+        if (rng.nextBoolean()) {
+            fb.climbSteps(mainCols[rng.nextInt(mains)], rng, rng.nextDouble() * Math.PI * 2.0, 4 + rng.nextInt(2));
+        }
+        int bites = 5 + rng.nextInt(5);
+        for (int k = 0; k < bites; k++) {
+            int i = rng.nextInt(all.size());
+            fb.randomBite(all.get(i), rng, 1.15);
+        }
+        for (int i = 0; i < mains; i++) {
+            scatterFootBoulders(fb, rng, mainX[i], mainZ[i], mainRx[i], 1 + rng.nextInt(2));
+        }
     }
 
     /** Type 5: cluster of thick trunks carrying enormous tilted mushroom tables/shelves. */
     private void buildGiantMesa(FormBuilder fb, Random rng) {
-        int n = 2 + rng.nextInt(2);
+        int n = 3 + rng.nextInt(4);
         double dirAng = rng.nextDouble() * Math.PI * 2.0;
         double dx = Math.cos(dirAng);
         double dz = Math.sin(dirAng);
-        double px = -dz;
-        double pz = dx;
-        double spacing = (8.0 + rng.nextDouble() * 6.0) * fb.scale;
+        double spread = (11.0 + rng.nextDouble() * 12.0) * fb.scale;
+        Cyl[] trunks = new Cyl[n];
+        double[] tops = new double[n];
+        double[] rxs = new double[n];
+        double[] rzs = new double[n];
+        double[] angs = new double[n];
+        double[] xs = new double[n];
+        double[] zs = new double[n];
         for (int i = 0; i < n; i++) {
-            double u = (i - (n - 1) * 0.5) * spacing;
-            double v = (rng.nextDouble() * 2.0 - 1.0) * 3.6 * fb.scale;
-            double x = fb.cx + dx * u + px * v;
-            double z = fb.cz + dz * u + pz * v;
-            double r = (3.2 + rng.nextDouble() * 1.5) * fb.scale;
-            double rz = r * (0.80 + rng.nextDouble() * 0.30);
-            double ang = rng.nextDouble() * Math.PI;
-            double top = fb.baseTop + (27.0 + rng.nextDouble() * 12.0) * fb.scale;
-            fb.blob(x, fb.baseH + 1.9 + rng.nextDouble() * 0.9, z, r * (1.4 + rng.nextDouble() * 0.2),
-                2.5 + rng.nextDouble() * 1.3, rz * (1.4 + rng.nextDouble() * 0.2), rng.nextDouble() * Math.PI);
-            Cyl trunk = fb.cyl(x, z, r, rz, ang, top, 1.2 + rng.nextDouble() * 1.3);
-            double capR = Math.min(13.5, r * (1.80 + rng.nextDouble() * 0.65));
+            double ang = rng.nextDouble() * Math.PI * 2.0;
+            double dist = i == 0 ? rng.nextDouble() * 3.5 * fb.scale
+                : spread * (0.24 + 0.76 * Math.pow(rng.nextDouble(), 0.80));
+            double x = fb.cx + Math.cos(ang) * dist;
+            double z = fb.cz + Math.sin(ang) * dist;
+            double r = (2.7 + rng.nextDouble() * 2.4) * fb.scale;
+            double rz = r * (0.76 + rng.nextDouble() * 0.34);
+            double a = rng.nextDouble() * Math.PI;
+            double top = fb.baseTop + Math.floor((20.0 + rng.nextDouble() * 22.0) * fb.scale);
+            xs[i] = x; zs[i] = z; rxs[i] = r; rzs[i] = rz; angs[i] = a; tops[i] = top;
+            fb.blob(x + (rng.nextDouble() - 0.5) * 2.5 * fb.scale, fb.baseH + 1.8 + rng.nextDouble() * 1.6,
+                z + (rng.nextDouble() - 0.5) * 2.5 * fb.scale, r * (1.30 + rng.nextDouble() * 0.25),
+                2.3 + rng.nextDouble() * 1.8, rz * (1.30 + rng.nextDouble() * 0.25), rng.nextDouble() * Math.PI);
+            trunks[i] = fb.cyl(x, z, r, rz, a, top, 1.0 + rng.nextDouble() * 1.8);
+        }
+        int plinths = 2 + rng.nextInt(3);
+        for (int j = 0; j < plinths; j++) {
+            double ox = (rng.nextDouble() * 2.0 - 1.0) * spread * 0.7;
+            double oz = (rng.nextDouble() * 2.0 - 1.0) * spread * 0.7;
+            fb.blob(fb.cx + ox, fb.baseH + 1.6 + rng.nextDouble() * 1.7, fb.cz + oz,
+                (4.0 + rng.nextDouble() * 4.5) * fb.scale, 2.0 + rng.nextDouble() * 2.0,
+                (3.0 + rng.nextDouble() * 3.8) * fb.scale, rng.nextDouble() * Math.PI);
+        }
+        int sats = 2 + rng.nextInt(4);
+        for (int s = 0; s < sats; s++) {
+            Cyl anchor = trunks[rng.nextInt(n)];
+            double a = rng.nextDouble() * Math.PI * 2.0;
+            double d = anchor.rx + (1.0 + rng.nextDouble() * 7.0) * fb.scale;
+            double sx = anchor.xAtFrac(fb.baseTop, 0.15) + Math.cos(a) * d;
+            double sz = anchor.zAtFrac(fb.baseTop, 0.15) + Math.sin(a) * d;
+            double sr = (1.4 + rng.nextDouble() * 1.7) * fb.scale;
+            double sh = (5.0 + rng.nextDouble() * 16.0) * fb.scale;
+            fb.cyl(sx, sz, sr, sr * (0.72 + rng.nextDouble() * 0.4), rng.nextDouble() * Math.PI,
+                fb.baseTop + Math.floor(sh + 1.0), 0.9 + rng.nextDouble() * 1.3);
+        }
+        for (int i = 0; i < n; i++) {
+            Cyl trunk = trunks[i];
+            double capR = Math.min(16.5, rxs[i] * (1.70 + rng.nextDouble() * 0.80));
             double capRz = capR * (0.72 + rng.nextDouble() * 0.22);
-            double capY = top - rng.nextDouble() * 0.8;
-            fb.disc(trunk.xAt(capY), trunk.zAt(capY), capY, capR, capRz,
-                (1.8 + rng.nextDouble() * 0.9) * fb.scale,
-                ang + (rng.nextDouble() - 0.5) * 0.7,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.030, (rng.nextDouble() * 2.0 - 1.0) * 0.030);
-            if (top - fb.baseTop > 25.0 * fb.scale && rng.nextDouble() < 0.45) {
-                double shelfTop = top - (7.0 + rng.nextDouble() * 5.0) * fb.scale;
-                fb.disc(trunk.xAt(shelfTop), trunk.zAt(shelfTop), shelfTop, capR * (0.68 + rng.nextDouble() * 0.14),
-                    capRz * (0.68 + rng.nextDouble() * 0.14), (1.3 + rng.nextDouble() * 0.7) * fb.scale,
-                    ang + (rng.nextDouble() - 0.5) * 0.8,
-                    (rng.nextDouble() * 2.0 - 1.0) * 0.032, (rng.nextDouble() * 2.0 - 1.0) * 0.032);
+            double topBlock = tops[i] - rng.nextDouble() * 1.0;
+            double offA = rng.nextDouble() * Math.PI * 2.0;
+            double offD = capR * (0.04 + rng.nextDouble() * 0.13);
+            double cx = trunk.xAt(topBlock) + Math.cos(offA) * offD;
+            double cz = trunk.zAt(topBlock) + Math.sin(offA) * offD;
+            double thick = (1.6 + rng.nextDouble() * 1.3) * fb.scale;
+            double capAngle = angs[i] + (rng.nextDouble() - 0.6) * 0.8;
+            fb.disc(cx, cz, topBlock, capR, capRz, thick, capAngle,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.045, (rng.nextDouble() * 2.0 - 1.0) * 0.045);
+            if (rng.nextDouble() < 0.52) fb.capBite(cx, topBlock, cz, capR, capRz, rng, 1.2);
+            if (rng.nextDouble() < 0.55) {
+                double shelfTop = topBlock - (4.5 + rng.nextDouble() * 8.5) * fb.scale;
+                if (shelfTop > fb.baseTop + 2.0) {
+                    double sOffA = rng.nextDouble() * Math.PI * 2.0;
+                    double sOffD = capR * (0.08 + rng.nextDouble() * 0.22);
+                    fb.disc(trunk.xAt(shelfTop) + Math.cos(sOffA) * sOffD,
+                        trunk.zAt(shelfTop) + Math.sin(sOffA) * sOffD, shelfTop,
+                        capR * (0.58 + rng.nextDouble() * 0.24), capRz * (0.58 + rng.nextDouble() * 0.24),
+                        thick * (0.66 + rng.nextDouble() * 0.30), capAngle + (rng.nextDouble() - 0.5) * 0.9,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.045, (rng.nextDouble() * 2.0 - 1.0) * 0.045);
+                }
             }
-            if (rng.nextDouble() < 0.58) {
-                fb.window(trunk.xAtFrac(fb.baseTop, 0.64), trunk.zAtFrac(fb.baseTop, 0.64),
-                    r, rz, ang, top, rng.nextDouble() < 0.42);
+            if (rng.nextDouble() < 0.38) {
+                double fr = 0.25 + rng.nextDouble() * 0.28;
+                double sy = fb.baseTop + (tops[i] - fb.baseTop) * fr;
+                fb.disc(trunk.xAt(sy), trunk.zAt(sy), sy, rxs[i] * (1.05 + rng.nextDouble() * 0.35),
+                    rzs[i] * (1.0 + rng.nextDouble() * 0.35), (0.85 + rng.nextDouble() * 0.75) * fb.scale,
+                    angs[i] + (rng.nextDouble() - 0.5) * 0.8,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
             }
-            if (rng.nextDouble() < 0.62) {
-                fb.cave(trunk.xAtFrac(fb.baseTop, 0.24), trunk.zAtFrac(fb.baseTop, 0.24),
-                    r, rz, top, 0.08, 0.42, 1.4);
+            if (rng.nextDouble() < 0.50) {
+                double fr = 0.34 + rng.nextDouble() * 0.36;
+                double wy = fb.baseTop + (tops[i] - fb.baseTop) * fr;
+                fb.windowAt(trunk.xAt(wy), trunk.zAt(wy), rxs[i], rzs[i], angs[i], wy, rng.nextBoolean());
             }
-            scatterFootBoulders(fb, rng, x, z, r, 1 + rng.nextInt(2));
+            if (rng.nextDouble() < 0.66) {
+                double fr = 0.10 + rng.nextDouble() * 0.34;
+                fb.cave(trunk.xAtFrac(fb.baseTop, fr), trunk.zAtFrac(fb.baseTop, fr), rxs[i], rzs[i], tops[i], fr,
+                    Math.min(0.74, fr + 0.16), 1.2 + rng.nextDouble() * 0.45);
+            }
+        }
+        int bridges = 1 + rng.nextInt(2);
+        for (int k = 0; k < bridges; k++) {
+            int a = rng.nextInt(n);
+            int b = -1;
+            double best = 1.0e9;
+            for (int t = 0; t < 18; t++) {
+                int cand = rng.nextInt(n);
+                if (cand == a) continue;
+                double d = Math.hypot(xs[cand] - xs[a], zs[cand] - zs[a]);
+                if (d < spread * 2.6 && d > (rxs[a] + rzs[a] + rxs[cand] + rzs[cand]) * 0.3) {
+                    b = cand;
+                    break;
+                }
+                if (d < best) {
+                    best = d;
+                    b = cand;
+                }
+            }
+            if (b < 0) b = (a + 1 + rng.nextInt(n - 1)) % n;
+            Cyl c0 = trunks[a];
+            Cyl c1 = trunks[b];
+            double f = 0.42 + rng.nextDouble() * 0.18;
+            fb.archBig(c0.xAtFrac(fb.baseTop, f), c0.zAtFrac(fb.baseTop, f), tops[a],
+                c1.xAtFrac(fb.baseTop, f), c1.zAtFrac(fb.baseTop, f), tops[b], f - 0.05, f + 0.12,
+                (1.9 + rng.nextDouble() * 1.0) * fb.scale, (2.2 + rng.nextDouble() * 3.0) * fb.scale);
+        }
+        fb.climbSteps(trunks[0], rng, rng.nextDouble() * Math.PI * 2.0, 4 + rng.nextInt(2));
+        if (rng.nextBoolean()) {
+            fb.climbSteps(trunks[rng.nextInt(n)], rng, rng.nextDouble() * Math.PI * 2.0, 4 + rng.nextInt(2));
+        }
+        int bites = 4 + rng.nextInt(5);
+        for (int k = 0; k < bites; k++) {
+            fb.randomBite(trunks[rng.nextInt(n)], rng, 1.1);
+        }
+        for (int i = 0; i < n; i++) {
+            if (rng.nextDouble() < 0.55) {
+                scatterFootBoulders(fb, rng, xs[i], zs[i], rxs[i], 1 + rng.nextInt(2));
+            }
         }
     }
 
     /** Type 6: one colossal tower with stacked oval windows plus satellite columns and arches. */
     private void buildRockTower(FormBuilder fb, Random rng) {
-        double rx = (5.0 + rng.nextDouble() * 1.8) * fb.scale;
+        double rx = (5.0 + rng.nextDouble() * 2.8) * fb.scale;
         double rz = rx * (0.78 + rng.nextDouble() * 0.25);
         double angle = rng.nextDouble() * Math.PI;
-        double top = fb.baseTop + (40.0 + rng.nextDouble() * 14.0) * fb.scale;
-        fb.blob(fb.cx, fb.baseH + 2.2 + rng.nextDouble() * 1.0, fb.cz, rx * (1.4 + rng.nextDouble() * 0.2),
-            3.0 + rng.nextDouble() * 1.5, rz * (1.4 + rng.nextDouble() * 0.2), rng.nextDouble() * Math.PI);
-        Cyl tower = fb.cyl(fb.cx, fb.cz, rx, rz, angle, top, 1.5 + rng.nextDouble() * 1.4);
-        // satellite column hugging the tower
-        double sa = rng.nextDouble() * Math.PI * 2.0;
-        double sdist = (rx + rz) * (0.56 + rng.nextDouble() * 0.10);
-        double sx = fb.cx + Math.cos(sa) * sdist;
-        double sz = fb.cz + Math.sin(sa) * sdist;
-        double sr = (2.4 + rng.nextDouble() * 1.1) * fb.scale;
-        double srz = sr * (0.80 + rng.nextDouble() * 0.28);
-        double sAng = rng.nextDouble() * Math.PI;
-        double sTop = fb.baseTop + (18.0 + rng.nextDouble() * 13.0) * fb.scale;
-        fb.blob(sx, fb.baseH + 1.9 + rng.nextDouble() * 0.9, sz, sr * 1.5, 2.3 + rng.nextDouble() * 1.2,
-            srz * 1.5, rng.nextDouble() * Math.PI);
-        Cyl sat = fb.cyl(sx, sz, sr, srz, sAng, sTop, 1.0 + rng.nextDouble() * 1.4);
-        if (rng.nextDouble() < 0.7) {
-            fb.archBig(tower.xAtFrac(fb.baseTop, 0.64), tower.zAtFrac(fb.baseTop, 0.64), top,
-                sat.xAtFrac(fb.baseTop, 0.64), sat.zAtFrac(fb.baseTop, 0.64), sTop, 0.55, 0.72,
-                (2.0 + rng.nextDouble() * 0.6) * fb.scale, (2.0 + rng.nextDouble() * 2.5) * fb.scale);
+        double top = fb.baseTop + Math.floor((36.0 + rng.nextDouble() * 18.0) * fb.scale);
+        fb.blob(fb.cx, fb.baseH + 2.2 + rng.nextDouble() * 1.4, fb.cz, rx * (1.30 + rng.nextDouble() * 0.25),
+            2.8 + rng.nextDouble() * 1.8, rz * (1.30 + rng.nextDouble() * 0.25), rng.nextDouble() * Math.PI);
+        Cyl tower = fb.cyl(fb.cx, fb.cz, rx, rz, angle, top, 1.4 + rng.nextDouble() * 1.6);
+        List<Cyl> cols = new ArrayList<>();
+        List<Double> tops = new ArrayList<>();
+        cols.add(tower);
+        tops.add(top);
+        if (rng.nextDouble() < 0.62) {
+            double ta = rng.nextDouble() * Math.PI * 2.0;
+            double tr = (4.0 + rng.nextDouble() * 2.2) * fb.scale;
+            double trz = tr * (0.78 + rng.nextDouble() * 0.25);
+            double td = (rx + rz) * (0.48 + rng.nextDouble() * 0.22);
+            double tx = fb.cx + Math.cos(ta) * td;
+            double tz = fb.cz + Math.sin(ta) * td;
+            double tTop = fb.baseTop + Math.floor((26.0 + rng.nextDouble() * 22.0) * fb.scale);
+            fb.blob(tx, fb.baseH + 2.0 + rng.nextDouble() * 1.3, tz, tr * 1.35, 2.5 + rng.nextDouble() * 1.7,
+                trz * 1.35, rng.nextDouble() * Math.PI);
+            Cyl twin = fb.cyl(tx, tz, tr, trz, rng.nextDouble() * Math.PI, tTop, 1.2 + rng.nextDouble() * 1.5);
+            cols.add(twin);
+            tops.add(tTop);
         }
-        // stacked shelves / caps
-        if (rng.nextDouble() < 0.68) {
-            double capR = Math.min(12.5, rx * (1.45 + rng.nextDouble() * 0.35));
-            double capY = top - rng.nextDouble() * 0.9;
-            fb.disc(tower.xAt(capY), tower.zAt(capY), capY, capR, capR * (0.74 + rng.nextDouble() * 0.20),
-                (1.9 + rng.nextDouble() * 0.8) * fb.scale, angle + (rng.nextDouble() - 0.5) * 0.6,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.028, (rng.nextDouble() * 2.0 - 1.0) * 0.028);
+        int sats = 3 + rng.nextInt(4);
+        for (int s = 0; s < sats; s++) {
+            Cyl anchor = cols.get(rng.nextInt(cols.size()));
+            double a = rng.nextDouble() * Math.PI * 2.0;
+            double d = anchor.rx + (1.5 + rng.nextDouble() * 9.0) * fb.scale;
+            double sx = anchor.xAtFrac(fb.baseTop, 0.15) + Math.cos(a) * d;
+            double sz = anchor.zAtFrac(fb.baseTop, 0.15) + Math.sin(a) * d;
+            double sr = (1.5 + rng.nextDouble() * 1.9) * fb.scale;
+            double sTop = fb.baseTop + Math.floor((8.0 + rng.nextDouble() * 19.0) * fb.scale);
+            if (rng.nextDouble() < 0.5) {
+                fb.blob(sx, fb.baseH + 1.5 + rng.nextDouble() * 1.2, sz, sr * 1.45, 1.7 + rng.nextDouble() * 1.4,
+                    sr * 1.3, rng.nextDouble() * Math.PI);
+            }
+            Cyl sat = fb.cyl(sx, sz, sr, sr * (0.72 + rng.nextDouble() * 0.36), rng.nextDouble() * Math.PI,
+                sTop, 0.9 + rng.nextDouble() * 1.5);
+            cols.add(sat);
+            tops.add(sTop);
         }
-        if (rng.nextDouble() < 0.55) {
-            double shelfTop = top - (10.0 + rng.nextDouble() * 6.0) * fb.scale;
-            double capR = Math.min(11.5, rx * (1.25 + rng.nextDouble() * 0.25));
-            fb.disc(tower.xAt(shelfTop), tower.zAt(shelfTop), shelfTop, capR, capR * (0.72 + rng.nextDouble() * 0.20),
-                (1.4 + rng.nextDouble() * 0.7) * fb.scale, angle + (rng.nextDouble() - 0.5) * 0.8,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.032, (rng.nextDouble() * 2.0 - 1.0) * 0.032);
+        int baseBlobs = 1 + rng.nextInt(3);
+        for (int b = 0; b < baseBlobs; b++) {
+            double a = rng.nextDouble() * Math.PI * 2.0;
+            double d = (3.0 + rng.nextDouble() * 6.0) * fb.scale;
+            double bx = fb.cx + Math.cos(a) * d;
+            double bz = fb.cz + Math.sin(a) * d;
+            double br = (2.0 + rng.nextDouble() * 2.6) * fb.scale;
+            fb.blob(bx, fb.baseH + 1.3 + rng.nextDouble() * 1.4, bz, br, 1.4 + rng.nextDouble() * 1.4,
+                br * (0.65 + rng.nextDouble() * 0.4), rng.nextDouble() * Math.PI);
         }
-        if (rng.nextDouble() < 0.5) {
-            double capR = Math.min(9.0, sr * (1.45 + rng.nextDouble() * 0.35));
-            double capY = sTop - rng.nextDouble() * 0.7;
-            fb.disc(sat.xAt(capY), sat.zAt(capY), capY, capR, capR * (0.74 + rng.nextDouble() * 0.20),
-                (1.4 + rng.nextDouble() * 0.7) * fb.scale, sAng + (rng.nextDouble() - 0.5) * 0.7,
-                (rng.nextDouble() * 2.0 - 1.0) * 0.028, (rng.nextDouble() * 2.0 - 1.0) * 0.028);
+        int arches = 1 + rng.nextInt(3);
+        for (int k = 0; k < arches; k++) {
+            int count = cols.size();
+            int a = rng.nextInt(count);
+            int b = -1;
+            double best = 1.0e9;
+            for (int t = 0; t < 20; t++) {
+                int cand = rng.nextInt(count);
+                if (cand == a) continue;
+                Cyl ca = cols.get(a);
+                Cyl cb = cols.get(cand);
+                double ya = fb.baseTop + (ca.top - fb.baseTop) * 0.5;
+                double yb = fb.baseTop + (cb.top - fb.baseTop) * 0.5;
+                double d = Math.hypot(ca.xAt(ya) - cb.xAt(yb), ca.zAt(ya) - cb.zAt(yb));
+                double minD = (ca.rx + ca.rz + cb.rx + cb.rz) * 0.28;
+                if (d > minD && d < 30.0 * fb.scale) {
+                    b = cand;
+                    break;
+                }
+                if (d > minD && d < best) {
+                    best = d;
+                    b = cand;
+                }
+            }
+            if (b < 0) b = (a + 1 + rng.nextInt(count - 1)) % count;
+            Cyl ca = cols.get(a);
+            Cyl cb = cols.get(b);
+            double f = 0.34 + rng.nextDouble() * 0.32;
+            fb.archBig(ca.xAtFrac(fb.baseTop, f), ca.zAtFrac(fb.baseTop, f), tops.get(a),
+                cb.xAtFrac(fb.baseTop, f), cb.zAtFrac(fb.baseTop, f), tops.get(b), f - 0.05, f + 0.12,
+                (1.8 + rng.nextDouble() * 0.9) * fb.scale, (2.2 + rng.nextDouble() * 3.2) * fb.scale);
         }
-        // stacked oval windows on the main tower + one on the satellite
-        double h = top - fb.baseTop;
-        double wy1 = fb.baseTop + h * 0.36;
-        fb.windowAt(tower.xAt(wy1), tower.zAt(wy1), rx, rz, angle, wy1, rng.nextBoolean());
-        double wy2 = fb.baseTop + h * 0.64;
-        fb.windowAt(tower.xAt(wy2), tower.zAt(wy2), rx, rz, angle, wy2, rng.nextBoolean());
-        if (rng.nextDouble() < 0.65) {
-            fb.window(sat.xAtFrac(fb.baseTop, 0.64), sat.zAtFrac(fb.baseTop, 0.64),
-                sr, srz, sAng, sTop, rng.nextDouble() < 0.35);
+        for (int i = 0; i < cols.size(); i++) {
+            Cyl c = cols.get(i);
+            double topY = tops.get(i);
+            if (rng.nextDouble() < 0.62) {
+                double capR = Math.min(15.0, Math.max(c.rx, c.rz) * (1.35 + rng.nextDouble() * 0.50));
+                double capY = topY - rng.nextDouble() * 1.0;
+                double capAng = rng.nextDouble() * Math.PI;
+                fb.disc(c.xAt(capY), c.zAt(capY), capY, capR, capR * (0.72 + rng.nextDouble() * 0.22),
+                    (1.3 + rng.nextDouble() * 1.0) * fb.scale, capAng,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+                if (rng.nextDouble() < 0.45) {
+                    fb.capBite(c.xAt(capY), capY, c.zAt(capY), capR, capR * 0.85, rng, 1.1);
+                }
+            }
+            if (rng.nextDouble() < 0.42) {
+                double shelfY = topY - (6.0 + rng.nextDouble() * 10.0) * fb.scale;
+                if (shelfY > fb.baseTop + 3.0) {
+                    double sr = Math.min(12.5, Math.max(c.rx, c.rz) * (1.1 + rng.nextDouble() * 0.45));
+                    fb.disc(c.xAt(shelfY), c.zAt(shelfY), shelfY, sr, sr * (0.68 + rng.nextDouble() * 0.24),
+                        (1.0 + rng.nextDouble() * 0.8) * fb.scale, rng.nextDouble() * Math.PI,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.04, (rng.nextDouble() * 2.0 - 1.0) * 0.04);
+                }
+            }
         }
-        fb.cave(tower.xAtFrac(fb.baseTop, 0.15), tower.zAtFrac(fb.baseTop, 0.15), rx, rz, top, 0.06, 0.26, 1.5);
-        fb.cave(tower.xAtFrac(fb.baseTop, 0.38), tower.zAtFrac(fb.baseTop, 0.38), rx, rz, top, 0.28, 0.50, 1.35);
-        fb.cave(sat.xAtFrac(fb.baseTop, 0.27), sat.zAtFrac(fb.baseTop, 0.27), sr, srz, sTop, 0.12, 0.42, 1.25);
-        scatterFootBoulders(fb, rng, fb.cx, fb.cz, rx, 3);
+        int windows = 2 + rng.nextInt(3);
+        for (int k = 0; k < windows; k++) {
+            int i = rng.nextInt(cols.size());
+            Cyl c = cols.get(i);
+            double fr = 0.28 + rng.nextDouble() * 0.46;
+            double wy = fb.baseTop + (tops.get(i) - fb.baseTop) * fr;
+            fb.windowAt(c.xAt(wy), c.zAt(wy), c.rx, c.rz, rng.nextDouble() * Math.PI, wy, rng.nextBoolean());
+        }
+        int caves = 4 + rng.nextInt(4);
+        for (int k = 0; k < caves; k++) {
+            int i = rng.nextInt(cols.size());
+            Cyl c = cols.get(i);
+            double fr = 0.08 + rng.nextDouble() * 0.44;
+            fb.cave(c.xAtFrac(fb.baseTop, fr), c.zAtFrac(fb.baseTop, fr), c.rx, c.rz, tops.get(i), fr,
+                Math.min(0.74, fr + 0.16), 1.2 + rng.nextDouble() * 0.5);
+        }
+        fb.climbSteps(cols.get(0), rng, rng.nextDouble() * Math.PI * 2.0, 4 + rng.nextInt(3));
+        if (rng.nextBoolean()) {
+            fb.climbSteps(cols.get(rng.nextInt(cols.size())), rng, rng.nextDouble() * Math.PI * 2.0, 4 + rng.nextInt(2));
+        }
+        int bites = 4 + rng.nextInt(5);
+        for (int k = 0; k < bites; k++) {
+            fb.randomBite(cols.get(rng.nextInt(cols.size())), rng, 1.15);
+        }
+        scatterFootBoulders(fb, rng, fb.cx, fb.cz, rx + 5.0 * fb.scale, 2 + rng.nextInt(3));
     }
 
     /** A few small rounded foot boulders hugging a big formation base. */

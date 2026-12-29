@@ -1683,6 +1683,68 @@ mushroom tables, blob arches, oval windows and shallow cave pockets, plus rare m
   `PlainsNoiseStats`, `PlainsDiag`, `PlainsBorderStats`, `PlainsRejectStats`, `PlainsRegionProbe`,
   `PlateauForeignPoint`, `PlateauSmokePoints7`, `VolcanoNearest`, `Combined7Findings`, `BiomeCheck`.
 
+### 20.1 Richer primitive composition, subtractive bites, climbing shelves and smooth river/lake banks
+
+Latest visual/QA pass (supersedes counts/constants in the section above):
+
+- Normal formations now live on `FORMATION_CELL=176` (chance 0.36, jitter +/-44, `scale = (0.78..1.22)*(0.84+0.34*rug)`),
+  so larger richer structures keep open spacing. Every builder composes many more randomly placed primitives:
+  pillar cluster = 3-7 leaning columns + 1-4 stubs + 1-3 plinth blobs + base blobs per column (82%) + 1-3 table caps
+  (+optional 24% lower caps) + 0-2 mid shelves + 1-2 blob-chain arches + 1-2 windows + 2-4 caves + 1-3 cap rim bites
+  + 2-4 side bites + spiral climb shelves + 2-4 foot boulders; mesa tables = 2-5 trunks with random polar offsets,
+  per-trunk caps (+48% stacked second cap) + 32% mid shelf + 55% side stub (+45% mini cap) + 64% cave + 34% window,
+  optional connecting arch 42%, 1-3 plinths, climb shelves, 2-3 bites, 2-4 foot boulders; arch cluster = 3-6 pillars
+  laid along a jittered chain + 1-3 arches between random well-spaced pairs + 1-2 caps + 1-3 plinths + 1-3 stubs +
+  1-2 windows + 2-4 caves + 2-3 bites + climb shelves + boulders; totem fin = 1-3 blade fins + 0-2 finlets per fin +
+  caps + windows/caves + bites + climb shelves. All relative positions/sizes/heights/angles come from the seeded
+  `Random`, not fixed slots.
+- Large massifs grew again and are ~3-4x richer in primitives: `scale = (1.03..1.35)*(0.94+0.16*rug)`.
+  Colossal arch group: 2-4 huge main pillars along a bowed line (`32..50` blocks high before scale) + 3-6 satellite
+  columns + 2-4 plinths + 2-4 thick arches between random pairs + 2-4 giant caps (r up to 16.5) + 2-4 shelves +
+  2-4 windows + 4-7 caves + 5-9 side bites + cap rim bites + climb shelves + foot boulders (~50-110 primitives).
+  Giant mesa: 3-6 thick trunks (heights `20..42` blocks before scale, spread `11..23*scale`) + 2-4 plinths + 2-5
+  satellite columns + per-trunk giant caps (up to r16.5) + 55% second shelf + 38% collar shelf + 1-2 blob-chain
+  bridges + 50% windows + 66% caves + 4-8 bites + cap bites + climb shelves + foot boulders (~50-100 primitives).
+  Rock tower: main tower (`36..54` blocks before scale) + 62% fused twin tower + 3-6 satellite columns + 1-3 base
+  blobs + 1-3 arches + 62% caps (incl. twin/satellites) + 42% shelves + 2-4 stacked windows + 4-7 caves + 4-8 bites
+  + climb shelves + foot boulders (~45-95 primitives). Seed16 nearest big `(157,-145)` type5 reach 39.1 top 112
+  standalone / 124 combined; type4 `(-688,1022)` reach 58.8 top 137; type6 `(1082,-997)` reach 44.6 top 136.
+- Subtractive negative primitives: `FormBuilder.randomBite(Cyl, rng, sizeMul)` adds a lobed ellipsoid cut at a random
+  height on a random azimuth/side of a column (notches, overhang undercuts, irregular holes); `capBite(...)` bites a
+  random chunk out of a table/disc rim so caps are not clean ellipses. Both feed the existing lobed, noise-warped
+  `Cut` subtraction in `appendFormationSpans`. Normal builders add 1-4 bites each; megas 4-9 + rim bites.
+- Climbable shelves: `FormBuilder.climbSteps(Cyl c, rng, startAngle, steps)` spirals 3-6 small rounded mossy discs
+  around a column at ~1-block vertical intervals (thickness `0.8..1.15*scale`) so structures offer theoretical
+  routes up their ledges (players can jump 1 block per step); normal pillars/mesas/arches/fins and megas get
+  1-2 such spirals.
+- Primitives remain tilted/rotated as described above; caps/windows/arches/caves follow `Cyl.xAt/zAt`.
+- **Smooth river/lake banks and no walled pits into slopes (global `RiverField`/`RiverCarver` fix):**
+  - `RiverCarver.applyColumn` BANK low-shore branch no longer builds `shoreY + factor*1.5` (which raised a flat
+    dirt shelf above natural low terrain and left a vertical cliff at the outer bank edge). It now starts at a
+    1-block containment lip (`shoreY+1`) and blends linearly with `factor` down to natural `solidTop`; the high
+    shore keeps `shoreY+(solidTop-shoreY)*factor`; `maxNearWaterY` containment lip fades as `(1-factor)` so higher
+    channel transitions do not leave a wall.
+  - `RiverField` bank widths are now adaptive: `localBank = max(baseBank, min(30, |terrainH - waterY|*1.6 + 2))`
+    per column (lakes and rivers), `factor = smoothstep(0, 1, d/bank)`; lake `outerReach` includes the max bank and
+    river query pad widens to `maxW*2.4 + 40`. Slopes around water are graded over enough blocks instead of vertical
+    cuts; lakes with rim relief `> 26` blocks are skipped (no deep pits into steep hillsides). `LakeBankCheck`
+    scans 150k+ bank columns for low-side outer steps and lip containment.
+- Updated seed16 probes/smoke (supersedes section above coords/counts): `PlainsProbe` standalone +/-4 cells 19
+  normal sites (types 1/7/5/6); +/-900 scan rockCols 2469 / multiSpan 712 / maxRockTop 111 (+44) / pondCols 17932
+  / waterCols 24250 / tallWater 52; combined origin normal formations +/-6 cells 7 / ponds +/-12 45 / springs
+  +/-5 3; `PlainsRouteProbe` 14/257, 8/132, 26/419 footprint chunks and 449 pond chunks 0 higher-route conflicts;
+  19600 queries ~23 ms; `PlainsBigRouteProbe` origin 2 mega / 65 chunks / 0 conflicts / 0 overlaps; `(-8192,6144)`
+  2 mega / 75 chunks / 0 conflicts / 0 overlaps. `PlainsCheckProbe` 1.96M samples 0 protected misses / 0 surface
+  leaks (runtime ~7.4s for both modes). Dedicated-server smoke standalone + combined all `PROBE_OK`: standalone
+  normal top podzol `(-114,88,-88)`, body deepslate `(-114,85,-88)`, top grass `(-111,91,-88)`, window air
+  `(-114,74,-87)`, pond water `(47,67,48)`, clay bed `(50,65,48)`, sand shore `(43,67,47)`, big cap moss
+  `(137,108,-135)`, cap grass `(137,108,-136)`, overhang air `(141,99,-127)`, spring top `(94,73,74)`, pool
+  `(103,68,68)`, fall `(102,70,71)`, safe ground palette same four points, placed tree log `(120,71,40)`; combined
+  normal top podzol `(-116,83,-85)`, body andesite `(-116,80,-85)`, top grass `(-116,84,-83)`, window air
+  `(-114,85,-87)`, big caps moss `(137,120,-135)` / grass `(137,120,-136)` / overhang air `(141,111,-127)`,
+  spring top `(94,74,74)` / pool `(103,66,68)` / fall `(102,71,71)`, plus all volcano/plateau regression
+  assertions unchanged and `PROBE_OK`.
+- New temp probes: `LakeBankCheck`, `LakeBankProbe`, `LakeDebug`.
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -1718,6 +1780,9 @@ mushroom tables, blob arches, oval windows and shallow cave pockets, plus rare m
   routing, border surface override and river protection. First-pass feedback fixes: removed random surface
   boulders/basalt stubs and bare stone ground fields (green/soil-only surface), thinned trees (count 2 +
   rarity_filter 2, removed redwood_bush), rebuilt rock springs as small rounded knolls instead of wide flat mesas,
-  and added rare large mega massifs (colossal arches, giant mesas, rock towers). Documented in section 20 above;
-  verified by analytic probes, multi-angle `PlainsVoxelRender` checks and standalone + combined dedicated-server
-  smoke tests.
+  and added rare large mega massifs (colossal arches, giant mesas, rock towers). Next pass enriched normal and
+  mega primitive compositions (many more randomly placed elements), added subtractive random bites
+  (`randomBite`/`capBite`), spiral climbable shelves (`climbSteps`), and smoothed global river/lake banks
+  (adaptive `RiverField` bank widths up to 30 blocks, lake relief rejection >26, unified `RiverCarver` low/high
+  shore blending). Documented in sections 20 and 20.1 above; verified by analytic probes, multi-angle
+  `PlainsVoxelRender` checks and standalone + combined dedicated-server smoke tests.

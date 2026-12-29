@@ -603,5 +603,31 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `(-11,71,46)`, coarse `(-1,70,53)`, placed tree oak/birch log `(120,71,40)`; combined regression volcano
   `(-929,-917)` + plateau `(229,84,-257)` red_sandstone, `(228,84,-267)` smooth_sandstone, `(32,119,-439)`
   foreign-route red_sandstone all PROBE_OK. Full details: docs/WORLDGEN.md section 20.
+- Plains latest visual/hydrology pass (supersedes stale numbers above): `FORMATION_CELL=176`, chance .36, jitter
+  +/-44, normal scale `(0.78..1.22)*(0.84+0.34*rug)`; builders scatter many more random primitives per structure
+  (pillar cluster 3-7 columns + stubs/plinths/caps/shelves/arches/windows/caves/foot boulders; mesa 2-5 trunks;
+  arch cluster 3-6 pillars + 1-3 arches; fin 1-3 fins). Mega scale `(1.03..1.35)*(0.94+0.16*rug)`: colossal arch
+  2-4 main pillars + 3-6 satellites + 2-4 arches + 2-4 caps/shelves (~50-110 primitives), giant mesa 3-6 trunks +
+  2-5 satellites + 1-2 bridges (~50-100), rock tower 1+optional twin + 3-6 satellites + 1-3 arches (~45-95); all
+  relative positions/sizes/heights/angles come from seeded `Random`. `FormBuilder.randomBite`/`capBite` subtract
+  random lobed ellipsoid chunks from column sides/rims (normal 1-4, mega 4-9 + rim bites) through the lobed `Cut`
+  subtraction; `climbSteps` adds 3-6 spiral ~1-block-rise mossy shelves around columns for theoretical climbing.
+  Seed16 nearest normal `(-98.6,-82.9)` type2 reach 34.6 top 93 standalone/104 combined; nearest big `(157,-145)`
+  type5 reach 39.1 top 112/124; type4 `(-688,1022)` reach 58.8 top 137; type6 `(1082,-997)` reach 44.6 top 136.
+  Global hydrology smoothing: `RiverCarver` BANK low shore now blends from a 1-block lip (`shoreY+1`) down to
+  natural `solidTop` by `factor` instead of raising `shoreY+factor*1.5` (which made flat dirt shelves with outer
+  cliffs); `maxNearWaterY` lip fades by `1-factor`; `RiverField` adaptive bank width
+  `localBank=max(base,min(30,|terrainH-waterY|*1.6+2))` for lakes and rivers, lake `outerReach` includes max bank,
+  river pad `maxW*2.4+40`, lakes with rim relief >26 rejected (no pits in steep slopes). Updated probe stats:
+  `PlainsProbe` +/-4 cells 19 normal sites (types 1/7/5/6); +/-900 rockCols2469/multiSpan712/maxRockTop111(+44)/
+  pondCols17932/waterCols24250/tallWater52; combined origin formations +/-6 cells 7 / ponds 45 / springs 3;
+  `PlainsRouteProbe` 14/257, 8/132, 26/419 footprint chunks + 449 pond chunks 0 conflicts, 19600 queries ~23ms;
+  `PlainsBigRouteProbe` origin 2 mega/65 chunks, `(-8192,6144)` 2 mega/75 chunks, 0 conflicts. Smoke standalone +
+  combined all PROBE_OK with new coords: standalone normal `(-114,88,-88)` podzol / body deepslate `(-114,85,-88)`
+  / grass `(-111,91,-88)` / window air `(-114,74,-87)`; big cap moss `(137,108,-135)` / grass `(137,108,-136)` /
+  overhang `(141,99,-127)`; combined normal `(-116,83,-85)` podzol / andesite `(-116,80,-85)` / grass
+  `(-116,84,-83)` / window air `(-114,85,-87)`; combined big cap moss `(137,120,-135)` / grass `(137,120,-136)` /
+  overhang `(141,111,-127)`; ponds/springs/tree/volcano/plateau regression all still PASS. Probes: `LakeBankCheck`,
+  `LakeBankProbe`, `LakeDebug`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

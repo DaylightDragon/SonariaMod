@@ -43,6 +43,8 @@ public final class RiverField {
     private static final int OUTLET_WIDTH_SAMPLES = 41;
     private static final int RIVER_QUERY_MARGIN = 180;
     private static final double TAU = Math.PI * 2.0;
+    /** Maximum adaptive bank width (blocks) used to grade shoreline slopes smoothly into steep terrain. */
+    private static final double MAX_ADAPTIVE_BANK = 30.0;
 
     private static final long LAKE_SALT = 0x51E1A9D3L;
     private static final long RIVER_SALT = 0x7A31D6E57L;
@@ -142,6 +144,9 @@ public final class RiverField {
             rim[i] = this.terrain.height(px, pz);
         }
         java.util.Arrays.sort(rim);
+        if (rim[23] - rim[0] > 26.0) {
+            return null; // too steep for a flat lake plane without a deep artificial pit into the hillside
+        }
         double median = rim[11] * 0.5 + rim[12] * 0.5;
         int waterY = (int) Math.floor(median) - 1;
         double bankExtra = 4.0 + Math.max(radius, radius * aspect) * 0.16;
@@ -194,7 +199,7 @@ public final class RiverField {
             this.off2Z = off2Z;
             this.phase = phase;
             this.bankExtra = bankExtra;
-            this.outerReach = Math.max(radius, radius * aspect) * 1.5 + bankExtra + 3.0;
+            this.outerReach = Math.max(radius, radius * aspect) * 1.5 + MAX_ADAPTIVE_BANK + 3.0;
             this.minX = centerX - this.outerReach;
             this.maxX = centerX + this.outerReach;
             this.minZ = centerZ - this.outerReach;
@@ -267,10 +272,13 @@ public final class RiverField {
             }
             double avgRadius = Math.max(this.radius * 0.62, this.radius * this.aspect);
             double dPhys = (sd - 1.0) * avgRadius;
-            if (dPhys >= this.bankExtra) {
+            double terrainH = RiverField.this.terrain.height((int) Math.floor(px), (int) Math.floor(pz));
+            double diff = Math.abs(terrainH - this.waterY);
+            double localBank = Math.max(this.bankExtra, Math.min(MAX_ADAPTIVE_BANK, diff * 1.6 + 2.0));
+            if (dPhys >= localBank) {
                 return null;
             }
-            double t = smoothstep(0.0, 1.0, dPhys / this.bankExtra);
+            double t = smoothstep(0.0, 1.0, dPhys / localBank);
             int bedY = this.waterY - (2 + (int) Math.min(4.0, this.radius * 0.14));
             return new ColumnSample(Mode.BANK, t, bedY, 0, this.waterY);
         }
@@ -674,7 +682,7 @@ public final class RiverField {
             for (double width : widths) {
                 maxW = Math.max(maxW, width);
             }
-            double pad = maxW * 2.4 + 12.0;
+            double pad = maxW * 2.4 + 40.0;
             this.minX = x0 - pad;
             this.maxX = x1 + pad;
             this.minZ = z0 - pad;
@@ -746,10 +754,14 @@ public final class RiverField {
                     + hw * 0.045 * RiverField.this.noise.noise2(px * 0.145 - 9.1, pz * 0.145 + 5.2));
             }
             double dEff = Math.max(0.0, d + edge);
-            if (dEff >= hw + bankExtra) {
+            int waterY = (int) Math.floor(surf);
+            double terrainH = RiverField.this.terrain.height((int) Math.floor(px), (int) Math.floor(pz));
+            double diff = Math.abs(terrainH - waterY);
+            double localBank = Math.max(bankExtra, Math.min(MAX_ADAPTIVE_BANK, diff * 1.6 + 2.0));
+            if (dEff >= hw + localBank) {
                 return null;
             }
-            int waterY = (int) Math.floor(surf);
+            // (waterY is computed before the adaptive bank check so terrain height differences can widen the bank.)
             double bx0 = this.xs[bestSeg];
             double bz0 = this.zs[bestSeg];
             double bdx = this.xs[bestSeg + 1] - bx0;
@@ -792,7 +804,7 @@ public final class RiverField {
                 }
                 return new ColumnSample(Mode.CHANNEL, 0.0, bedY, 0, waterY);
             }
-            double f = smoothstep(0.0, 1.0, (dEff - hw) / bankExtra);
+            double f = smoothstep(0.0, 1.0, (dEff - hw) / localBank);
             return new ColumnSample(Mode.BANK, f, bedY, 0, waterY);
         }
     }
