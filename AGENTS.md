@@ -629,5 +629,26 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `(-116,84,-83)` / window air `(-114,85,-87)`; combined big cap moss `(137,120,-135)` / grass `(137,120,-136)` /
   overhang `(141,111,-127)`; ponds/springs/tree/volcano/plateau regression all still PASS. Probes: `LakeBankCheck`,
   `LakeBankProbe`, `LakeDebug`.
+- Plains discoverability/density pass (latest, supersedes counts above): normal formations `FORMATION_CELL=152`,
+  chance 0.55, jitter `+/-40`, up to 4 centre attempts per cell (coarse pond/spring/mega/route precheck, exact
+  post-build checks). Megas `MEGA_CELL=360`, chance 0.55, jitter `+/-84`, up to 14 centre attempts per cell;
+  dimensions raised again (colossal arch spacing 17..28*scale, pillar r 4.0..6.6*scale, heights 36..50/30..44,
+  caps r<=19; giant mesa 3-6 trunks spread 13..28*scale, r 3.2..5.8*scale, heights 27..50, caps r<=19; rock tower
+  r 5.4..8.4*scale, height 42..60, twin r 4.3..6.7*scale, caps r<=17.5). Seed16 nearest normal standalone
+  `(110.7,-70.7)` type0 reach 21.5 top 91 (combined `(38.7,225.3)` type2 reach 27.2 top 86); standalone nearest
+  big type4 `(98.5,169.3)` reach 50.1 top 125 (type6 `(-135.6,-121.7)` reach 37.9 top 134; type5 `(468,491)`
+  reach 60.5 top 129); combined nearest big type5 `(137,143)` reach 39.7 top 118 (type6 `(-135,-121)` reach 37.9
+  top 136). Near-origin 17x17 mega cells: 100 standalone accepted (was 35), 10 combined; `PlainsProbe` standalone
+  `+/-4` cells 37 normal sites types 7/8/14/8; scan rockCols 7363 / multiSpan 2684 / maxRockTop 141 (+73); combined
+  origin formations `+/-6` 15 / ponds 45 / springs 3. `PlainsRouteProbe`: 24/454, 13/195, 45/894 footprint chunks
+  + 449 pond chunks, 0 conflicts, 19600 chunks in 21 ms. `PlainsBigRouteProbe`: origin 5 mega / 184 chunks /
+  0 conflicts, `(5712,-3792)` 2 mega / 86 chunks, `(-8192,6144)` 9 mega / 383 chunks, 0 conflicts/overlaps.
+  Command `/sonaria worldgen plainsbig [cellRadius]` (default 10 mega cells = 3600 blocks) teleports to nearest
+  large massif; `plains` still targets nearest normal formation. Smoke standalone + combined all `PROBE_OK`:
+  standalone normal `(101,79,-73)` grass / window air `(103,76,-74)`, big caps `(73,121,167)` grass /
+  `(74,121,165)` moss / overhang `(79,94,175)` air, pond `(47,67,48)` / `(50,65,48)` / `(43,67,47)`, spring
+  `(94,73,74)` / `(103,68,68)` / `(102,70,71)`, ground palette same, tree `(120,71,40)`; combined normal
+  `(23,77,218)` grass / window `(23,73,217)` air, big cap `(112,107,138)` grass / overhang `(117,93,134)` air,
+  pond/spring/tree same, volcano + plateau regression unchanged and all `PROBE_OK`. Details: docs/WORLDGEN.md 20.2.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

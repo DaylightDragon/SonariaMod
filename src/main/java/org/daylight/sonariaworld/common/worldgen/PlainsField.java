@@ -47,13 +47,13 @@ public final class PlainsField {
     public static final int BASALT = 20;
     public static final int MATERIAL_COUNT = 21;
 
-    public static final int FORMATION_CELL = 176;
-    /** Rare large rock massifs (arch groups, giant mesas, colossal towers); one every ~700 blocks inside Plains. */
-    public static final int MEGA_CELL = 416;
+    public static final int FORMATION_CELL = 152;
+    /** Large rock massifs (arch groups, giant mesas, colossal towers); one every ~450-550 blocks inside Plains. */
+    public static final int MEGA_CELL = 360;
     public static final int POND_CELL = 112;
     public static final int SPRING_CELL = 176;
-    public static final double FORMATION_CHANCE = 0.36;
-    public static final double MEGA_CHANCE = 0.34;
+    public static final double FORMATION_CHANCE = 0.55;
+    public static final double MEGA_CHANCE = 0.55;
     public static final double POND_CHANCE = 0.64;
     public static final double SPRING_CHANCE = 0.26;
     private static final int FORMATION_CACHE_LIMIT = 2048;
@@ -66,8 +66,8 @@ public final class PlainsField {
 
     private static final ConcurrentHashMap<Long, PlainsField> RAW_SAMPLERS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, PlainsField> COMBINED_FEATURE_FIELDS = new ConcurrentHashMap<>();
-    private static final double MAX_FORMATION_REACH = 84.0;
-    private static final double MAX_MEGA_REACH = 128.0;
+    private static final double MAX_FORMATION_REACH = 90.0;
+    private static final double MAX_MEGA_REACH = 160.0;
     private static final double MAX_POND_REACH = 32.0;
     private static final double MAX_SPRING_REACH = 38.0;
 
@@ -959,48 +959,53 @@ public final class PlainsField {
         if (rng.nextDouble() > FORMATION_CHANCE) {
             return null;
         }
-        double cx = cellX * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 44.0;
-        double cz = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 44.0;
-        if (this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
-            return null;
-        }
-        double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
-        double rugged = this.ruggedness(cx, cz);
-        double scale = (0.78 + rng.nextDouble() * 0.44) * (0.84 + 0.34 * rugged);
-        int type = rng.nextInt(4);
-        FormBuilder fb = new FormBuilder(cx, cz, baseH, scale, rng);
-        switch (type) {
-            case 0 -> buildPillarCluster(fb, rng);
-            case 1 -> buildMesaTables(fb, rng);
-            case 2 -> buildArchCluster(fb, rng);
-            default -> buildTotemFin(fb, rng);
-        }
-        double warpAmp = 1.4 + 0.9 * rugged;
-        double reach = fb.reach + warpAmp * 1.5 + 2.0;
-        if (this.borderGrid > 0) {
-            if (!this.centerInPlainsBiome(cx, cz)) {
-                return null;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            double cx = cellX * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+            double cz = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+            if (this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
+                continue;
             }
-            // Expand by one chunk margin: any chunk intersecting the feature footprint must not be claimed by a
-            // higher-priority route (otherwise that chunk would route elsewhere and slice the feature).
-            double routeReach = reach + 18.0;
-            int x0 = (int) Math.floor(cx - routeReach);
-            int z0 = (int) Math.floor(cz - routeReach);
-            int x1 = (int) Math.ceil(cx + routeReach);
-            int z1 = (int) Math.ceil(cz + routeReach);
-            if (this.overlapsHigherPriorityRoute(x0, z0, x1, z1)) {
-                return null;
+            double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
+            double rugged = this.ruggedness(cx, cz);
+            double scale = (0.78 + rng.nextDouble() * 0.44) * (0.84 + 0.34 * rugged);
+            int type = rng.nextInt(4);
+            double estReach = 34.0 * scale + 4.0;
+            if (this.overlapsPond(cx, cz, estReach, 0.85) || this.overlapsSpring(cx, cz, estReach)
+                || this.overlapsMegaFormation(cx, cz, estReach)) {
+                continue;
             }
+            if (this.borderGrid > 0) {
+                double preRoute = estReach + 18.0;
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - preRoute), (int) Math.floor(cz - preRoute),
+                    (int) Math.ceil(cx + preRoute), (int) Math.ceil(cz + preRoute))) {
+                    continue;
+                }
+            }
+            FormBuilder fb = new FormBuilder(cx, cz, baseH, scale, rng);
+            switch (type) {
+                case 0 -> buildPillarCluster(fb, rng);
+                case 1 -> buildMesaTables(fb, rng);
+                case 2 -> buildArchCluster(fb, rng);
+                default -> buildTotemFin(fb, rng);
+            }
+            double warpAmp = 1.4 + 0.9 * rugged;
+            double reach = fb.reach + warpAmp * 1.5 + 2.0;
+            if (this.borderGrid > 0) {
+                double routeReach = reach + 18.0;
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - routeReach), (int) Math.floor(cz - routeReach),
+                    (int) Math.ceil(cx + routeReach), (int) Math.ceil(cz + routeReach))) {
+                    continue;
+                }
+            }
+            if (this.overlapsPond(cx, cz, reach, 0.92) || this.overlapsSpring(cx, cz, reach)
+                || this.overlapsMegaFormation(cx, cz, reach)) {
+                continue;
+            }
+            return new FormationSite(cellX, cellZ, cx, cz, type, false, reach, fb.topEstimate,
+                fb.prims.toArray(new Primitive[0]), fb.cuts.toArray(new Cut[0]),
+                rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0, warpAmp);
         }
-        if (this.overlapsPond(cx, cz, reach, 0.92) || this.overlapsSpring(cx, cz, reach)) {
-            return null;
-        }
-        if (this.overlapsMegaFormation(cx, cz, reach)) {
-            return null;
-        }
-        return new FormationSite(cellX, cellZ, cx, cz, type, false, reach, fb.topEstimate,
-            fb.prims.toArray(new Primitive[0]), fb.cuts.toArray(new Cut[0]),
-            rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0, warpAmp);
+        return null;
     }
 
     private FormationSite computeMegaFormation(long cellX, long cellZ) {
@@ -1008,39 +1013,50 @@ public final class PlainsField {
         if (rng.nextDouble() > MEGA_CHANCE) {
             return null;
         }
-        double cx = cellX * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 96.0;
-        double cz = cellZ * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 96.0;
-        if (this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
-            return null;
-        }
-        double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
-        double rugged = this.ruggedness(cx, cz);
-        double scale = (1.03 + rng.nextDouble() * 0.32) * (0.94 + 0.16 * rugged);
-        int type = 4 + rng.nextInt(3);
-        FormBuilder fb = new FormBuilder(cx, cz, baseH, scale, rng);
-        switch (type) {
-            case 4 -> buildColossalArch(fb, rng);
-            case 5 -> buildGiantMesa(fb, rng);
-            default -> buildRockTower(fb, rng);
-        }
-        double warpAmp = 1.8 + 1.0 * rugged;
-        double reach = fb.reach + warpAmp * 1.5 + 3.0;
-        if (this.borderGrid > 0) {
-            double routeReach = reach + 18.0;
-            int x0 = (int) Math.floor(cx - routeReach);
-            int z0 = (int) Math.floor(cz - routeReach);
-            int x1 = (int) Math.ceil(cx + routeReach);
-            int z1 = (int) Math.ceil(cz + routeReach);
-            if (this.overlapsHigherPriorityRoute(x0, z0, x1, z1)) {
-                return null;
+        for (int attempt = 0; attempt < 14; attempt++) {
+            double cx = cellX * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
+            double cz = cellZ * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
+            if (this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
+                continue;
             }
+            double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
+            double rugged = this.ruggedness(cx, cz);
+            double scale = (1.03 + rng.nextDouble() * 0.32) * (0.94 + 0.16 * rugged);
+            int type = 4 + rng.nextInt(3);
+            double estReach = 52.0 * scale;
+            if (this.overlapsPond(cx, cz, estReach, 1.0) || this.overlapsSpring(cx, cz, estReach)) {
+                continue;
+            }
+            if (this.borderGrid > 0) {
+                double preRoute = estReach + 18.0;
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - preRoute), (int) Math.floor(cz - preRoute),
+                    (int) Math.ceil(cx + preRoute), (int) Math.ceil(cz + preRoute))) {
+                    continue;
+                }
+            }
+            FormBuilder fb = new FormBuilder(cx, cz, baseH, scale, rng);
+            switch (type) {
+                case 4 -> buildColossalArch(fb, rng);
+                case 5 -> buildGiantMesa(fb, rng);
+                default -> buildRockTower(fb, rng);
+            }
+            double warpAmp = 1.8 + 1.0 * rugged;
+            double reach = fb.reach + warpAmp * 1.5 + 3.0;
+            if (this.borderGrid > 0) {
+                double routeReach = reach + 18.0;
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - routeReach), (int) Math.floor(cz - routeReach),
+                    (int) Math.ceil(cx + routeReach), (int) Math.ceil(cz + routeReach))) {
+                    continue;
+                }
+            }
+            if (this.overlapsPond(cx, cz, reach, 1.0) || this.overlapsSpring(cx, cz, reach)) {
+                continue;
+            }
+            return new FormationSite(cellX, cellZ, cx, cz, type, true, reach, fb.topEstimate,
+                fb.prims.toArray(new Primitive[0]), fb.cuts.toArray(new Cut[0]),
+                rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0, warpAmp);
         }
-        if (this.overlapsPond(cx, cz, reach, 1.0) || this.overlapsSpring(cx, cz, reach)) {
-            return null;
-        }
-        return new FormationSite(cellX, cellZ, cx, cz, type, true, reach, fb.topEstimate,
-            fb.prims.toArray(new Primitive[0]), fb.cuts.toArray(new Cut[0]),
-            rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0, warpAmp);
+        return null;
     }
 
     /** True when a normal formation would overlap any accepted large massif. */
@@ -1556,7 +1572,7 @@ public final class PlainsField {
         double dz = Math.sin(dirAng);
         double px = -dz;
         double pz = dx;
-        double spacing = (15.0 + rng.nextDouble() * 9.0) * fb.scale;
+        double spacing = (17.0 + rng.nextDouble() * 11.0) * fb.scale;
         double bow = (rng.nextDouble() * 2.0 - 1.0) * 5.0 * fb.scale;
         Cyl[] mainCols = new Cyl[mains];
         double[] mainTop = new double[mains];
@@ -1571,10 +1587,10 @@ public final class PlainsField {
             double v = bow * 4.0 * t * (1.0 - t) + (rng.nextDouble() * 2.0 - 1.0) * 4.0 * fb.scale;
             double x = fb.cx + dx * u + px * v;
             double z = fb.cz + dz * u + pz * v;
-            double r = (3.6 + rng.nextDouble() * 2.4) * fb.scale;
+            double r = (4.0 + rng.nextDouble() * 2.6) * fb.scale;
             double rz = r * (0.78 + rng.nextDouble() * 0.34);
             double a = rng.nextDouble() * Math.PI;
-            double top = fb.baseTop + Math.floor((32.0 + rng.nextDouble() * 18.0) * fb.scale);
+            double top = fb.baseTop + Math.floor((36.0 + rng.nextDouble() * 14.0) * fb.scale);
             mainX[i] = x; mainZ[i] = z; mainRx[i] = r; mainRz[i] = rz; mainAng[i] = a; mainTop[i] = top;
             fb.blob(x, fb.baseH + 2.0 + rng.nextDouble() * 1.4, z, r * (1.35 + rng.nextDouble() * 0.28),
                 2.5 + rng.nextDouble() * 1.8, rz * (1.35 + rng.nextDouble() * 0.28), rng.nextDouble() * Math.PI);
@@ -1601,9 +1617,9 @@ public final class PlainsField {
             double d = (2.5 + rng.nextDouble() * 11.0) * fb.scale;
             double sx = anchor.xAtFrac(fb.baseTop, 0.2) + Math.cos(a) * (anchor.rx + d);
             double sz = anchor.zAtFrac(fb.baseTop, 0.2) + Math.sin(a) * (anchor.rz + d);
-            double sr = (1.5 + rng.nextDouble() * 1.9) * fb.scale;
+            double sr = (1.7 + rng.nextDouble() * 2.1) * fb.scale;
             double srz = sr * (0.72 + rng.nextDouble() * 0.4);
-            double sTop = fb.baseTop + Math.floor((7.0 + rng.nextDouble() * 20.0) * fb.scale);
+            double sTop = fb.baseTop + Math.floor((8.0 + rng.nextDouble() * 22.0) * fb.scale);
             if (rng.nextDouble() < 0.55) {
                 fb.blob(sx, fb.baseH + 1.6 + rng.nextDouble() * 1.2, sz, sr * 1.5, 1.9 + rng.nextDouble() * 1.5,
                     srz * 1.5, rng.nextDouble() * Math.PI);
@@ -1658,7 +1674,7 @@ public final class PlainsField {
             if (k > 0 && rng.nextDouble() < 0.25) continue;
             Cyl c = mainCols[k];
             double top = mainTop[k] - rng.nextDouble() * 1.4;
-            double capR = Math.min(16.5, mainRx[k] * (1.55 + rng.nextDouble() * 0.58));
+            double capR = Math.min(19.0, mainRx[k] * (1.55 + rng.nextDouble() * 0.58));
             double capRz = capR * (0.72 + rng.nextDouble() * 0.22);
             double offA = rng.nextDouble() * Math.PI * 2.0;
             double offD = capR * (0.04 + rng.nextDouble() * 0.14);
@@ -1727,7 +1743,7 @@ public final class PlainsField {
         double dirAng = rng.nextDouble() * Math.PI * 2.0;
         double dx = Math.cos(dirAng);
         double dz = Math.sin(dirAng);
-        double spread = (11.0 + rng.nextDouble() * 12.0) * fb.scale;
+        double spread = (13.0 + rng.nextDouble() * 15.0) * fb.scale;
         Cyl[] trunks = new Cyl[n];
         double[] tops = new double[n];
         double[] rxs = new double[n];
@@ -1741,10 +1757,10 @@ public final class PlainsField {
                 : spread * (0.24 + 0.76 * Math.pow(rng.nextDouble(), 0.80));
             double x = fb.cx + Math.cos(ang) * dist;
             double z = fb.cz + Math.sin(ang) * dist;
-            double r = (2.7 + rng.nextDouble() * 2.4) * fb.scale;
+            double r = (3.2 + rng.nextDouble() * 2.6) * fb.scale;
             double rz = r * (0.76 + rng.nextDouble() * 0.34);
             double a = rng.nextDouble() * Math.PI;
-            double top = fb.baseTop + Math.floor((20.0 + rng.nextDouble() * 22.0) * fb.scale);
+            double top = fb.baseTop + Math.floor((27.0 + rng.nextDouble() * 23.0) * fb.scale);
             xs[i] = x; zs[i] = z; rxs[i] = r; rzs[i] = rz; angs[i] = a; tops[i] = top;
             fb.blob(x + (rng.nextDouble() - 0.5) * 2.5 * fb.scale, fb.baseH + 1.8 + rng.nextDouble() * 1.6,
                 z + (rng.nextDouble() - 0.5) * 2.5 * fb.scale, r * (1.30 + rng.nextDouble() * 0.25),
@@ -1766,14 +1782,14 @@ public final class PlainsField {
             double d = anchor.rx + (1.0 + rng.nextDouble() * 7.0) * fb.scale;
             double sx = anchor.xAtFrac(fb.baseTop, 0.15) + Math.cos(a) * d;
             double sz = anchor.zAtFrac(fb.baseTop, 0.15) + Math.sin(a) * d;
-            double sr = (1.4 + rng.nextDouble() * 1.7) * fb.scale;
-            double sh = (5.0 + rng.nextDouble() * 16.0) * fb.scale;
+            double sr = (1.6 + rng.nextDouble() * 2.0) * fb.scale;
+            double sh = (7.0 + rng.nextDouble() * 20.0) * fb.scale;
             fb.cyl(sx, sz, sr, sr * (0.72 + rng.nextDouble() * 0.4), rng.nextDouble() * Math.PI,
                 fb.baseTop + Math.floor(sh + 1.0), 0.9 + rng.nextDouble() * 1.3);
         }
         for (int i = 0; i < n; i++) {
             Cyl trunk = trunks[i];
-            double capR = Math.min(16.5, rxs[i] * (1.70 + rng.nextDouble() * 0.80));
+            double capR = Math.min(19.0, rxs[i] * (1.70 + rng.nextDouble() * 0.80));
             double capRz = capR * (0.72 + rng.nextDouble() * 0.22);
             double topBlock = tops[i] - rng.nextDouble() * 1.0;
             double offA = rng.nextDouble() * Math.PI * 2.0;
@@ -1859,10 +1875,10 @@ public final class PlainsField {
 
     /** Type 6: one colossal tower with stacked oval windows plus satellite columns and arches. */
     private void buildRockTower(FormBuilder fb, Random rng) {
-        double rx = (5.0 + rng.nextDouble() * 2.8) * fb.scale;
+        double rx = (5.4 + rng.nextDouble() * 3.0) * fb.scale;
         double rz = rx * (0.78 + rng.nextDouble() * 0.25);
         double angle = rng.nextDouble() * Math.PI;
-        double top = fb.baseTop + Math.floor((36.0 + rng.nextDouble() * 18.0) * fb.scale);
+        double top = fb.baseTop + Math.floor((42.0 + rng.nextDouble() * 18.0) * fb.scale);
         fb.blob(fb.cx, fb.baseH + 2.2 + rng.nextDouble() * 1.4, fb.cz, rx * (1.30 + rng.nextDouble() * 0.25),
             2.8 + rng.nextDouble() * 1.8, rz * (1.30 + rng.nextDouble() * 0.25), rng.nextDouble() * Math.PI);
         Cyl tower = fb.cyl(fb.cx, fb.cz, rx, rz, angle, top, 1.4 + rng.nextDouble() * 1.6);
@@ -1872,12 +1888,12 @@ public final class PlainsField {
         tops.add(top);
         if (rng.nextDouble() < 0.62) {
             double ta = rng.nextDouble() * Math.PI * 2.0;
-            double tr = (4.0 + rng.nextDouble() * 2.2) * fb.scale;
+            double tr = (4.3 + rng.nextDouble() * 2.4) * fb.scale;
             double trz = tr * (0.78 + rng.nextDouble() * 0.25);
             double td = (rx + rz) * (0.48 + rng.nextDouble() * 0.22);
             double tx = fb.cx + Math.cos(ta) * td;
             double tz = fb.cz + Math.sin(ta) * td;
-            double tTop = fb.baseTop + Math.floor((26.0 + rng.nextDouble() * 22.0) * fb.scale);
+            double tTop = fb.baseTop + Math.floor((30.0 + rng.nextDouble() * 24.0) * fb.scale);
             fb.blob(tx, fb.baseH + 2.0 + rng.nextDouble() * 1.3, tz, tr * 1.35, 2.5 + rng.nextDouble() * 1.7,
                 trz * 1.35, rng.nextDouble() * Math.PI);
             Cyl twin = fb.cyl(tx, tz, tr, trz, rng.nextDouble() * Math.PI, tTop, 1.2 + rng.nextDouble() * 1.5);
@@ -1891,8 +1907,8 @@ public final class PlainsField {
             double d = anchor.rx + (1.5 + rng.nextDouble() * 9.0) * fb.scale;
             double sx = anchor.xAtFrac(fb.baseTop, 0.15) + Math.cos(a) * d;
             double sz = anchor.zAtFrac(fb.baseTop, 0.15) + Math.sin(a) * d;
-            double sr = (1.5 + rng.nextDouble() * 1.9) * fb.scale;
-            double sTop = fb.baseTop + Math.floor((8.0 + rng.nextDouble() * 19.0) * fb.scale);
+            double sr = (1.7 + rng.nextDouble() * 2.1) * fb.scale;
+            double sTop = fb.baseTop + Math.floor((9.0 + rng.nextDouble() * 22.0) * fb.scale);
             if (rng.nextDouble() < 0.5) {
                 fb.blob(sx, fb.baseH + 1.5 + rng.nextDouble() * 1.2, sz, sr * 1.45, 1.7 + rng.nextDouble() * 1.4,
                     sr * 1.3, rng.nextDouble() * Math.PI);
@@ -1948,7 +1964,7 @@ public final class PlainsField {
             Cyl c = cols.get(i);
             double topY = tops.get(i);
             if (rng.nextDouble() < 0.62) {
-                double capR = Math.min(15.0, Math.max(c.rx, c.rz) * (1.35 + rng.nextDouble() * 0.50));
+                double capR = Math.min(17.5, Math.max(c.rx, c.rz) * (1.35 + rng.nextDouble() * 0.50));
                 double capY = topY - rng.nextDouble() * 1.0;
                 double capAng = rng.nextDouble() * Math.PI;
                 fb.disc(c.xAt(capY), c.zAt(capY), capY, capR, capR * (0.72 + rng.nextDouble() * 0.22),

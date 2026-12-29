@@ -188,7 +188,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("plains")
                         .executes(ctx -> gotoPlains(ctx.getSource(), 12))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoPlains(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoPlains(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("plainsbig")
+                        .executes(ctx -> gotoPlainsBig(ctx.getSource(), 10))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoPlainsBig(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -197,7 +201,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano|plains|plainsbig [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -731,6 +735,36 @@ public final class SonariaCommands {
         player.teleportTo(level, viewX, Math.max(ground + 3, 82), viewZ, java.util.Set.of(), yaw, 12.0F, true);
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest Plains formation type=%d at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
+            site.type, site.centerX, site.topEstimate, site.centerZ, site.reach, viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoPlainsBig(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        org.daylight.sonariaworld.common.worldgen.PlainsField field =
+            new org.daylight.sonariaworld.common.worldgen.PlainsField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        org.daylight.sonariaworld.common.worldgen.PlainsField.FormationSite site =
+            field.nearestBigFormation(player.getBlockX(), player.getBlockZ(), radius);
+        if (site == null) {
+            source.sendFailure(Component.literal("No large Plains massif found within " + radius + " mega cells"));
+            return 0;
+        }
+        double angle = 0.65;
+        double distance = site.reach * 1.18 + 15.0;
+        double viewX = site.centerX + Math.cos(angle) * distance;
+        double viewZ = site.centerZ + Math.sin(angle) * distance;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yaw = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, Math.max(ground + 5, 88), viewZ, java.util.Set.of(), yaw, 14.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest large Plains massif type=%d at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
             site.type, site.centerX, site.topEstimate, site.centerZ, site.reach, viewX, viewZ
         )), false);
         return 1;

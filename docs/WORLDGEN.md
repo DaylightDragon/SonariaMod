@@ -1745,6 +1745,34 @@ Latest visual/QA pass (supersedes counts/constants in the section above):
   spring top `(94,74,74)` / pool `(103,66,68)` / fall `(102,71,71)`, plus all volcano/plateau regression
   assertions unchanged and `PROBE_OK`.
 - New temp probes: `LakeBankCheck`, `LakeBankProbe`, `LakeDebug`.
+### 20.2 Discoverability/density pass (latest)
+
+- Normal formations: `FORMATION_CELL=152`, chance `0.55`, jitter +/-40, up to 4 candidate-centre attempts per cell
+  (cheap coarse overlap/route precheck before building, exact checks after) so pond/spring/route rejection no
+  longer leaves cells empty. Seed16 standalone +/-4 cells: 37 normal sites (types 7/8/14/8); +/-900 scan rockCols
+  7363, multiSpan 2684, maxRockTop 141 (+73 above ground). Combined origin +/-6 cells: 15 normal formations.
+- Large massifs: `MEGA_CELL=360`, chance `0.55`, jitter +/-84, up to 14 candidate-centre attempts per cell (centre
+  biome / route / pond / spring prechecks before building, exact checks after). Dimensions raised again: colossal
+  arch spacing 17..28*scale, pillar radius 4.0..6.6*scale, heights 36..50 and 30..44 before scale, caps up to r19;
+  giant mesa 3-6 trunks with spread 13..28*scale, trunk radius 3.2..5.8*scale, heights 27..50 before scale, caps
+  up to r19; rock tower radius 5.4..8.4*scale, height 42..60 before scale, twin radius 4.3..6.7*scale, caps up to
+  r17.5. Seed16 standalone nearest big: type4 `(98.5,169.3)` reach 50.1 top 125 (nearest type6 `(-135.6,-121.7)`
+  reach 37.9 top 134; type5 `(468,491)` reach 60.5 top 129). Combined nearest big: type5 `(137,143)` reach 39.7
+  top 118 (type6 `(-135,-121)` reach 37.9 top 136). Near origin 17x17 mega cells: 100 accepted standalone (was 35),
+  10 combined; `PlainsBigRouteProbe` origin 5 mega / 184 footprint chunks / 0 conflicts, `(5712,-3792)` 2 mega /
+  86 chunks, `(-8192,6144)` 9 mega / 383 chunks, all 0 higher-priority conflicts and 0 normal overlaps.
+- Route probes: `PlainsRouteProbe` origin 24 formations / 454 footprint chunks, 13/195, 45/894, 449 pond chunks,
+  all 0 higher-route conflicts; 19600 chunks in 21 ms. `PlainsCheckProbe` 1.96M samples 0 protected misses / 0
+  surface leaks.
+- New command `/sonaria worldgen plainsbig [cellRadius]` (default 10 mega cells = 3600 blocks) teleports to a side
+  view of the nearest large massif and reports type/coords/top/reach; `/sonaria worldgen plains` still teleports to
+  the nearest normal formation.
+- Updated dedicated-server smoke (standalone + combined, seed16, all `PROBE_OK`): standalone normal top grass
+  `(101,79,-73)` / window air `(103,76,-74)`, big caps grass `(73,121,167)` / moss `(74,121,165)` / overhang air
+  `(79,94,175)`, pond `(47,67,48)` / `(50,65,48)` / `(43,67,47)`, spring `(94,73,74)` / `(103,68,68)` /
+  `(102,70,71)`, ground palette same, tree `(120,71,40)`; combined normal top grass `(23,77,218)` / window air
+  `(23,73,217)`, big cap grass `(112,107,138)` / overhang air `(117,93,134)`, pond/spring/tree same, volcano and
+  plateau regression coords unchanged and all `PROBE_OK`.
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -1784,5 +1812,7 @@ Latest visual/QA pass (supersedes counts/constants in the section above):
   mega primitive compositions (many more randomly placed elements), added subtractive random bites
   (`randomBite`/`capBite`), spiral climbable shelves (`climbSteps`), and smoothed global river/lake banks
   (adaptive `RiverField` bank widths up to 30 blocks, lake relief rejection >26, unified `RiverCarver` low/high
-  shore blending). Documented in sections 20 and 20.1 above; verified by analytic probes, multi-angle
-  `PlainsVoxelRender` checks and standalone + combined dedicated-server smoke tests.
+  shore blending). Discoverability pass: `FORMATION_CELL=152` chance .55, `MEGA_CELL=360` chance .55 with
+  multi-attempt centre placement, larger mega massifs, and `/sonaria worldgen plainsbig`. Documented in sections
+  20, 20.1 and 20.2 above; verified by analytic probes, multi-angle `PlainsVoxelRender` checks and standalone +
+  combined dedicated-server smoke tests.
