@@ -1010,13 +1010,18 @@ public final class PlainsField {
 
     private FormationSite computeMegaFormation(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, MEGA_SALT, cellX, cellZ), 0x5D3C217BL, 0L, 0L));
-        if (rng.nextDouble() > MEGA_CHANCE) {
+        AnchorLayout anchor = BiomeBorderField.anchorLayout();
+        double[] forced = anchor == null ? null : anchor.forcedPlains(MEGA_CELL, cellX, cellZ);
+        if (forced == null && rng.nextDouble() > MEGA_CHANCE) {
             return null;
         }
-        for (int attempt = 0; attempt < 14; attempt++) {
-            double cx = cellX * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
-            double cz = cellZ * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
-            if (this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
+        int attempts = forced == null ? 14 : 1;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            double cx = forced != null ? forced[0]
+                : cellX * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
+            double cz = forced != null ? forced[1]
+                : cellZ * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
+            if (forced == null && this.borderGrid > 0 && !this.centerInPlainsBiome(cx, cz)) {
                 continue;
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
@@ -1024,10 +1029,10 @@ public final class PlainsField {
             double scale = (1.03 + rng.nextDouble() * 0.32) * (0.94 + 0.16 * rugged);
             int type = 4 + rng.nextInt(3);
             double estReach = 52.0 * scale;
-            if (this.overlapsPond(cx, cz, estReach, 1.0) || this.overlapsSpring(cx, cz, estReach)) {
+            if (forced == null && (this.overlapsPond(cx, cz, estReach, 1.0) || this.overlapsSpring(cx, cz, estReach))) {
                 continue;
             }
-            if (this.borderGrid > 0) {
+            if (forced == null && this.borderGrid > 0) {
                 double preRoute = estReach + 18.0;
                 if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - preRoute), (int) Math.floor(cz - preRoute),
                     (int) Math.ceil(cx + preRoute), (int) Math.ceil(cz + preRoute))) {
@@ -1042,14 +1047,14 @@ public final class PlainsField {
             }
             double warpAmp = 1.8 + 1.0 * rugged;
             double reach = fb.reach + warpAmp * 1.5 + 3.0;
-            if (this.borderGrid > 0) {
+            if (forced == null && this.borderGrid > 0) {
                 double routeReach = reach + 18.0;
                 if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - routeReach), (int) Math.floor(cz - routeReach),
                     (int) Math.ceil(cx + routeReach), (int) Math.ceil(cz + routeReach))) {
                     continue;
                 }
             }
-            if (this.overlapsPond(cx, cz, reach, 1.0) || this.overlapsSpring(cx, cz, reach)) {
+            if (forced == null && (this.overlapsPond(cx, cz, reach, 1.0) || this.overlapsSpring(cx, cz, reach))) {
                 continue;
             }
             return new FormationSite(cellX, cellZ, cx, cz, type, true, reach, fb.topEstimate,

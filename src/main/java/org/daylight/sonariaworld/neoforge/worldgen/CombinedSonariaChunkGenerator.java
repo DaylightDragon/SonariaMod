@@ -120,8 +120,13 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     private void bindAnchorSeed(long seed) {
         if (this.biomeSource instanceof AnchorBiomeSource anchor) {
-            anchor.updateSeed(seed);
+            anchor.updateSeed(seed, this.anchorRadius());
         }
+    }
+
+    /** Circle radius (blocks) for anchored worlds; only {@link AnchorSonariaChunkGenerator} overrides this. */
+    protected double anchorRadius() {
+        return org.daylight.sonariaworld.common.worldgen.AnchorLayout.DEFAULT_RADIUS;
     }
 
     @Override

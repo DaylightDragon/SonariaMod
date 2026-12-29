@@ -13,7 +13,8 @@
     "LivingEntityRendererMixin",
     "LocalInputMixin",
     "LocalPlayerAccessorMixin",
-    "OptionsMixin"
+    "OptionsMixin",
+    "WorldCreationUiStateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -5,7 +5,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Pure-Java analytic plan for the guaranteed anchored river (path samples + smoothed water levels). */
 public final class AnchorWaterPlan {
     private static final int RIVER_SPACING = 4;
-    private static final ConcurrentHashMap<Long, RiverPlan> RIVER_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<RiverCacheKey, RiverPlan> RIVER_CACHE = new ConcurrentHashMap<>();
+
+    private record RiverCacheKey(long seed, double radius) {
+    }
 
     public record RiverPlan(double[] xs, double[] zs, double[] waterY, double[] halfWidth,
                             double minX, double minZ, double maxX, double maxZ) {
@@ -15,7 +18,8 @@ public final class AnchorWaterPlan {
     }
 
     public static RiverPlan river(long seed, AnchorLayout layout) {
-        return RIVER_CACHE.computeIfAbsent(seed, s -> buildRiverPlan(layout, s));
+        RiverCacheKey key = new RiverCacheKey(seed, layout.radius());
+        return RIVER_CACHE.computeIfAbsent(key, k -> buildRiverPlan(layout, seed));
     }
 
     private static RiverPlan buildRiverPlan(AnchorLayout layout, long seed) {
@@ -91,7 +95,8 @@ public final class AnchorWaterPlan {
         double minX = Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
         for (int i = 0; i < n; i++) {
             waterY[i] = Math.max(FloatingIslandsField.WATER_Y, Math.floor(smooth[i]));
-            halfW[i] = 2.7 + 0.55 * Math.sin(i * 0.27 + layout.seed() * 0.001) + 0.35 * Math.sin(i * 0.11 + 1.7);
+            halfW[i] = (2.7 + 0.55 * Math.sin(i * 0.27 + layout.seed() * 0.001) + 0.35 * Math.sin(i * 0.11 + 1.7))
+                * layout.scale();
             minX = Math.min(minX, xs[i]);
             maxX = Math.max(maxX, xs[i]);
             minZ = Math.min(minZ, zs[i]);

@@ -255,7 +255,7 @@ public final class MountainsField {
             double scale = (0.92 + rng.nextDouble() * 0.42) * (0.92 + 0.20 * rugged);
             int type = rng.nextInt(4);
             double preReach = 95.0 * scale;
-            if (this.borderGrid > 0 && this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),
+            if (forced == null && this.borderGrid > 0 && this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),
                 (int) Math.floor(cz - preReach), (int) Math.ceil(cx + preReach),
                 (int) Math.ceil(cz + preReach))) {
                 continue;
@@ -269,7 +269,7 @@ public final class MountainsField {
             }
             double warpAmp = 1.9 + 0.8 * rugged;
             double reach = fb.reach + warpAmp * 1.6 + 3.0;
-            if (this.borderGrid > 0) {
+            if (forced == null && this.borderGrid > 0) {
                 if (this.overlapsOceanWater(cx, cz, reach)
                     || this.overlapsHigherPriorityRoute((int) Math.floor(cx - reach), (int) Math.floor(cz - reach),
                         (int) Math.ceil(cx + reach), (int) Math.ceil(cz + reach))) {

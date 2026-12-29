@@ -541,22 +541,35 @@ public final class FloatingIslandsField {
         if (forced == null && rng.nextDouble() > chance) {
             return null;
         }
-        int attempts = nearMountains ? 26 : 14;
+        int attempts = forced != null ? 40 : (nearMountains ? 26 : 14);
         for (int attempt = 0; attempt < attempts; attempt++) {
-            double cx = forced != null ? forced[0]
-                : cellX * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
-            double cz = forced != null ? forced[1]
-                : cellZ * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
+            // Near-mountain cells (and small custom-radius worlds) get extra fallback attempts with smaller
+            // solo-ish islets so narrow coastal water pockets still receive floating islands.
+            boolean fallbackSmall = (nearMountains && attempt >= 16) || (forced != null && attempt >= 14);
+            boolean tinySmall = forced != null && attempt >= 28;
+            boolean forcedSmall = forced != null && fallbackSmall;
+            double cx;
+            double cz;
+            if (forced != null) {
+                cx = forced[0];
+                cz = forced[1];
+                if (forcedSmall) {
+                    double off = tinySmall ? 28.0 : 18.0;
+                    cx += (rng.nextDouble() * 2.0 - 1.0) * off;
+                    cz += (rng.nextDouble() * 2.0 - 1.0) * off;
+                }
+            } else {
+                cx = cellX * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
+                cz = cellZ * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
+            }
             if (this.borderGrid > 0) {
                 if (!this.centerInOceanBiome(cx, cz, false) || !this.isOverSeaColumn((int) Math.floor(cx),
                     (int) Math.floor(cz))) {
                     continue;
                 }
             }
-            // Near-mountain cells get extra fallback attempts with smaller solo-ish islets so narrow coastal water
-            // pockets still receive floating islands close to the mountains.
-            boolean fallbackSmall = nearMountains && attempt >= 16;
-            double mainR = fallbackSmall ? 8.5 + rng.nextDouble() * 5.0 : 12.0 + rng.nextDouble() * 11.0;
+            double mainR = tinySmall ? 4.5 + rng.nextDouble() * 3.0
+                : (fallbackSmall ? 8.5 + rng.nextDouble() * 5.0 : 12.0 + rng.nextDouble() * 11.0);
             int mainTop = 108 + rng.nextInt(42);
             double mainDepth = 16.0 + rng.nextDouble() * Math.min(38.0, Math.max(5.0, mainTop - 88.0));
             // Pond parameters are decided before cuts so we can keep the pond basin pristine.
@@ -602,7 +615,7 @@ public final class FloatingIslandsField {
                 fallCols, fallTop, rng);
             islands.add(main);
             Island satellite = null;
-            if (rng.nextDouble() < (nearMountains ? 0.88 : 0.55)) {
+            if (!forcedSmall && rng.nextDouble() < (nearMountains ? 0.88 : 0.55)) {
                 double satR = 7.5 + rng.nextDouble() * 6.5;
                 double minDist = mainR * 0.80 + satR * 0.80 + 9.0;
                 double satDist = Math.max(minDist, 30.0 + rng.nextDouble() * 10.0);
@@ -618,7 +631,8 @@ public final class FloatingIslandsField {
                 }
             }
             // One or two tiny floating rock islets around the cluster for extra silhouette detail.
-            int tinies = nearMountains ? 2 + rng.nextInt(2) : 1 + rng.nextInt(2);
+            int tinies = forcedSmall ? (tinySmall ? 0 : 1)
+                : (nearMountains ? 2 + rng.nextInt(2) : 1 + rng.nextInt(2));
             for (int t = 0; t < tinies; t++) {
                 double ta = rng.nextDouble() * Math.PI * 2.0;
                 double td = (mainR + 10.0) * (0.70 + rng.nextDouble() * 0.65);

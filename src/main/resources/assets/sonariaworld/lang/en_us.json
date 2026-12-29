@@ -20,5 +20,8 @@
   "generator.sonariaworld.floating_islands": "Floating Islands",
   "biome.sonariaworld.floating_islands": "Floating Islands",
   "generator.sonariaworld.anchors": "Anchor World",
-  "biome.sonariaworld.sea": "Sea"
+  "biome.sonariaworld.sea": "Sea",
+  "sonariaworld.anchor_customize.title": "Customize Anchor World",
+  "sonariaworld.anchor_customize.value": "Radius: %s blocks (diameter %s)",
+  "sonariaworld.anchor_customize.hint": "All biomes and anchored landmarks scale with the circle radius. Default: 1000 blocks."
 }

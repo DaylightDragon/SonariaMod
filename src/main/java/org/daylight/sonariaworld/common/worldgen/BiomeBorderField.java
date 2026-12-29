@@ -231,8 +231,16 @@ public final class BiomeBorderField {
     /** Rebinds the active anchor layout to a world seed (jitter/edge noise are seed-dependent). */
     public static void updateAnchorSeed(long seed) {
         AnchorLayout current = anchorLayout;
-        if (current != null && current.seed() != seed) {
-            anchorLayout = AnchorLayout.create(seed);
+        if (current != null) {
+            updateAnchorSeed(seed, current.radius());
+        }
+    }
+
+    /** Rebinds the active anchor layout to a world seed and circle radius (blocks). */
+    public static void updateAnchorSeed(long seed, double radius) {
+        AnchorLayout current = anchorLayout;
+        if (current == null || current.seed() != seed || Math.abs(current.radius() - radius) > 1.0e-6) {
+            anchorLayout = AnchorLayout.create(seed, radius);
             invalidateLayout();
         }
     }

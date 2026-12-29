@@ -806,36 +806,40 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `border_arch_red_sand` passes. Full details docs/WORLDGEN.md 20.7.
 - **Anchored circular world (`sonariaworld:anchors` "Anchor World", listed after `all_biomes` in `normal.json`)
   (latest):** separate preset `world_preset/anchors.json` with generator `sonariaworld:anchors`
-  (`AnchorSonariaChunkGenerator`, subclass of now non-final `CombinedSonariaChunkGenerator` sharing all machinery) and
-  biome source `sonariaworld:anchor_biomes` (`AnchorBiomeSource`, includes all mod biomes + new `sea`). Lang keys
-  `generator.sonariaworld.anchors`, `biome.sonariaworld.sea`. `AnchorLayout` (common, pure Java): fixed reference-map
-  anchors (Plains top + 3 Mountains patches; upper-left sea inlet; Swamp left; Volcano far-left; Redwoods large
-  lower-left/center + lower-right placeholder; Tundra bottom; Layered top-right; Floating center-right; Arch
-  center-right), per-seed +/-10 block jitter; 4 broad + 5 fine noise-layer query warp for ragged borders (low routing
-  uses 4 layers, full biome/surface uses all 9); 9-layer ragged outer coast `OUTER_COAST_BASE=968` clamp 900..1020,
-  `OUTER_COAST_WIDTH=45`; outside is infinite `sea`; radius constant 1000. `BiomeBorderField` anchor mode via
-  `setAnchorLayout/updateAnchorSeed/setSeaIndex`: `biomeIndexAt`, `lowBiomeIndexAt`, `lowSpecialWeights`, `lowGap`,
-  `lowRedwoodsWeight`, `lowNearestNonOceanIndex`, border distance/clearance all branch to `AnchorLayout`; sea and
-  floating both ocean group 6; climate layout untouched when anchor layout null (AllModBiomesBiomeSource resets
-  anchor layout + seaIndex=-1 and filters `sea` out so all_biomes stays 9 biomes). `sea` biome JSON copied from
-  floating ocean but only ores+glow_lichen; `FloatingIslandsField` reefs allow sea via
-  `centerInOceanBiome(..., allowSpecialSea=true)` while island clusters require strict floating biome (also forced
-  cluster at Floating anchor via `AnchorLayout.forcedFloating`). Guaranteed structures: forced massif at each
-  Mountains anchor (`MountainsField.forcedMountains`), only forced volcano cone at Volcano anchor
-  (`VolcanoField.forcedVolcano`), forced plateau complexes at each Layered anchor (`LayeredPlateauField.forcedLayered`),
-  forced ridge at each Tundra anchor (`TundraField.forcedTundra`); natural structures still appear elsewhere in their
-  biomes. `AnchorFeatureCarver` (after delegates/RiverCarver, before border surface override) carves 2 guaranteed
-  lakes (Arch oasis ~(470,70) r32x27, Layered east ~(700,-150) r34x29, seeded jitter) and central river (11 spline
-  waypoints from inner sea inlet via (45,-40) to outer ocean, seeded jitter, `AnchorWaterPlan` cached pure-Java path
-  with slope-capped water levels); protects sea columns and skips tall landmark rock (top > natural+5). Combined
-  generator binds anchor seed in createState/buildTerrain/getBaseColumn, handles routePath "sea" (float delegate,
-  surface override `case "sea"`/oceanSurface dry-coast quick reject + neighbor palette), createRiverField sea density
-  0, getOrigin (0,0). Probes: `AnchorFeatureProbe` seeds 16/12345/99 all 3 massifs/volcano/3 plateaus/cluster/3 ridges/
-  2 lakes present; `AnchorSpawnProbe` spawn (0,0) redwoods land, outer (1100,0) sea flooded, seaClusters=0,
-  floatingClusters=2, seaReefCells=65; `AnchorMapPreview` full borders ragged and seed-varied; anchor dedicated-server
-  smoke (`smoke_packs/anchor_smoke`, 19 checks: 3 massif tops, volcano, 3 plateaus, floating island (287,148,-416),
-  3 tundra ridges, lake1 (480,71,73), lake2 (690,68,-141), river (17,75,-67), outer sea (1100,62,0)/(-900,62,900),
-  inner sea (-407,62,-656), floating sea (288,62,-415)) all PROBE_OK; all_biomes combined smoke unchanged PROBE_OK.
-  Full details docs/WORLDGEN.md 20.8.
+  (`AnchorSonariaChunkGenerator`, subclass of Combined generator) and biome source `sonariaworld:anchor_biomes`
+  (`AnchorBiomeSource`, all mod biomes + new `sea`). Lang keys `generator.sonariaworld.anchors`,
+  `biome.sonariaworld.sea`. Optional generator codec `radius` (blocks, clamp 600..5000, default 1000 = 2k diameter)
+  and Create World **Customize** UI: `client/mixin/WorldCreationUiStateMixin` injects `getPresetEditor` returning
+  `AnchorPresetEditor.INSTANCE`; `AnchorCustomizeScreen` radius slider (100 steps, default 1000, live
+  `Radius: X blocks (diameter Y)`), Done calls `uiState.updateDimensions(... replaceOverworldGenerator ... radius)`;
+  lang keys `sonariaworld.anchor_customize.*`. `AnchorLayout` (common pure Java) scales all anchor/lake/river coords,
+  jitter, warp/coast wavelengths and blend/coast/river widths by `radius/1000`; `forcedForCell` pre-assigns unique
+  feature cells and remaps collisions to nearest free neighbor cell at small radii. Layout matches latest full ref:
+  Plains top (large) with TWO guaranteed **Plains mega formations** at the "тут горы (plains)" notes (NOT Mountains
+  biome; `PlainsField` forced hook); ONE small Mountains site near Floating ("Mountain с горой") with forced massif;
+  small top-right Layered Plateau ("Desert Plato", 1 forced site/complex, shrunk); large Arch Desert center/lower-right
+  (4 sites) containing both guaranteed lakes (oasis ~(470,70) and "Ozero" east ~(760,-270), both arch);
+  upper-left `sea` inlet (3 sites), Swamp left (2), Volcano far-left, Redwoods lower-left/center (4 + lower-right
+  placeholder), Tundra bottom (3 forced ridges), Floating center-right (1 forced cluster); +/-10 block seed jitter;
+  4 broad + 5 fine warp layers (low routing 4, full 9) + 9-layer ragged outer coast (`OUTER_COAST_BASE=968` clamp
+  900..1020 scaled). `sea` and floating share ocean group 6; `BiomeBorderField` anchor mode branches all queries;
+  `AllModBiomesBiomeSource` resets anchor layout + filters `sea` out so all_biomes stays 9 biomes. `sea` biome JSON =
+  ocean attributes/reefs only (no land features); `FloatingIslandsField` reefs allow `sea` via
+  `centerInOceanBiome(..., allowSpecialSea=true)` but clusters require strict `floating_islands` (all other water
+  plain sea with reefs, zero floating islands); forced Floating cluster retries up to 40 attempts with smaller/tiny
+  fallback islets at small radii, still sea-column checked. Guaranteed structures: Plains mega formations
+  (`forcedPlains`), Mountains forced massif (bypasses overlap/route rejection), forced Volcano cone, forced Layered
+  plateau, forced Tundra ridges, forced Floating cluster. `AnchorFeatureCarver` after delegates/RiverCarver before
+  border surface override carves 2 Arch lakes + central river (`AnchorWaterPlan` cache key `(seed, radius)`, scaled
+  widths, slope-capped water); protects sea columns and tall landmark rock. Combined generator binds seed + radius
+  (`anchorRadius()`) in createState/buildTerrain/getBaseColumn, handles `"sea"` route/surface/ocean handling, getOrigin
+  (0,0). Probes: `AnchorRadiusProbe` seeds 16/12345/99 radii 600/700/800/900/1000 all 11/11 (seed16 1500/3000/5000
+  also 11/11); `AnchorSpawnProbe` spawn (0,0) redwoods land, outer (1100,0) sea flooded, seaClusters=0,
+  floatingClusters=3, seaReefCells=66; `AnchorMapPreview` seeds 16/12345 same layout, ragged seed-varied borders,
+  layered ~1.25%. Dedicated-server anchor smoke seed16 (`smoke_packs/anchor_smoke`, 17 checks all PROBE_OK: 2 Plains
+  mega structures, 1 mountain, volcano, 1 plateau, floating island (325,149,-391), 3 tundra ridges, lake1 (480,71,73),
+  lake2 (750,68,-261), river (17,75,-67), inner/floating/outer sea) and custom-radius-700 `anchors_small` preset pack
+  (`anchor_smoke_small`, 13 checks all PROBE_OK incl. scaled coords + outer sea at (800,62,0)) both pass. Regressions
+  combined_nine/standalone mountains/islands smokes all still PROBE_OK. Full details docs/WORLDGEN.md 20.8.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

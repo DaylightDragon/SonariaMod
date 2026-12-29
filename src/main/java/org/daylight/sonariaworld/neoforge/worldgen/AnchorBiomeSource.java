@@ -81,8 +81,13 @@ public final class AnchorBiomeSource extends BiomeSource {
 
     /** Called by the chunk generator as soon as the world seed is known, rebinding the layout jitter/edge warp. */
     public void updateSeed(long seed) {
+        this.updateSeed(seed, AnchorLayout.DEFAULT_RADIUS);
+    }
+
+    /** Rebinds both world seed and configured circle radius (blocks). */
+    public void updateSeed(long seed, double radius) {
         this.modBiomes();
-        BiomeBorderField.updateAnchorSeed(seed);
+        BiomeBorderField.updateAnchorSeed(seed, radius);
     }
 
     private List<Holder<Biome>> modBiomes() {
