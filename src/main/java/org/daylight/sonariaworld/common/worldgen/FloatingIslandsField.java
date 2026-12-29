@@ -72,9 +72,9 @@ public final class FloatingIslandsField {
     public static final byte SPAN_WATER = 4;
 
     public static final int ISLAND_CELL = 176;
-    public static final int REEF_CELL = 144;
+    public static final int REEF_CELL = 112;
     public static final double ISLAND_CHANCE = 0.68;
-    public static final double REEF_CHANCE = 0.36;
+    public static final double REEF_CHANCE = 0.42;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long NOISE_SALT = 0x1F3A7C59L;

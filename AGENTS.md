@@ -737,5 +737,35 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   coast sand `(390,63,-1015)`, coast water `(390,62,-1040)`, reef coral top `(193,66,-641)` horn coral, dark prismarine
   `(193,51,-642)`, sandstone `(193,56,-642)`. Details: docs/WORLDGEN.md 20.4. Temp probes: `OceanGapProbe`,
   `OceanCandidateProbe`, `OceanLineProbe`, `MountainIslandProbe`, `CoastSmokeFind`.
+- **Fixed-slot layout, three narrow seas, continuous coast margin, mountains restored (latest, supersedes layout/sea
+  numbers above):** `BiomeBorderField` is now built around a cached `Layout` of 16 fixed angular slots
+  (`CENTER_ROTATION + slot*2π/16`), so existing biomes stay pinned when future biomes are added; unknown biomes fill
+  reserved free slots {3,7,10,13,15}. Slots/radii: arch 0/.600, volcano 1/.549, layered 2/.543, plains 4/.563,
+  redwoods 5/.584, seaA 6/.645, swamp 8/.670, seaB 9/.700, tundra 11/.699, mountains 12/.703, seaC 14/.739. Ring:
+  arch-volcano-layered-plains-redwoods-seaA-swamp-seaB-tundra-mountains-seaC-arch. Shares: arch 10.5, volcano 10.4,
+  floating 15.9 (3 seas ~5.3 each), layered 10.5, mountains 10.7, plains 10.2, redwoods 10.5, swamp 10.6, tundra 10.8.
+  AllModBiomesBiomeSource sets archIndex; probes should call `BiomeBorderField.setArchIndex(0)`. `lowSpecialWeights`
+  non-ocean margin uses continuous squared gap / `STANDARD_GAP_NORM=0.58`. Ocean group weight uses **min signed climate
+  bisector margin over every other centre** (`min_j (dj²-d1²)/(2 len_j)`), smoothstepped over
+  `OCEAN_CLIMATE_MARGIN=0.12` with boost `1-(1-s)^2`; NO local-gradient division (that caused weight spikes/vertical
+  cliffs where climate gradient cancelled). Water ~7.0% of all columns; CoastStepProbe 70.5% coast steps <0.5, 89.9%
+  <1, 99.0% <2, max 4.42 (mostly Arch base/land border). Dry ocean-region palette/route/skip-override from previous
+  bullet unchanged. Mountains: `overlapsOceanWater` rejects only actual water columns (`combinedWaterLevel != MIN`),
+  dry coastal slopes allowed; `MASSIF_CHANCE=.84` attempts 10, `CRAG_CHANCE=.60`; combined 21x21 massifCells=32 (was
+  9), crags 101; max reach 137/top 219. Islands: base `ISLAND_CHANCE=.68`, 14 attempts far / 26 near mountains (16
+  normal + 10 smaller fallback), near chance 1.0, satellite .88 near / .55 far, tinies 2-3 / 1-2; combined 61x61: near
+  415 cells/212 sea -> 108 clusters (50.9% sea), avg 4.19 islands/.54 bridges; far 162/79 -> 28 (35.4%), 3.14/.46;
+  total 136 clusters vs 234 before (fewer islands overall). Standalone 41x41 unchanged 1155 clusters/513 bridges/483
+  ponds+falls. Reefs `REEF_CELL=112`, `REEF_CHANCE=.42`, max reach 14.6, compact spires; combined 61x61 178 reefs/122
+  peek. Keep prior coastal palette (beach/meadow), reef palette (stone/sandstone/prismarine/dark_prismarine + coral
+  caps), material ids 31 sandstone / 32 dark_prismarine. Latest smoke (seed16, all PROBE_OK): standalone mountains same
+  coords; standalone islands same island coords, reef solid check `(66,65,54)` (may be ore); combined mountains
+  `(-116,149,720)` mossy cobble, solid body `(-147,86,718)`, cave air `(-152,84,728)`, grass `(-157,91,724)`, snow
+  `(-159,89,725)`, ground `(-60,68,791)` grass; combined island cluster cell(-4,1) center `(-613,263)`: moss
+  `(-633,106,259)`, solid body `(-630,101,257)`, air `(-631,101,258)`, pond water `(-613,109,261)`, fall water
+  `(-614,86,260)`, bridge `(-594,110,262)` spruce planks, fence `(-598,111,264)`, lantern `(-598,112,264)`, coast
+  grass `(-690,69,200)`, sand `(-690,62,215)`, water `(-690,62,218)`, reef top `(61,67,58)` stone, dark prismarine
+  `(60,56,60)`, sandstone `(61,58,57)`. Details docs/WORLDGEN.md 20.5. New probes: `LayoutTune`, `OceanMarginProbe`,
+  `CoastStepProbe`, `CoastSmokeFind`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

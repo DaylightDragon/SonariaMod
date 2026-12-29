@@ -141,6 +141,7 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 cached = List.copyOf(found);
                 this.cachedLookupKey = key;
                 this.cachedModBiomes = cached;
+                int archIndex = -1;
                 int redwoodsIndex = -1;
                 int tundraIndex = -1;
                 int swampIndex = -1;
@@ -151,7 +152,9 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 int floatingIslandsIndex = -1;
                 for (int i = 0; i < cached.size(); i++) {
                     String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
-                    if (path.equals("redwoods")) {
+                    if (path.equals("arch_desert")) {
+                        archIndex = i;
+                    } else if (path.equals("redwoods")) {
                         redwoodsIndex = i;
                     } else if (path.equals("tundra")) {
                         tundraIndex = i;
@@ -170,6 +173,7 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                     }
                 }
                 BiomeBorderField.setBiomeCount(cached.size());
+                BiomeBorderField.setArchIndex(archIndex);
                 BiomeBorderField.setRedwoodsIndex(redwoodsIndex);
                 BiomeBorderField.setTundraIndex(tundraIndex);
                 BiomeBorderField.setSwampIndex(swampIndex);

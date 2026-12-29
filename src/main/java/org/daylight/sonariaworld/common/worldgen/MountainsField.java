@@ -46,8 +46,8 @@ public final class MountainsField {
 
     public static final int MASSIF_CELL = 300;
     public static final int CRAG_CELL = 144;
-    public static final double MASSIF_CHANCE = 0.74;
-    public static final double CRAG_CHANCE = 0.52;
+    public static final double MASSIF_CHANCE = 0.84;
+    public static final double CRAG_CHANCE = 0.60;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long NOISE_SALT = 0x4D2B7A19L;
@@ -240,7 +240,7 @@ public final class MountainsField {
         if (rng.nextDouble() > MASSIF_CHANCE) {
             return null;
         }
-        for (int attempt = 0; attempt < 8; attempt++) {
+        for (int attempt = 0; attempt < 10; attempt++) {
             double cx = cellX * MASSIF_CELL + MASSIF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 52.0;
             double cz = cellZ * MASSIF_CELL + MASSIF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 52.0;
             if (this.borderGrid > 0 && !this.centerInMountainsBiome(cx, cz)) {
@@ -337,18 +337,20 @@ public final class MountainsField {
         if (this.borderGrid <= 0) {
             return false;
         }
-        if (FloatingIslandsField.combinedOceanWeight(this.seed, (int) Math.floor(cx), (int) Math.floor(cz)) > 0.0) {
+        // Only actual sea water is excluded: dry coastal slopes in the ocean region are valid land and may host
+        // mountains (Chunk routing gives mountain footprints priority, and shared ocean fill handles any edge water).
+        if (FloatingIslandsField.combinedWaterLevel(this.seed, (int) Math.floor(cx), (int) Math.floor(cz))
+            != Integer.MIN_VALUE) {
             return true;
         }
-        double[] rings = {0.45, 0.78, 1.0};
+        double[] rings = {0.55, 0.86, 1.0};
         for (double rf : rings) {
             double r = reach * rf;
             for (int k = 0; k < 16; k++) {
                 double a = k * Math.PI / 8.0;
                 int x = (int) Math.floor(cx + Math.cos(a) * r);
                 int z = (int) Math.floor(cz + Math.sin(a) * r);
-                if (FloatingIslandsField.combinedOceanWeight(this.seed, x, z) > 0.0
-                    || this.baseHeight(x, z) < 63.5) {
+                if (FloatingIslandsField.combinedWaterLevel(this.seed, x, z) != Integer.MIN_VALUE) {
                     return true;
                 }
             }

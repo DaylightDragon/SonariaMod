@@ -1966,6 +1966,66 @@ Feedback pass after the 9-biome introduction:
     `CoastSmokeFind`, updated `IslandsVoxelRender` colors; smoke packs `mountains_standalone`, `islands_standalone`,
     `combined_nine` updated in archpreview.
 
+### 20.5 Fixed-slot layout, multiple narrow seas, continuous coast margin, mountains restored (latest)
+
+Follow-up pass after coastal-cliff, missing-mountains, sea-size and disappearing-biome feedback:
+
+- **Future-proof fixed-slot biome layout** (`BiomeBorderField` rewritten around a cached `Layout`):
+  - 16 fixed angular slots (`CENTER_ROTATION + slot*2π/16`). Existing biomes occupy permanent slots and radii; adding
+    future biomes only uses the reserved empty slots `{3, 7, 10, 13, 15}` without moving or rescaling existing centres,
+    so a new biome can no longer rotate/shift another biome out of previously explored areas. `AllModBiomesBiomeSource`
+    now also passes `archIndex` (`setArchIndex`).
+  - Slots/radii (tuned so every biome keeps ~10-11% share): arch 0/.600, volcano 1/.549, layered 2/.543, plains 4/.563,
+    redwoods 5/.584, swamp 8/.670, tundra 11/.699, mountains 12/.703, sea A 6/.645, sea B 9/.700, sea C 14/.739.
+    Measured low-biome shares: arch 10.5%, volcano 10.4%, floating 15.9%, layered 10.5%, mountains 10.7%, plains
+    10.2%, redwoods 10.5%, swamp 10.6%, tundra 10.8%. Ring order:
+    arch - volcano - layered - plains - redwoods - seaA - swamp - seaB - tundra - mountains - seaC - arch.
+  - Floating Islands is now three separate sea centres (`SLOT_SEA_A/B/C`, each ~5.3% low-biome share) instead of one
+    giant ocean: seas appear more often but each is roughly half the previous radius (narrower water patches, ~2.3%
+    water area each, 7.0% water columns globally). `seaC` borders Mountains (mountain-adjacent island boost stays).
+  - `lowSpecialWeights` other groups: continuous squared gap `d2-d1` normalized by fixed `STANDARD_GAP_NORM=0.58`
+    (no local `2*len`; no Voronoi-corner height jumps). All borderDistance methods iterate Layout centres and skip
+    same-owner centres (ocean union behaves as one biome for feature border clearance).
+- **Ocean coast smoothing without gradient spikes**:
+  - The previous real-block distance divided by the local climate gradient produced huge spikes wherever the climate
+    gradient vector cancelled (`m/|∇m|` jumped from ~11 to ~113 blocks over 3 blocks), creating isolated water pits and
+    vertical cliff walls. Ocean weight now uses the **minimum signed climate-space bisector margin** over every other
+    centre (`min_j (d_j²-d_1²)/(2*len_j)`), which is continuous everywhere with no gradient division, smoothstepped
+    over fixed `OCEAN_CLIMATE_MARGIN=0.12` with boost `1-(1-s)^2`.
+  - CoastStepProbe: 70.5% of coastal 1-block steps <0.5 blocks, 89.9% <1.0, 99.0% <2.0, max 4.42 (remaining steep
+    samples are pre-existing Arch base relief / land-group border, not ocean-weight spikes). Water coverage 7.0% of
+    all columns. Dry ocean-region coast keeps the lush meadow/beach palette, all ocean-region chunks route to the
+    floating delegate, and border surface override is skipped for them (from 20.4).
+- **Mountains spawn in Mountains biome again**:
+  - `overlapsOceanWater` now rejects a site only if sampled points are actual sea water columns
+    (`FloatingIslandsField.combinedWaterLevel != MIN_VALUE`), not any ocean coastal-blend weight/height <63.5; dry
+    coastal slopes in the ocean region are valid land. Shared ocean fill handles any footprint edge water, and
+    mountain footprint routing keeps priority over ocean-region routing.
+  - Massif chance 0.84 (was 0.74), attempts 10; crag chance 0.60. Combined 21x21 cell probe: 32 massifs (was 9),
+    101 crags; nearest massif `cell(-1,2)` center `(-119.9, 731.1)` reach 46.8 top 151; standalone max reach 137,
+    max top 219.
+- **Island count not increased**:
+  - With three narrower seas the combined 61x61 cell scan has near-mountain 415 ocean cells / 212 sea cells -> 108
+    clusters (50.9% of sea), avg 4.19 islands / 0.54 bridges; far 162 cells / 79 sea -> 28 clusters (35.4%), avg 3.14 /
+    0.46. Total combined clusters 136 vs 234 before (fewer islands overall), while near-mountain density stays highest.
+  - Standalone ocean preset unchanged: 1155 clusters / 513 bridges / 483 ponds+falls in 41x41 cells, max cluster
+    reach 68.4, island 42.3.
+- **Reefs**: `REEF_CELL=112`, `REEF_CHANCE=0.42` (still 8 attempts, jitter +/-28, compact spires); 61x61 combined scan
+  has 178 reefs, 122 peeking, max reach 14.6 (density per water area higher; total scales with smaller sea area).
+- **Probes/tools added**: `LayoutTune` (reflection-based share optimiser), `OceanMarginProbe`, `CoastStepProbe`,
+  `CoastSmokeFind` (updated range), `CoastDebug`, updated `NewSmokeFind` material names.
+- **Dedicated-server smoke (seed 16, all PROBE_OK, no errors/warnings)**:
+  - standalone `mountains`: unchanged coordinates (top `(-164,145,-101)` stone, body `(-185,84,-104)` stone, cave
+    `(-187,92,-103)` air, grass `(-191,85,-95)`, snow `(-172,117,-104)`, ground `(-100,74,-42)` grass).
+  - standalone `floating_islands`: island/pond/fall/bridge checks unchanged; reef solid check at `(66,65,54)` (stone
+    may become ore from vanilla ore features); forced tree/bush checks unchanged.
+  - combined `all_biomes`: Mountains `(-116,149,720)` mossy cobble, body solid `(-147,86,718)`, cave `(-152,84,728)`
+    air, grass `(-157,91,724)`, snow `(-159,89,725)`, ground `(-60,68,791)` grass; island cluster cell(-4,1) center
+    `(-613,263)`: moss `(-633,106,259)`, body solid `(-630,101,257)`, cave `(-631,101,258)` air, pond
+    `(-613,109,261)` water, waterfall `(-614,86,260)` water, bridge `(-594,110,262)` spruce planks, fence
+    `(-598,111,264)`, lantern `(-598,112,264)`; coast grass `(-690,69,200)`, beach sand `(-690,62,215)`, coast water
+    `(-690,62,218)`; reef `(62,59)`: top `(61,67,58)` stone, dark prismarine `(60,56,60)`, sandstone `(61,58,57)`.
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -2032,3 +2092,11 @@ Feedback pass after the 9-biome introduction:
   Mountains (near 175/366 vs far 59/172 sea cells); reefs made ~3x more common (cell 144 chance .36) as compact narrow
   coral/rock spires (max reach 14.2, no giant seabed mound) with a familiar stone/sandstone/prismarine/dark-prismarine +
   coral-cap palette (added material ids 31/32); smoke tests updated and all passing; details in section 20.4 above.
+- Fixed-slot layout / narrow multi-sea / coast-smoothing pass: `BiomeBorderField` rewritten with a 16-slot fixed layout
+  (existing biomes pinned, 5 reserved slots for future biomes), three separate narrower ocean sea centres (total 15.9%
+  share split ~5.3% each), balanced shares ~10.5% per land biome; `STANDARD_GAP_NORM=0.58`; ocean weight now uses the
+  continuous minimum signed climate margin over all other centres over `OCEAN_CLIMATE_MARGIN=0.12` (removed gradient
+  division spikes that caused vertical water cliffs, water 7.0% globally); Mountains ocean-avoidance now checks only
+  actual water columns, massif chance .84/10 attempts -> 32 combined massifs in 21x21 cells (was 9); combined islands
+  reduced to 136 clusters in 61x61 cells (near-mountain 50.9% of sea cells vs 35.4% far); reefs `REEF_CELL=112`
+  `REEF_CHANCE=.42` (178/122 peek in 61x61). Details in 20.5 above; all standalone/combined smoke tests passing.

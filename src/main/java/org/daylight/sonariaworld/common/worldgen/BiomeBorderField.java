@@ -1,14 +1,24 @@
 package org.daylight.sonariaworld.common.worldgen;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 /**
  * Vanilla-like climate-space biome layout and border metric for the combined all-biomes world.
  *
- * <p>Seven octaves of climate noise (broad 680/230-block waves, a 64-block ragged-edge wave and 34/17/8/4-block
- * jagged-border waves) form a continuous 2D climate point at every world column. Mod biomes are assigned deterministic centres around a circle in climate
- * space (one per loaded mod biome, so future biomes automatically participate) and each column picks the nearest
- * centre, similar to vanilla multi-noise biome placement. This yields irregular natural contours with no grid cells
- * and no chunk alignment. The nearest-vs-second-nearest boundary margin and the analytic climate gradient give an
- * approximate real-space distance to the nearest biome border, used for terrain blending and feature corridors.</p>
+ * <p>Low-frequency climate noise forms a continuous 2D climate point at every world column. Biome centres are placed
+ * on a fixed 16-slot ring in climate space (empty slots are ignored, not interpolated), and each column picks the
+ * nearest centre. Known biomes therefore keep exactly the same centre/size/neighbours when future biomes are added;
+ * new biomes occupy reserved empty slots instead of rotating or squeezing existing ones. The floating-islands ocean
+ * biome owns three separate sea centres (interleaved between land biomes), producing several narrower seas rather than
+ * one giant ocean, with one sea next to Mountains. Biome size is controlled by a centre's radius (closer to the origin
+ * claims a larger Voronoi share) and adjacency by its slot position.</p>
+ *
+ * <p>Terrain blend margins use the continuous Voronoi gap {@code d2 - d1} (never the local {@code 2*len}) so terrain
+ * heights stay continuous across Voronoi corners. The ocean weight uses the true real-block distance to the nearest
+ * individual Voronoi border (minimum over every other centre of signed bisector distance divided by its block-space
+ * gradient), giving one smooth, uniform coast profile without jumps at triple points.</p>
  */
 public final class BiomeBorderField {
     /** Conservative safety factor converting approximate real border distance to a cleared corridor threshold. */
@@ -31,15 +41,47 @@ public final class BiomeBorderField {
     private static final double WEIGHT7 = 0.018;
     private static final double WEIGHT8 = 0.010;
     private static final double WEIGHT9 = 0.004;
-    private static final double CENTER_RADIUS = 0.58;
-    private static final double VOLCANO_CENTER_RADIUS = 0.66;
-    /** The Floating Islands ocean biome gets a larger share (closer to the climate-space origin). */
-    private static final double FLOATING_CENTER_RADIUS = 0.42;
-    /** Ocean coast transition width in real blocks, measured from the smooth Voronoi border via climate gradient. */
-    private static final double OCEAN_COAST_WIDTH = 110.0;
     private static final double CENTER_ROTATION = 0.65;
 
+    // Fixed layout: 16 angular slots, existing biomes occupy fixed slots forever; empty slots are reserved for future
+    // biomes so adding a biome never moves/rescales existing ones. Each sea slot is an independent sea patch.
+    private static final int LAYOUT_SLOTS = 16;
+    private static final double CENTER_RADIUS = 0.58;
+    private static final double ARCH_CENTER_RADIUS = 0.600;
+    private static final double VOLCANO_CENTER_RADIUS = 0.549;
+    private static final double LAYERED_CENTER_RADIUS = 0.543;
+    private static final double PLAINS_CENTER_RADIUS = 0.563;
+    private static final double REDWOODS_CENTER_RADIUS = 0.584;
+    private static final double SWAMP_CENTER_RADIUS = 0.670;
+    private static final double TUNDRA_CENTER_RADIUS = 0.699;
+    private static final double MOUNTAINS_CENTER_RADIUS = 0.703;
+    private static final double SEA_A_RADIUS = 0.645;
+    private static final double SEA_B_RADIUS = 0.700;
+    private static final double SEA_C_RADIUS = 0.739;
+    private static final int SLOT_ARCH = 0;
+    private static final int SLOT_VOLCANO = 1;
+    private static final int SLOT_LAYERED = 2;
+    private static final int SLOT_PLAINS = 4;
+    private static final int SLOT_REDWOODS = 5;
+    private static final int SLOT_SEA_A = 6;
+    private static final int SLOT_SWAMP = 8;
+    private static final int SLOT_SEA_B = 9;
+    private static final int SLOT_TUNDRA = 11;
+    private static final int SLOT_MOUNTAINS = 12;
+    private static final int SLOT_SEA_C = 14;
+    private static final int[] FREE_SLOTS = {3, 7, 10, 13, 15};
+
+    /**
+     * Ocean coast transition width in climate-space signed bisector distance (continuous minimum over all other
+     * centres). Using a fixed climate scale instead of dividing by the local climate gradient avoids gradient-cancel
+     * spikes/cliffs and Voronoi-corner jumps; W=0.12 leaves ~49% of the ocean region flooded with gentle shores.
+     */
+    private static final double OCEAN_CLIMATE_MARGIN = 0.12;
+    /** Fixed normalisation for non-ocean terrain blend margins (typical 2*centre distance in the 16-slot ring). */
+    private static final double STANDARD_GAP_NORM = 0.58;
+
     private static volatile int biomeCount = 1;
+    private static volatile int archIndex = -1;
     private static volatile int redwoodsIndex = -1;
     private static volatile int tundraIndex = -1;
     private static volatile int swampIndex = -1;
@@ -49,23 +91,42 @@ public final class BiomeBorderField {
     private static volatile int mountainsIndex = -1;
     private static volatile int floatingIslandsIndex = -1;
 
+    private static final Object LAYOUT_LOCK = new Object();
+    private static volatile int layoutRevision = 0;
+    private static volatile Layout cachedLayout;
+
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[36]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
 
     private BiomeBorderField() {
     }
 
+    private static void invalidateLayout() {
+        layoutRevision++;
+        cachedLayout = null;
+    }
+
     public static void setBiomeCount(int count) {
         biomeCount = Math.max(1, count);
+        invalidateLayout();
     }
 
     public static int biomeCount() {
         return biomeCount;
     }
 
-    /** Index of the Redwoods biome in the sorted dynamic mod-biome list (-1 if it is not loaded). */
+    public static void setArchIndex(int index) {
+        archIndex = index;
+        invalidateLayout();
+    }
+
+    public static int archIndex() {
+        return archIndex;
+    }
+
     public static void setRedwoodsIndex(int index) {
         redwoodsIndex = index;
+        invalidateLayout();
     }
 
     public static int redwoodsIndex() {
@@ -74,6 +135,7 @@ public final class BiomeBorderField {
 
     public static void setTundraIndex(int index) {
         tundraIndex = index;
+        invalidateLayout();
     }
 
     public static int tundraIndex() {
@@ -82,6 +144,7 @@ public final class BiomeBorderField {
 
     public static void setSwampIndex(int index) {
         swampIndex = index;
+        invalidateLayout();
     }
 
     public static int swampIndex() {
@@ -90,78 +153,199 @@ public final class BiomeBorderField {
 
     public static void setVolcanoIndex(int index) {
         volcanoIndex = index;
+        invalidateLayout();
     }
 
     public static int volcanoIndex() {
         return volcanoIndex;
     }
 
-    /** Index of the Layered Plateau Desert biome in the sorted dynamic mod-biome list (-1 if not loaded). */
     public static void setLayeredIndex(int index) {
         layeredIndex = index;
+        invalidateLayout();
     }
 
     public static int layeredIndex() {
         return layeredIndex;
     }
 
-    /** Index of the Plains biome in the sorted dynamic mod-biome list (-1 if not loaded). */
     public static void setPlainsIndex(int index) {
         plainsIndex = index;
+        invalidateLayout();
     }
 
     public static int plainsIndex() {
         return plainsIndex;
     }
 
-    /** Index of the Mountains biome in the sorted dynamic mod-biome list (-1 if not loaded). */
     public static void setMountainsIndex(int index) {
         mountainsIndex = index;
+        invalidateLayout();
     }
 
     public static int mountainsIndex() {
         return mountainsIndex;
     }
 
-    /** Index of the Floating Islands (ocean) biome in the sorted dynamic mod-biome list (-1 if not loaded). */
     public static void setFloatingIslandsIndex(int index) {
         floatingIslandsIndex = index;
+        invalidateLayout();
     }
 
     public static int floatingIslandsIndex() {
         return floatingIslandsIndex;
     }
 
+    private static final class Layout {
+        final int revision;
+        final int n;
+        final double[] cx;
+        final double[] cz;
+        final int[] owner;
+        final int[] group;
+
+        Layout(int revision, double[] cx, double[] cz, int[] owner, int[] group) {
+            this.revision = revision;
+            this.n = cx.length;
+            this.cx = cx;
+            this.cz = cz;
+            this.owner = owner;
+            this.group = group;
+        }
+    }
+
+    private static boolean isSpecialIndex(int i) {
+        return i == redwoodsIndex || i == tundraIndex || i == swampIndex || i == volcanoIndex
+            || i == layeredIndex || i == plainsIndex || i == mountainsIndex || i == floatingIslandsIndex;
+    }
+
+    private static int groupForOwner(int owner) {
+        if (owner < 0) return -1;
+        if (owner == redwoodsIndex) return 0;
+        if (owner == tundraIndex) return 1;
+        if (owner == swampIndex) return 2;
+        if (owner == volcanoIndex) return 3;
+        if (owner == plainsIndex) return 4;
+        if (owner == mountainsIndex) return 5;
+        if (owner == floatingIslandsIndex) return 6;
+        return -1;
+    }
+
+    private static Layout layout() {
+        Layout l = cachedLayout;
+        if (l != null && l.revision == layoutRevision) {
+            return l;
+        }
+        synchronized (LAYOUT_LOCK) {
+            l = cachedLayout;
+            if (l != null && l.revision == layoutRevision) {
+                return l;
+            }
+            int count = biomeCount;
+            List<double[]> centers = new ArrayList<>();
+            List<Integer> owners = new ArrayList<>();
+            // {slot, radius, owner}
+            if (count <= 1) {
+                addCenter(centers, owners, 0, 0.0, 0.0, 0);
+            } else {
+                int usedArch = archIndex;
+                if (usedArch < 0 || usedArch >= count || isSpecialIndex(usedArch)) {
+                    usedArch = -1;
+                    for (int i = 0; i < count; i++) {
+                        if (!isSpecialIndex(i)) {
+                            usedArch = i;
+                            break;
+                        }
+                    }
+                }
+                if (usedArch >= 0) {
+                    addSlotCenter(centers, owners, usedArch, SLOT_ARCH, ARCH_CENTER_RADIUS);
+                }
+                addKnown(centers, owners, volcanoIndex, count, SLOT_VOLCANO, VOLCANO_CENTER_RADIUS);
+                addKnown(centers, owners, layeredIndex, count, SLOT_LAYERED, LAYERED_CENTER_RADIUS);
+                addKnown(centers, owners, plainsIndex, count, SLOT_PLAINS, PLAINS_CENTER_RADIUS);
+                addKnown(centers, owners, redwoodsIndex, count, SLOT_REDWOODS, REDWOODS_CENTER_RADIUS);
+                addKnown(centers, owners, floatingIslandsIndex, count, SLOT_SEA_A, SEA_A_RADIUS);
+                addKnown(centers, owners, swampIndex, count, SLOT_SWAMP, SWAMP_CENTER_RADIUS);
+                addKnown(centers, owners, floatingIslandsIndex, count, SLOT_SEA_B, SEA_B_RADIUS);
+                addKnown(centers, owners, tundraIndex, count, SLOT_TUNDRA, TUNDRA_CENTER_RADIUS);
+                addKnown(centers, owners, mountainsIndex, count, SLOT_MOUNTAINS, MOUNTAINS_CENTER_RADIUS);
+                addKnown(centers, owners, floatingIslandsIndex, count, SLOT_SEA_C, SEA_C_RADIUS);
+                // Future/unknown biome indices occupy the reserved free slots without moving any existing centre.
+                int extra = 0;
+                for (int i = 0; i < count; i++) {
+                    if (i == usedArch || isSpecialIndex(i)) {
+                        continue;
+                    }
+                    double slot = extra < FREE_SLOTS.length ? FREE_SLOTS[extra]
+                        : 15.0 + (extra - FREE_SLOTS.length + 1) * 0.37;
+                    addSlotCenter(centers, owners, i, slot, CENTER_RADIUS);
+                    extra++;
+                }
+            }
+            // Sort by slot angle for deterministic iteration, not required for correctness.
+            Integer[] order = new Integer[centers.size()];
+            for (int i = 0; i < order.length; i++) order[i] = i;
+            List<Integer> finalOwners = owners;
+            java.util.Arrays.sort(order, Comparator.comparingDouble(o -> Math.atan2(centers.get(o)[1], centers.get(o)[0])));
+            int n = centers.size();
+            double[] cx = new double[n];
+            double[] cz = new double[n];
+            int[] owner = new int[n];
+            int[] group = new int[n];
+            for (int i = 0; i < n; i++) {
+                int src = order[i];
+                cx[i] = centers.get(src)[0];
+                cz[i] = centers.get(src)[1];
+                owner[i] = finalOwners.get(src);
+                group[i] = groupForOwner(owner[i]);
+            }
+            l = new Layout(layoutRevision, cx, cz, owner, group);
+            cachedLayout = l;
+            return l;
+        }
+    }
+
+    private static void addKnown(List<double[]> centers, List<Integer> owners, int index, int count,
+                                 double slot, double radius) {
+        if (index >= 0 && index < count) {
+            addSlotCenter(centers, owners, index, slot, radius);
+        }
+    }
+
+    private static void addSlotCenter(List<double[]> centers, List<Integer> owners, int ownerIndex,
+                                      double slot, double radius) {
+        double angle = CENTER_ROTATION + slot * (Math.PI * 2.0 / LAYOUT_SLOTS);
+        centers.add(new double[]{radius * Math.cos(angle), radius * Math.sin(angle)});
+        owners.add(ownerIndex);
+    }
+
+    private static void addCenter(List<double[]> centers, List<Integer> owners, int ownerIndex,
+                                  double x, double z, int unused) {
+        centers.add(new double[]{x, z});
+        owners.add(ownerIndex);
+    }
+
     /**
      * Smooth 0..1 combined terrain blend weights in one low-frequency climate evaluation:
      * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}, {@code out[2] = Swamp weight},
-     * {@code out[3] = Volcano weight}, {@code out[4] = Plains weight (only when the array has length >= 5)},
+     * {@code out[3] = Volcano weight}, {@code out[4] = Plains weight (length >= 5)},
      * {@code out[5] = Mountains weight (length >= 6)}, {@code out[6] = Floating Islands ocean weight (length >= 7)}.
-     * At most one is nonzero (the low-frequency biome must be that biome and the point must be at least flatMargin
-     * inside its smooth border); all are 0 near any smooth border (shared Arch desert base floor).
+     * At most one nonzero group; ocean weight uses real-block distance to the nearest Voronoi border of the current
+     * sea centre (minimum over all other centres) over a uniform 110-block coast ramp.
      */
     public static void lowSpecialWeights(double x, double z, double flatMargin, double blendMargin, double[] out) {
         out[0] = 0.0;
         out[1] = 0.0;
-        if (out.length > 2) {
-            out[2] = 0.0;
-        }
-        if (out.length > 3) {
-            out[3] = 0.0;
-        }
-        if (out.length > 4) {
-            out[4] = 0.0;
-        }
-        if (out.length > 5) {
-            out[5] = 0.0;
-        }
-        if (out.length > 6) {
-            out[6] = 0.0;
-        }
-        int count = biomeCount;
-        if (count <= 1) {
+        if (out.length > 2) out[2] = 0.0;
+        if (out.length > 3) out[3] = 0.0;
+        if (out.length > 4) out[4] = 0.0;
+        if (out.length > 5) out[5] = 0.0;
+        if (out.length > 6) out[6] = 0.0;
+        if (biomeCount <= 1) {
             return;
         }
+        Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
         double a = g[0];
@@ -170,9 +354,9 @@ public final class BiomeBorderField {
         int second = -1;
         double d1 = Double.MAX_VALUE;
         double d2 = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
             double d = dx * dx + dz * dz;
             if (d < d1) {
                 d2 = d1;
@@ -184,64 +368,54 @@ public final class BiomeBorderField {
                 second = i;
             }
         }
-        if (second < 0) {
+        if (first < 0 || second < 0) {
             return;
         }
-        int group = first == redwoodsIndex && redwoodsIndex >= 0 ? 0
-            : (first == tundraIndex && tundraIndex >= 0 ? 1
-                : (first == swampIndex && swampIndex >= 0 && out.length > 2 ? 2
-                    : (first == volcanoIndex && volcanoIndex >= 0 && out.length > 3 ? 3
-                        : (first == plainsIndex && plainsIndex >= 0 && out.length > 4 ? 4
-                            : (first == mountainsIndex && mountainsIndex >= 0 && out.length > 5 ? 5
-                                : (first == floatingIslandsIndex && floatingIslandsIndex >= 0 && out.length > 6
-                                    ? 6 : -1))))));
-        if (group < 0) {
+        int group = L.group[first];
+        if (group < 0 || group >= out.length) {
             return;
         }
-        double vx = centerX(first, count) - centerX(second, count);
-        double vz = centerZ(first, count) - centerZ(second, count);
-        double len = Math.sqrt(vx * vx + vz * vz);
-        if (len < 1.0e-9) {
-            return;
-        }
-        double gap = Math.max(0.0, d2 - d1);
         if (group == 6) {
-            // Ocean coast is measured in real blocks (continuous gap / gradient of the linear bisector gap) over the
-            // low-frequency climate field. This avoids both Voronoi-corner jumps and climate-gradient-dependent pinch
-            // points, giving one uniform gentle beach/coast profile all around the ocean biome.
-            double c1x = centerX(first, count);
-            double c1z = centerZ(first, count);
-            double c2x = centerX(second, count);
-            double c2z = centerZ(second, count);
-            double dist1 = Math.sqrt(d1);
-            double dist2 = Math.sqrt(d2);
-            double gapDist = Math.max(0.0, dist2 - dist1);
+            // Minimum signed climate distance to every other centre's bisector. Each term and the minimum are
+            // continuous (no local-gradient division, which spiked to cliffs where the climate gradient cancelled).
+            double c1x = L.cx[first];
+            double c1z = L.cz[first];
             double v1x = a - c1x;
             double v1z = b - c1z;
-            double v2x = a - c2x;
-            double v2z = b - c2z;
-            double inv1 = 1.0 / Math.max(1.0e-9, dist1);
-            double inv2 = 1.0 / Math.max(1.0e-9, dist2);
-            double gradX = (v2x * g[2] + v2z * g[4]) * inv2 - (v1x * g[2] + v1z * g[4]) * inv1;
-            double gradZ = (v2x * g[3] + v2z * g[5]) * inv2 - (v1x * g[3] + v1z * g[5]) * inv1;
-            double gradMag = Math.sqrt(gradX * gradX + gradZ * gradZ);
-            double distBlocks = gradMag > 1.0e-9 ? gapDist / gradMag : OCEAN_COAST_WIDTH * 2.0;
-            if (distBlocks <= 0.0) {
+            double d1sq = v1x * v1x + v1z * v1z;
+            double bestMargin = Double.MAX_VALUE;
+            for (int j = 0; j < L.n; j++) {
+                if (j == first) {
+                    continue;
+                }
+                double cjx = L.cx[j];
+                double cjz = L.cz[j];
+                double len = Math.hypot(c1x - cjx, c1z - cjz);
+                if (len < 1.0e-9) {
+                    continue;
+                }
+                double vjx = a - cjx;
+                double vjz = b - cjz;
+                double djsq = vjx * vjx + vjz * vjz;
+                double m = (djsq - d1sq) / (2.0 * len);
+                if (m < bestMargin) {
+                    bestMargin = m;
+                }
+            }
+            if (bestMargin == Double.MAX_VALUE || bestMargin <= 0.0) {
                 return;
             }
-            if (distBlocks >= OCEAN_COAST_WIDTH) {
+            if (bestMargin >= OCEAN_CLIMATE_MARGIN) {
                 out[6] = 1.0;
                 return;
             }
-            double ot = distBlocks / OCEAN_COAST_WIDTH;
+            double ot = bestMargin / OCEAN_CLIMATE_MARGIN;
             double os = ot * ot * (3.0 - 2.0 * ot);
-            // Mild boost pushes the shoreline a little inward while keeping the beach ramp gentle.
             out[6] = 1.0 - (1.0 - os) * (1.0 - os);
             return;
         }
-        // Continuous margin: squared bisector gap normalized by a layout constant instead of the local 2*len, which
-        // jumps when the second-nearest biome changes at a Voronoi corner and used to cause terrain cliff bands.
-        double margin = gap / standardGapNorm(count);
+        double gap = Math.max(0.0, d2 - d1);
+        double margin = gap / STANDARD_GAP_NORM;
         if (margin <= flatMargin) {
             return;
         }
@@ -253,17 +427,13 @@ public final class BiomeBorderField {
         out[group] = t * t * (3.0 - 2.0 * t);
     }
 
-    /**
-     * Smooth 0..1 terrain blend weight: 0 outside/near the low-frequency Redwoods region, smoothly rising to 1 deep
-     * inside it. Used by both desert and forest height samplers so combined-world terrain is one continuous global
-     * height field regardless of which chunk delegate generates a column (no cliffs at jagged biome borders).
-     */
+    /** Smooth 0..1 terrain blend weight for Redwoods in combined mode. */
     public static double lowRedwoodsWeight(double x, double z, double flatMargin, double blendMargin) {
-        int count = biomeCount;
         int red = redwoodsIndex;
-        if (count <= 1 || red < 0 || red >= count) {
+        if (biomeCount <= 1 || red < 0 || red >= biomeCount) {
             return 0.0;
         }
+        Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
         double a = g[0];
@@ -272,9 +442,9 @@ public final class BiomeBorderField {
         int second = -1;
         double d1 = Double.MAX_VALUE;
         double d2 = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
             double d = dx * dx + dz * dz;
             if (d < d1) {
                 d2 = d1;
@@ -286,16 +456,10 @@ public final class BiomeBorderField {
                 second = i;
             }
         }
-        if (first != red || second < 0) {
+        if (first < 0 || L.owner[first] != red || second < 0) {
             return 0.0;
         }
-        double vx = centerX(first, count) - centerX(second, count);
-        double vz = centerZ(first, count) - centerZ(second, count);
-        double len = Math.sqrt(vx * vx + vz * vz);
-        if (len < 1.0e-9) {
-            return 0.0;
-        }
-        double margin = Math.max(0.0, (d2 - d1) / (2.0 * len));
+        double margin = Math.max(0.0, d2 - d1) / STANDARD_GAP_NORM;
         if (margin <= flatMargin) {
             return 0.0;
         }
@@ -306,75 +470,21 @@ public final class BiomeBorderField {
         return t * t * (3.0 - 2.0 * t);
     }
 
-    /** Climate-space centre radius; closer to the origin gives the biome a larger Voronoi share. */
-    private static double centerRadius(int index) {
-        if (index == floatingIslandsIndex && floatingIslandsIndex >= 0) {
-            return FLOATING_CENTER_RADIUS;
-        }
-        return index == volcanoIndex && volcanoIndex >= 0 ? VOLCANO_CENTER_RADIUS : CENTER_RADIUS;
-    }
-
-    /**
-     * Optional custom ring slot (angular order) for the 9-biome layout. Reordering slots controls which biomes are
-     * Voronoi neighbours: arch - volcano - layered - plains - redwoods - swamp - tundra - mountains - floating
-     * islands - arch. That puts the floating-islands ocean next to Mountains (and Arch Desert) instead of between
-     * Volcano and Layered Plateau. Other biome counts fall back to sorted index order.
-     */
-    private static int ringSlot(int index, int count) {
-        if (count == 9 && redwoodsIndex >= 0 && tundraIndex >= 0 && swampIndex >= 0 && volcanoIndex >= 0
-            && layeredIndex >= 0 && plainsIndex >= 0 && mountainsIndex >= 0 && floatingIslandsIndex >= 0) {
-            if (index == volcanoIndex) return 1;
-            if (index == layeredIndex) return 2;
-            if (index == plainsIndex) return 3;
-            if (index == redwoodsIndex) return 4;
-            if (index == swampIndex) return 5;
-            if (index == tundraIndex) return 6;
-            if (index == mountainsIndex) return 7;
-            if (index == floatingIslandsIndex) return 8;
-            return 0; // arch desert / remaining fallback
-        }
-        return index;
-    }
-
-    /** Climate-space centre of the biome with the given sorted mod-biome index. */
-    private static double centerX(int index, int count) {
-        if (count <= 1) {
-            return 0.0;
-        }
-        return centerRadius(index) * Math.cos(CENTER_ROTATION + ringSlot(index, count) * (Math.PI * 2.0 / count));
-    }
-
-    private static double centerZ(int index, int count) {
-        if (count <= 1) {
-            return 0.0;
-        }
-        return centerRadius(index) * Math.sin(CENTER_ROTATION + ringSlot(index, count) * (Math.PI * 2.0 / count));
-    }
-
-    /** Typical 2*centre-distance normalisation so margins stay continuous across Voronoi corner second-neighbour swaps. */
-    private static double standardGapNorm(int count) {
-        return 4.0 * CENTER_RADIUS * Math.sin(Math.PI / Math.max(2, count));
-    }
-
-    /**
-     * Gap between the nearest and second-nearest low-frequency climate biome centres at (x,z). Unlike
-     * {@code (d2-d1)/(2*len)} this value is continuous everywhere (including Voronoi corners where the second-nearest
-     * biome identity changes), so it is used for all smooth terrain blend weights and proximity probes.
-     */
+    /** Continuous squared bisector gap between the nearest and second-nearest high-level centres. */
     public static double lowGap(double x, double z) {
-        int count = biomeCount;
-        if (count <= 1) {
+        if (biomeCount <= 1) {
             return 1.0;
         }
+        Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
         double a = g[0];
         double b = g[1];
         double d1 = Double.MAX_VALUE;
         double d2 = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
             double d = dx * dx + dz * dz;
             if (d < d1) {
                 d2 = d1;
@@ -387,6 +497,235 @@ public final class BiomeBorderField {
             return 1.0;
         }
         return Math.max(0.0, d2 - d1);
+    }
+
+    /** Nearest biome owner for a block position (full climate); quantised consistently with biome source. */
+    public static int biomeIndexAt(double x, double z, int regionBlocks, int count) {
+        if (biomeCount <= 1) {
+            return 0;
+        }
+        Layout L = layout();
+        double a = climateA(x, z);
+        double b = climateB(x, z);
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best < 0 ? 0 : L.owner[best];
+    }
+
+    /** Index of the nearest biome owner using only the low-frequency climate (no fine border jitter). */
+    public static int lowBiomeIndexAt(double x, double z, int regionBlocks, int count) {
+        if (biomeCount <= 1) {
+            return 0;
+        }
+        Layout L = layout();
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best < 0 ? 0 : L.owner[best];
+    }
+
+    /** Low-frequency normalized margin to nearest border (continuous gap / fixed norm). */
+    public static double lowBorderMargin(double x, double z) {
+        if (biomeCount <= 1) {
+            return 1.0;
+        }
+        return lowGap(x, z) / STANDARD_GAP_NORM;
+    }
+
+    /**
+     * Smooth approximate real-space distance (blocks) to the nearest border with a biome of a different owner, using
+     * low-frequency climate and gradient. Used for terrain/feature border clearance.
+     */
+    public static double borderDistanceSmooth(double x, double z, int regionBlocks) {
+        if (biomeCount <= 1) {
+            return Double.MAX_VALUE;
+        }
+        Layout L = layout();
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int first = -1;
+        double d1 = Double.MAX_VALUE;
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d1 = d;
+                first = i;
+            }
+        }
+        if (first < 0) {
+            return Double.MAX_VALUE;
+        }
+        int owner = L.owner[first];
+        double c1x = L.cx[first];
+        double c1z = L.cz[first];
+        double best = Double.MAX_VALUE;
+        for (int j = 0; j < L.n; j++) {
+            if (L.owner[j] == owner) {
+                continue;
+            }
+            double cjx = L.cx[j];
+            double cjz = L.cz[j];
+            double vx = c1x - cjx;
+            double vz = c1z - cjz;
+            double len = Math.sqrt(vx * vx + vz * vz);
+            if (len < 1.0e-9) {
+                continue;
+            }
+            double dx = a - cjx;
+            double dz = b - cjz;
+            double djsq = dx * dx + dz * dz;
+            double m = Math.max(0.0, (djsq - d1) / (2.0 * len));
+            double ux = vx / len;
+            double uz = vz / len;
+            double gradX = ux * g[2] + uz * g[4];
+            double gradZ = ux * g[3] + uz * g[5];
+            double fullGrad = Math.sqrt(gradX * gradX + gradZ * gradZ);
+            double lowGradX = ux * g[6] + uz * g[8];
+            double lowGradZ = ux * g[7] + uz * g[9];
+            double lowGrad = Math.sqrt(lowGradX * lowGradX + lowGradZ * lowGradZ);
+            double grad = Math.max(fullGrad, lowGrad);
+            if (grad < 1.0e-6) {
+                continue;
+            }
+            double dist = m / grad;
+            if (dist < best) {
+                best = dist;
+            }
+        }
+        return best == Double.MAX_VALUE ? 100000.0 : best;
+    }
+
+    /**
+     * Approximate real-space distance in blocks to the nearest border with a biome of a different owner, using the
+     * full climate including fine jagged border octaves. Zero exactly on a Voronoi bisector.
+     */
+    public static double borderDistanceWarped(double x, double z, int regionBlocks) {
+        if (biomeCount <= 1) {
+            return Double.MAX_VALUE;
+        }
+        Layout L = layout();
+        double[] g = CLIMATE_GRAD_BUF.get();
+        climateWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        double adx = g[2];
+        double adz = g[3];
+        double bdx = g[4];
+        double bdz = g[5];
+        int first = -1;
+        double d1 = Double.MAX_VALUE;
+        for (int i = 0; i < L.n; i++) {
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < d1) {
+                d1 = d;
+                first = i;
+            }
+        }
+        if (first < 0) {
+            return Double.MAX_VALUE;
+        }
+        int owner = L.owner[first];
+        double c1x = L.cx[first];
+        double c1z = L.cz[first];
+        double best = Double.MAX_VALUE;
+        for (int j = 0; j < L.n; j++) {
+            if (L.owner[j] == owner) {
+                continue;
+            }
+            double cjx = L.cx[j];
+            double cjz = L.cz[j];
+            double vx = c1x - cjx;
+            double vz = c1z - cjz;
+            double len = Math.sqrt(vx * vx + vz * vz);
+            if (len < 1.0e-9) {
+                continue;
+            }
+            double dx = a - cjx;
+            double dz = b - cjz;
+            double djsq = dx * dx + dz * dz;
+            double m = Math.max(0.0, (djsq - d1) / (2.0 * len));
+            double ux = vx / len;
+            double uz = vz / len;
+            double gradX = ux * adx + uz * bdx;
+            double gradZ = ux * adz + uz * bdz;
+            double fullGrad = Math.sqrt(gradX * gradX + gradZ * gradZ);
+            double lowGradX = ux * g[6] + uz * g[8];
+            double lowGradZ = ux * g[7] + uz * g[9];
+            double lowGrad = Math.sqrt(lowGradX * lowGradX + lowGradZ * lowGradZ);
+            double grad = Math.max(fullGrad, lowGrad);
+            if (grad < 1.0e-6) {
+                continue;
+            }
+            double dist = m / grad;
+            if (dist < best) {
+                best = dist;
+            }
+        }
+        return best == Double.MAX_VALUE ? 100000.0 : best;
+    }
+
+    public static boolean withinBorderClearance(double x, double z, int regionBlocks, double clearanceBlocks) {
+        if (regionBlocks <= 0) {
+            return false;
+        }
+        return borderDistanceWarped(x, z, regionBlocks) < clearanceBlocks * WARP_DISTANCE_SAFETY;
+    }
+
+    /**
+     * True if an axis-aligned feature bounding box may intersect a biome-border corridor. Fast-rejects far features,
+     * then samples a 16-block grid inside the box (including corners/edges).
+     */
+    public static boolean boxIntersectsBorderZone(double minX, double minZ, double maxX, double maxZ,
+                                                  int regionBlocks, double clearanceBlocks) {
+        if (regionBlocks <= 0) {
+            return false;
+        }
+        double limit = clearanceBlocks * WARP_DISTANCE_SAFETY;
+        double centerX = (minX + maxX) * 0.5;
+        double centerZ = (minZ + maxZ) * 0.5;
+        double radius = Math.hypot(maxX - minX, maxZ - minZ) * 0.5;
+        if (borderDistanceWarped(centerX, centerZ, regionBlocks) > radius * 1.25 + limit + 18.0) {
+            return false;
+        }
+        int nx = Math.max(1, (int) Math.ceil((maxX - minX) / 16.0));
+        int nz = Math.max(1, (int) Math.ceil((maxZ - minZ) / 16.0));
+        for (int ix = 0; ix <= nx; ix++) {
+            double px = minX + (maxX - minX) * (ix / (double) nx);
+            for (int iz = 0; iz <= nz; iz++) {
+                double pz = minZ + (maxZ - minZ) * (iz / (double) nz);
+                if (borderDistanceWarped(px, pz, regionBlocks) < limit) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static double climateA(double x, double z) {
@@ -413,7 +752,6 @@ public final class BiomeBorderField {
             + WEIGHT9 * valueNoise(x * FREQ9 - 26.17, z * FREQ9 + 12.89);
     }
 
-    /** Writes [a, b, da/dx, da/dz, db/dx, db/dz] into {@code out}. */
     private static void climateWithGradient(double x, double z, double[] out) {
         double a1 = valueNoiseD(x * FREQ1 + 17.3, z * FREQ1 - 8.4, out, 0);
         double a2 = valueNoiseD(x * FREQ2 - 4.1, z * FREQ2 + 12.7, out, 2);
@@ -460,28 +798,7 @@ public final class BiomeBorderField {
         out[8] = bdxLow;
         out[9] = bdzLow;
     }
-    /** Index of the nearest biome centre in climate space. */
-    public static int biomeIndexAt(double x, double z, int regionBlocks, int count) {
-        if (count <= 1) {
-            return 0;
-        }
-        double a = climateA(x, z);
-        double b = climateB(x, z);
-        int best = 0;
-        double bestD = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
-            double d = dx * dx + dz * dz;
-            if (d < bestD) {
-                bestD = d;
-                best = i;
-            }
-        }
-        return best;
-    }
 
-    /** Low-frequency (680/230/64/34-block) climate point + gradient used for smooth terrain height blending. */
     private static void climateLowWithGradient(double x, double z, double[] out) {
         double a1 = valueNoiseD(x * FREQ1 + 17.3, z * FREQ1 - 8.4, out, 0);
         double a2 = valueNoiseD(x * FREQ2 - 4.1, z * FREQ2 + 12.7, out, 2);
@@ -507,233 +824,6 @@ public final class BiomeBorderField {
         out[7] = adzLow;
         out[8] = bdxLow;
         out[9] = bdzLow;
-    }
-
-    /**
-     * Unsigned low-frequency climate-space margin to the nearest Voronoi border (0 on the smooth border, grows
-     * smoothly inside). Terrain height blending uses this directly instead of dividing by a noisy local gradient.
-     */
-    public static double lowBorderMargin(double x, double z) {
-        int count = biomeCount;
-        if (count <= 1) {
-            return 1.0;
-        }
-        double[] g = CLIMATE_SMOOTH_BUF.get();
-        climateLowWithGradient(x, z, g);
-        double a = g[0];
-        double b = g[1];
-        int first = -1;
-        int second = -1;
-        double d1 = Double.MAX_VALUE;
-        double d2 = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
-            double d = dx * dx + dz * dz;
-            if (d < d1) {
-                d2 = d1;
-                second = first;
-                d1 = d;
-                first = i;
-            } else if (d < d2) {
-                d2 = d;
-                second = i;
-            }
-        }
-        if (second < 0) {
-            return 1.0;
-        }
-        double vx = centerX(first, count) - centerX(second, count);
-        double vz = centerZ(first, count) - centerZ(second, count);
-        double len = Math.sqrt(vx * vx + vz * vz);
-        if (len < 1.0e-9) {
-            return 1.0;
-        }
-        return Math.max(0.0, (d2 - d1) / (2.0 * len));
-    }
-
-    /** Index of the nearest biome centre using only the low-frequency climate (no 8/4-block jitter). */
-    public static int lowBiomeIndexAt(double x, double z, int regionBlocks, int count) {
-        if (count <= 1) {
-            return 0;
-        }
-        double[] g = CLIMATE_SMOOTH_BUF.get();
-        climateLowWithGradient(x, z, g);
-        double a = g[0];
-        double b = g[1];
-        int best = 0;
-        double bestD = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
-            double d = dx * dx + dz * dz;
-            if (d < bestD) {
-                bestD = d;
-                best = i;
-            }
-        }
-        return best;
-    }
-
-    /**
-     * Smooth approximate real-space distance to the border of the low-frequency climate contour (no fine 17/8/4-block
-     * jitter). Used for terrain height blending so border-hugging terrain stays smooth instead of chasing every jag.
-     */
-    public static double borderDistanceSmooth(double x, double z, int regionBlocks) {
-        int count = biomeCount;
-        if (count <= 1) {
-            return Double.MAX_VALUE;
-        }
-        double[] g = CLIMATE_SMOOTH_BUF.get();
-        climateLowWithGradient(x, z, g);
-        double a = g[0];
-        double b = g[1];
-        int first = -1;
-        int second = -1;
-        double d1 = Double.MAX_VALUE;
-        double d2 = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
-            double d = dx * dx + dz * dz;
-            if (d < d1) {
-                d2 = d1;
-                second = first;
-                d1 = d;
-                first = i;
-            } else if (d < d2) {
-                d2 = d;
-                second = i;
-            }
-        }
-        if (second < 0) {
-            return Double.MAX_VALUE;
-        }
-        double vx = centerX(first, count) - centerX(second, count);
-        double vz = centerZ(first, count) - centerZ(second, count);
-        double len = Math.sqrt(vx * vx + vz * vz);
-        if (len < 1.0e-9) {
-            return Double.MAX_VALUE;
-        }
-        double ux = vx / len;
-        double uz = vz / len;
-        double distClimate = Math.max(0.0, (d2 - d1) / (2.0 * len));
-        double gradX = ux * g[2] + uz * g[4];
-        double gradZ = ux * g[3] + uz * g[5];
-        double fullGrad = Math.sqrt(gradX * gradX + gradZ * gradZ);
-        double lowX = ux * g[6] + uz * g[8];
-        double lowZ = ux * g[7] + uz * g[9];
-        double lowGrad = Math.sqrt(lowX * lowX + lowZ * lowZ);
-        double grad = Math.max(fullGrad, lowGrad);
-        if (grad < 1.0e-6) {
-            return 100000.0;
-        }
-        return distClimate / grad;
-    }
-
-    /**
-     * Approximate real-space distance in blocks to the nearest border with a different biome. Zero exactly on the
-     * climate-space Voronoi bisector; large where no other biome can be reached nearby.
-     */
-    public static double borderDistanceWarped(double x, double z, int regionBlocks) {
-        int count = biomeCount;
-        if (count <= 1) {
-            return Double.MAX_VALUE;
-        }
-        double[] g = CLIMATE_GRAD_BUF.get();
-        climateWithGradient(x, z, g);
-        double a = g[0];
-        double b = g[1];
-        double adx = g[2];
-        double adz = g[3];
-        double bdx = g[4];
-        double bdz = g[5];
-        int first = -1;
-        int second = -1;
-        double d1 = Double.MAX_VALUE;
-        double d2 = Double.MAX_VALUE;
-        for (int i = 0; i < count; i++) {
-            double dx = a - centerX(i, count);
-            double dz = b - centerZ(i, count);
-            double d = dx * dx + dz * dz;
-            if (d < d1) {
-                d2 = d1;
-                second = first;
-                d1 = d;
-                first = i;
-            } else if (d < d2) {
-                d2 = d;
-                second = i;
-            }
-        }
-        if (second < 0) {
-            return Double.MAX_VALUE;
-        }
-        double vx = centerX(first, count) - centerX(second, count);
-        double vz = centerZ(first, count) - centerZ(second, count);
-        double len = Math.sqrt(vx * vx + vz * vz);
-        if (len < 1.0e-9) {
-            return Double.MAX_VALUE;
-        }
-        double ux = vx / len;
-        double uz = vz / len;
-        // Climate-space distance to the bisector between nearest and second-nearest biome centres.
-        double distClimate = (d2 - d1) / (2.0 * len);
-        if (distClimate < 0.0) {
-            distClimate = 0.0;
-        }
-        double gradX = ux * adx + uz * bdx;
-        double gradZ = ux * adz + uz * bdz;
-        double fullGrad = Math.sqrt(gradX * gradX + gradZ * gradZ);
-        // Near jagged high-frequency jitter the local gradient can cancel almost to zero while the border is
-        // actually close; keep the low-frequency gradient as a conservative lower bound on slope.
-        double lowGradX = ux * g[6] + uz * g[8];
-        double lowGradZ = ux * g[7] + uz * g[9];
-        double lowGrad = Math.sqrt(lowGradX * lowGradX + lowGradZ * lowGradZ);
-        double grad = Math.max(fullGrad, lowGrad);
-        if (grad < 1.0e-6) {
-            return 100000.0;
-        }
-        return distClimate / grad;
-    }
-
-
-    public static boolean withinBorderClearance(double x, double z, int regionBlocks, double clearanceBlocks) {
-        if (regionBlocks <= 0) {
-            return false;
-        }
-        return borderDistanceWarped(x, z, regionBlocks) < clearanceBlocks * WARP_DISTANCE_SAFETY;
-    }
-
-    /**
-     * True if an axis-aligned feature bounding box may intersect a biome-border corridor. Fast-rejects far features,
-     * then samples a 16-block grid inside the box (including corners/edges) so irregular borders crossing a large
-     * massif, plateau or formation footprint are still detected.
-     */
-    public static boolean boxIntersectsBorderZone(double minX, double minZ, double maxX, double maxZ,
-                                                  int regionBlocks, double clearanceBlocks) {
-        if (regionBlocks <= 0) {
-            return false;
-        }
-        double limit = clearanceBlocks * WARP_DISTANCE_SAFETY;
-        double centerX = (minX + maxX) * 0.5;
-        double centerZ = (minZ + maxZ) * 0.5;
-        double radius = Math.hypot(maxX - minX, maxZ - minZ) * 0.5;
-        if (borderDistanceWarped(centerX, centerZ, regionBlocks) > radius * 1.25 + limit + 18.0) {
-            return false;
-        }
-        int nx = Math.max(1, (int) Math.ceil((maxX - minX) / 16.0));
-        int nz = Math.max(1, (int) Math.ceil((maxZ - minZ) / 16.0));
-        for (int ix = 0; ix <= nx; ix++) {
-            double px = minX + (maxX - minX) * (ix / (double) nx);
-            for (int iz = 0; iz <= nz; iz++) {
-                double pz = minZ + (maxZ - minZ) * (iz / (double) nz);
-                if (borderDistanceWarped(px, pz, regionBlocks) < limit) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static double valueNoiseD(double x, double z, double[] out, int offset) {
