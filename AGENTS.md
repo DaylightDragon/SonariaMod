@@ -791,9 +791,18 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `(-158,82,714)` solid, cave `(-159,92,721)` air, grass `(-162,90,714)`, snow `(-158,90,724)`, ground
   `(-63,75,771)`; islands cluster `(-613,263)`/reef `(62,59)` unchanged; coast grass `(-690,69,200)`, swamp-repainted
   coast moss `(-690,62,215)`, coast water `(-690,62,218)`; border smoke: screen patch `(483,79,-898)` sand,
-  `(500,71,-900)` sand, swamp repaint `(-2380,66,-628)` rooted dirt, arch repaint `(-2464,65,1088)` sandstone,
+  `(500,71,-900)` sand, swamp repaint `(-2380,66,-628)` rooted dirt, arch repaint `(-2464,65,1088)` red_sand (20.7),
   river water `(-1472,69,-1616)`. Standalone mountains/islands smoke unchanged and passing. New temp probes:
   `CoastRepaintProbe`, `CoastSamples`, `CombinedBorderMap`, `BorderDiag`, `BorderPlanDiag`, `OceanBiomeTune`,
   `RiverOceanProbe`, `RiverOceanProbe2`, `RouteDiag`, `RiverDiag2`. Full details: docs/WORLDGEN.md 20.6.
+- **Desert-water border strata pattern fix (latest):** `ArchDesertField.planColumn` computes
+  `coastalSmooth = borderGrid > 0 && FloatingIslandsField.combinedOceanWeight(seed,x,z) > 0.0`; when true it disables
+  `exposedRock` strata banding (so ocean-ramp coasts and sea-flooded crater basin walls render as smooth sand instead
+  of striped red/pale sandstone strata), raises `sandCapDepth` to max(...,6), and `paleSandMaterial(x,z,base,coastal)`
+  omits the elevation bias `0.38*clamp((baseHeight-72)/10)` using noise-only `0.62*n(0.0072)+0.22*n(0.021) > 0.14`
+  (removes red/pale rings following shore contours). Standalone Arch/Layered worlds (`borderGrid=0`) and inland
+  combined terrain keep old strata/elevation palette. `CoastalStrataProbe` seed16 +/-2500: 13919/13919 dry coastal
+  columns top SAND/RED_SAND (0 strata), inland strata-top 3640; `(-2464,65,1088)` now red_sand; combined smoke
+  `border_arch_red_sand` passes. Full details docs/WORLDGEN.md 20.7.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

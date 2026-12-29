@@ -232,10 +232,15 @@ public final class ArchDesertField {
         return sum / norm;
     }
 
-    private int paleSandMaterial(int x, int z, double baseHeight) {
+    private int paleSandMaterial(int x, int z, double baseHeight, boolean coastalSmooth) {
         double pale = 0.62 * noise.noise2(x * 0.0072 + 51.3, z * 0.0072 - 19.1)
-            + 0.38 * clamp((baseHeight - 72.0) / 10.0, -1.0, 1.0)
             + 0.22 * noise.noise2(x * 0.021 - 13.0, z * 0.021 + 7.0);
+        if (coastalSmooth) {
+            // No elevation bias along water shores: the base-height term would otherwise paint a systematic
+            // red-sand ring at low shore elevations and pale sand higher up, following every coastline contour.
+            return pale > 0.14 ? SAND : RED_SAND;
+        }
+        pale += 0.38 * clamp((baseHeight - 72.0) / 10.0, -1.0, 1.0);
         return pale > 0.22 ? SAND : RED_SAND;
     }
 
@@ -423,15 +428,23 @@ public final class ArchDesertField {
         }
 
         // Exposure of strata on steep dune flanks; sampled from the smooth base height, never per-block noise.
+        // The combined ocean coast ramp and sea-level crater basins are kept as smooth sand slopes instead: exposed
+        // strata there read as a repeating striped pattern along every water shore, so coastal columns get a thick
+        // sand cap and no strata-on-slope override.
         double gx = (baseHeight(x + 1, z) - baseHeight(x - 1, z)) * 0.5;
         double gz = (baseHeight(x, z + 1) - baseHeight(x, z - 1)) * 0.5;
         double slope = Math.sqrt(gx * gx + gz * gz);
         double rockBias = 0.10 * noise.noise2(x * 0.017 + 3.7, z * 0.017 - 8.2);
-        boolean exposedRock = active == null && slope + rockBias > ROCK_SLOPE_THRESHOLD;
+        boolean coastalSmooth = this.borderGrid > 0
+            && FloatingIslandsField.combinedOceanWeight(this.seed, x, z) > 0.0;
+        boolean exposedRock = active == null && !coastalSmooth && slope + rockBias > ROCK_SLOPE_THRESHOLD;
 
-        int sandMaterial = paleSandMaterial(x, z, base);
+        int sandMaterial = paleSandMaterial(x, z, base, coastalSmooth);
         double capNoise = 0.5 + 0.5 * noise.noise2(x * 0.045 + 11.0, z * 0.045 - 4.0);
         int sandCapDepth = 2 + (int) Math.floor(capNoise * 2.4);
+        if (coastalSmooth) {
+            sandCapDepth = Math.max(sandCapDepth, 6);
+        }
         return new ColumnPlan(base, height, topSolid, waterLevel, active, activeS, exposedRock, sandMaterial, sandCapDepth);
     }
 

@@ -2048,6 +2048,36 @@ Follow-up pass after feedback about a sharp `floating_islands` / `arch_desert` b
   - standalone `mountains` and standalone `floating_islands` unchanged (re-run and passing).
   - combined `all_biomes`: Mountains `(-130,174,718)` snow, body solid `(-158,82,714)`, cave `(-159,92,721)` air, grass `(-162,90,714)`, snow `(-158,90,724)`, ground `(-63,75,771)` grass; islands `(-613,263)` cluster and reef checks unchanged; coast grass `(-690,69,200)`, swamp-repainted coast moss `(-690,62,215)`, coast water `(-690,62,218)`; border checks: screenshot desert patch `(483,79,-898)` sand and `(500,71,-900)` sand, swamp repaint `(-2380,66,-628)` rooted dirt, arch repaint `(-2464,65,1088)` sandstone, floating-route river water `(-1472,69,-1616)` water; reef top/dark prismarine/sandstone unchanged.
 
+### 20.7 Smooth desert-water borders: no strata/elevation band pattern along shores (latest)
+
+Follow-up after screenshots of a desert crater basin / coast with striped pale-red borders around water:
+
+- **Cause**: `ArchDesertField.planColumn` enabled `exposedRock` on any steep slope (`slope + rockBias > 0.66`).
+  Combined ocean coasts and sea-flooded crater/basin walls are steep because `CombinedTerrainHeight` ramps down to the
+  sea floor, so the entire shoreline ring was coated with `strataMaterial` horizontal bands (alternating red/pale
+  sandstones and sand lenses) - reading as a repeating striped pattern along every water edge. In addition
+  `paleSandMaterial` added an elevation bias `+0.38*clamp((baseHeight-72)/10)` to the pale/red sand threshold, so low
+  shore elevations systematically became red sand and higher terrain pale sand, adding concentric red/pale rings
+  around every water body.
+- **Fix (`ArchDesertField`, combined mode only via `borderGrid > 0`)**:
+  - `coastalSmooth = borderGrid > 0 && FloatingIslandsField.combinedOceanWeight(seed, x, z) > 0.0`.
+  - `exposedRock` is disabled for coastal columns (`active == null && !coastalSmooth && slope + rockBias > ...`),
+    and `sandCapDepth` is raised to at least 6 on the coast. Coastal slopes now render as smooth sand terraces instead
+    of banded sandstone strata; explicit rock formations still use `formationMaterial` strata as before.
+  - `paleSandMaterial(x, z, baseHeight, coastalSmooth)` drops the elevation bias on coastal columns and selects
+    pale/red sand from 2D noise only (`0.62*n(0.0072) + 0.22*n(0.021) > 0.14`), removing water-contour-following
+    red/pale rings. Inland combined terrain and standalone Arch/Layered worlds (`borderGrid == 0`) keep the original
+    elevation bias and steep-slope strata exposure.
+  - `LayeredPlateauField` open lowlands delegate to the same `ArchDesertField.planColumn` (combined borderGrid), so
+    Layered Plateau coastal lowlands inherit the smooth shore treatment too.
+- **Verification**: `CoastalStrataProbe` (seed 16, +/-2500 step 12): 13,919 dry coastal columns (`oceanWeight > 0`)
+  have 13,919/13,919 (100%) SAND/RED_SAND top material and 0 strata-top columns; inland strata-top columns remain
+  3,640, confirming strata still appear away from the coast. `CombinedBorderMap` around the seed-16 Arch coast shows
+  a clean smooth sand shoreline instead of banded strata; the coastal sample `(-2464,65,1088)` changed from
+  sandstone (exposed strata) to red sand. Combined dedicated-server smoke (seed 16) updated check
+  `border_arch_red_sand` at `(-2464,65,1088)` passes along with all previous PROBE_OK checks, no mod errors.
+- Temp probes: `CoastalStrataProbe`, `CoastCheck2`, updated `CombinedBorderMap`, `CoastSamples`.
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -2129,3 +2159,8 @@ Follow-up pass after feedback about a sharp `floating_islands` / `arch_desert` b
   `FloatingIslandsField` (material ids 33-38, count 39); shared `RiverField` lakes/rivers now carve through
   floating-routed dry coast with sea/island column protection and neighbour bank style (river smoke at
   `(-1472,69,-1616)`); combined Mountains massif moved due accepted site shrink (new smoke coords in 20.6).
+- Desert-water border smoothing: `ArchDesertField.planColumn` detects combined coastal columns via
+  `borderGrid > 0 && FloatingIslandsField.combinedOceanWeight > 0` and disables `exposedRock` strata banding there,
+  raises `sandCapDepth` to >=6, and `paleSandMaterial` drops its elevation bias on the coast (noise-only pale/red
+  selection); `CoastalStrataProbe` 13,919/13,919 dry coastal columns have smooth SAND/RED_SAND top with 0 strata
+  (inland strata preserved); combined smoke `border_arch_red_sand` at `(-2464,65,1088)` passes. Details in 20.7.
