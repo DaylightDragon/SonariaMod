@@ -60,13 +60,10 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
     private static final BlockState SHROOMLIGHT = Blocks.SHROOMLIGHT.defaultBlockState();
     private static final BlockState OCHRE_LIGHT = Blocks.OCHRE_FROGLIGHT.defaultBlockState();
     private static final BlockState PEARL_LIGHT = Blocks.PEARLESCENT_FROGLIGHT.defaultBlockState();
-    private static final BlockState SEA_LANTERN = Blocks.SEA_LANTERN.defaultBlockState();
     private static final BlockState GLOWSTONE = Blocks.GLOWSTONE.defaultBlockState();
     private static final BlockState STEM_LOG = Blocks.MANGROVE_LOG.defaultBlockState()
         .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
     private static final BlockState PALM_LOG = Blocks.DARK_OAK_LOG.defaultBlockState()
-        .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
-    private static final BlockState PURPUR_PILLAR = Blocks.PURPUR_PILLAR.defaultBlockState()
         .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
     private static final BlockState[] LEAVES = {
         Blocks.AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.DISTANCE, 1)
@@ -85,39 +82,44 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         Blocks.AZURE_BLUET.defaultBlockState(),
         Blocks.CORNFLOWER.defaultBlockState()
     };
-    private static final BlockState[] PETAL_CONCRETE = {
-        Blocks.CONCRETE.pink().defaultBlockState(),
-        Blocks.CONCRETE.white().defaultBlockState(),
-        Blocks.CONCRETE.magenta().defaultBlockState(),
-        Blocks.CONCRETE.purple().defaultBlockState(),
-        Blocks.CONCRETE.red().defaultBlockState(),
-        Blocks.CONCRETE.orange().defaultBlockState(),
-        Blocks.CONCRETE.yellow().defaultBlockState(),
-        Blocks.CONCRETE.lightBlue().defaultBlockState()
+    private static final BlockState[] PETAL_BASE = {
+        leafState(Blocks.CHERRY_LEAVES),
+        leafState(Blocks.PALE_OAK_LEAVES),
+        leafState(Blocks.FLOWERING_AZALEA_LEAVES),
+        Blocks.AMETHYST_BLOCK.defaultBlockState(),
+        Blocks.RED_MUSHROOM_BLOCK.defaultBlockState(),
+        Blocks.HONEYCOMB_BLOCK.defaultBlockState(),
+        Blocks.HAY_BLOCK.defaultBlockState(),
+        Blocks.WARPED_WART_BLOCK.defaultBlockState()
     };
-    private static final BlockState[] PETAL_GLASS = {
-        Blocks.STAINED_GLASS.pink().defaultBlockState(),
-        Blocks.STAINED_GLASS.white().defaultBlockState(),
-        Blocks.STAINED_GLASS.magenta().defaultBlockState(),
-        Blocks.STAINED_GLASS.purple().defaultBlockState(),
-        Blocks.STAINED_GLASS.red().defaultBlockState(),
-        Blocks.STAINED_GLASS.orange().defaultBlockState(),
-        Blocks.STAINED_GLASS.yellow().defaultBlockState(),
-        Blocks.STAINED_GLASS.lightBlue().defaultBlockState()
+    private static final BlockState[] PETAL_ACCENT = {
+        leafState(Blocks.FLOWERING_AZALEA_LEAVES),
+        Blocks.CALCITE.defaultBlockState(),
+        leafState(Blocks.CHERRY_LEAVES),
+        Blocks.BUDDING_AMETHYST.defaultBlockState(),
+        Blocks.NETHER_WART_BLOCK.defaultBlockState(),
+        Blocks.PUMPKIN.defaultBlockState(),
+        Blocks.SPONGE.defaultBlockState(),
+        Blocks.SCULK.defaultBlockState()
     };
     private static final BlockState[] PETAL_PALE = {
-        Blocks.CONCRETE.white().defaultBlockState(),
-        Blocks.CONCRETE.pink().defaultBlockState(),
-        Blocks.CONCRETE.white().defaultBlockState(),
-        Blocks.CONCRETE.magenta().defaultBlockState(),
-        Blocks.CONCRETE.orange().defaultBlockState(),
-        Blocks.CONCRETE.yellow().defaultBlockState(),
-        Blocks.CONCRETE.white().defaultBlockState(),
-        Blocks.CONCRETE.white().defaultBlockState()
+        leafState(Blocks.PALE_OAK_LEAVES),
+        leafState(Blocks.CHERRY_LEAVES),
+        leafState(Blocks.PALE_OAK_LEAVES),
+        PEARL_LIGHT,
+        Blocks.CALCITE.defaultBlockState(),
+        OCHRE_LIGHT,
+        OCHRE_LIGHT,
+        Blocks.CALCITE.defaultBlockState()
     };
     private static final BlockState[] GLOW_CENTERS = {
-        SHROOMLIGHT, PEARL_LIGHT, SHROOMLIGHT, OCHRE_LIGHT, SHROOMLIGHT, OCHRE_LIGHT, GLOWSTONE, SEA_LANTERN
+        PEARL_LIGHT, SHROOMLIGHT, PEARL_LIGHT, SHROOMLIGHT, OCHRE_LIGHT, OCHRE_LIGHT, GLOWSTONE, SHROOMLIGHT
     };
+
+    private static BlockState leafState(net.minecraft.world.level.block.Block block) {
+        return block.defaultBlockState().setValue(LeavesBlock.DISTANCE, 1)
+            .setValue(LeavesBlock.PERSISTENT, true);
+    }
 
     private final int borderGrid;
     private final ConcurrentHashMap<Long, FlowerCaveField> fieldCache = new ConcurrentHashMap<>();
@@ -144,15 +146,17 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         states[FlowerCaveField.MOSS] = Blocks.MOSS_BLOCK.defaultBlockState();
         states[FlowerCaveField.PODZOL] = Blocks.PODZOL.defaultBlockState();
         states[FlowerCaveField.WATER] = Blocks.WATER.defaultBlockState();
-        states[FlowerCaveField.STONE_BRICKS] = Blocks.STONE_BRICKS.defaultBlockState();
-        states[FlowerCaveField.POLISHED_ANDESITE] = Blocks.POLISHED_ANDESITE.defaultBlockState();
-        states[FlowerCaveField.MOSSY_STONE_BRICKS] = Blocks.MOSSY_STONE_BRICKS.defaultBlockState();
+        states[FlowerCaveField.COBBLED_DEEPSLATE] = Blocks.COBBLED_DEEPSLATE.defaultBlockState();
+        states[FlowerCaveField.STONE_SLAB] = Blocks.STONE_SLAB.defaultBlockState()
+            .setValue(SlabBlock.TYPE, SlabType.BOTTOM);
+        states[FlowerCaveField.MOSSY_COBBLESTONE_SLAB] = Blocks.MOSSY_COBBLESTONE_SLAB.defaultBlockState()
+            .setValue(SlabBlock.TYPE, SlabType.BOTTOM);
+        states[FlowerCaveField.TUFF_SLAB] = Blocks.TUFF_SLAB.defaultBlockState()
+            .setValue(SlabBlock.TYPE, SlabType.BOTTOM);
+        states[FlowerCaveField.COBBLED_DEEPSLATE_SLAB] = Blocks.COBBLED_DEEPSLATE_SLAB.defaultBlockState()
+            .setValue(SlabBlock.TYPE, SlabType.BOTTOM);
         states[FlowerCaveField.CALCITE] = Blocks.CALCITE.defaultBlockState();
         states[FlowerCaveField.DRIPSTONE] = Blocks.DRIPSTONE_BLOCK.defaultBlockState();
-        states[FlowerCaveField.STONE_BRICK_SLAB] = Blocks.STONE_BRICK_SLAB.defaultBlockState()
-            .setValue(SlabBlock.TYPE, SlabType.BOTTOM);
-        states[FlowerCaveField.POLISHED_ANDESITE_SLAB] = Blocks.POLISHED_ANDESITE_SLAB.defaultBlockState()
-            .setValue(SlabBlock.TYPE, SlabType.BOTTOM);
         return states;
     }
 
@@ -352,11 +356,11 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
 
     private static int decorRadius(FlowerCaveField.DecorSite site) {
         return switch (site.type()) {
-            case FlowerCaveField.DECOR_FLOWER -> site.size() + 4;
-            case FlowerCaveField.DECOR_PALM -> site.size() * 2 + 5;
-            case FlowerCaveField.DECOR_CRYSTAL -> site.size() + 4;
-            case FlowerCaveField.DECOR_MUSHROOM -> site.size() + 4;
-            default -> 4;
+            case FlowerCaveField.DECOR_FLOWER -> site.size() + 8;
+            case FlowerCaveField.DECOR_PALM -> site.size() * 2 + 8;
+            case FlowerCaveField.DECOR_CRYSTAL -> site.size() + 5;
+            case FlowerCaveField.DECOR_MUSHROOM -> site.size() + 7;
+            default -> 6;
         };
     }
 
@@ -421,7 +425,7 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         setDecor(chunk, sections, x, headY, z, glow, minX, minZ);
         double rot = (site.x() * 0.37 + site.z() * 0.73) % (Math.PI * 2.0);
         int petals = 5 + ((site.size() + color) % 2);
-        int length = Math.max(2, Math.min(5, 1 + size / 2));
+        int length = Math.max(2, Math.min(9, 1 + (size + 1) / 2));
         for (int k = 0; k < petals; k++) {
             double ang = rot + Math.PI * 2.0 * k / petals;
             double cs = Math.cos(ang);
@@ -429,19 +433,19 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
             for (int d = 1; d <= length; d++) {
                 int px = x + (int) Math.round(cs * d);
                 int pz = z + (int) Math.round(sn * d);
-                BlockState main = d >= length ? PETAL_PALE[color] : (d >= length - 1 ? PETAL_GLASS[color]
-                    : PETAL_CONCRETE[color]);
+                BlockState main = d >= length ? PETAL_PALE[color] : (d >= length - 1 ? PETAL_ACCENT[color]
+                    : PETAL_BASE[color]);
                 setDecor(chunk, sections, px, headY, pz, main, minX, minZ);
                 if (d == 2 && length >= 4) {
                     int wx = x + (int) Math.round(-sn * 1.15 + cs * 1.5);
                     int wz = z + (int) Math.round(cs * 1.15 + sn * 1.5);
-                    setDecor(chunk, sections, wx, headY, wz, PETAL_CONCRETE[color], minX, minZ);
+                    setDecor(chunk, sections, wx, headY, wz, PETAL_BASE[color], minX, minZ);
                     int wx2 = x + (int) Math.round(sn * 1.15 + cs * 1.5);
                     int wz2 = z + (int) Math.round(-cs * 1.15 + sn * 1.5);
-                    setDecor(chunk, sections, wx2, headY, wz2, PETAL_CONCRETE[color], minX, minZ);
+                    setDecor(chunk, sections, wx2, headY, wz2, PETAL_BASE[color], minX, minZ);
                 }
                 if (d == 1 || (d == 2 && length >= 4)) {
-                    setDecor(chunk, sections, px, headY + 1, pz, d == 1 ? PETAL_PALE[pale] : PETAL_GLASS[pale],
+                    setDecor(chunk, sections, px, headY + 1, pz, d == 1 ? PETAL_PALE[pale] : PETAL_ACCENT[pale],
                         minX, minZ);
                 }
             }
@@ -469,7 +473,7 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         setDecor(chunk, sections, topX, crownY, topZ, LEAVES[2], minX, minZ);
         double rot = (x * 0.43 + z * 0.91) % (Math.PI * 2.0);
         int fronds = 7;
-        int length = Math.max(2, Math.min(5, 2 + site.size() / 3));
+        int length = Math.max(2, Math.min(8, 2 + site.size() / 3));
         for (int k = 0; k < fronds; k++) {
             double ang = rot + Math.PI * 2.0 * k / fronds;
             double cs = Math.cos(ang);
@@ -494,31 +498,33 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         int x = site.x();
         int z = site.z();
         int height = Math.max(3, site.size() + 1);
-        boolean magenta = (site.colorA() & 1) == 0;
-        BlockState glass = magenta ? Blocks.STAINED_GLASS.purple().defaultBlockState()
-            : Blocks.STAINED_GLASS.magenta().defaultBlockState();
-        BlockState pillar = PURPUR_PILLAR;
-        BlockState block = Blocks.PURPUR_BLOCK.defaultBlockState();
-        BlockState base = Blocks.AMETHYST_BLOCK.defaultBlockState();
+        boolean paleVariant = (site.colorA() & 1) == 0;
+        BlockState amethyst = Blocks.AMETHYST_BLOCK.defaultBlockState();
+        BlockState budding = Blocks.BUDDING_AMETHYST.defaultBlockState();
+        BlockState calcite = Blocks.CALCITE.defaultBlockState();
+        BlockState cluster = Blocks.AMETHYST_CLUSTER.defaultBlockState();
+        BlockState largeBud = Blocks.LARGE_AMETHYST_BUD.defaultBlockState();
+        BlockState mediumBud = Blocks.MEDIUM_AMETHYST_BUD.defaultBlockState();
+        BlockState smallBud = Blocks.SMALL_AMETHYST_BUD.defaultBlockState();
         for (int i = 0; i < height; i++) {
             BlockState st;
             if (i == height - 1) {
-                st = glass;
+                st = paleVariant ? cluster : largeBud;
             } else if (i >= height - 3) {
-                st = pillar;
+                st = paleVariant ? amethyst : budding;
             } else if (i == 0) {
-                st = base;
+                st = calcite;
             } else {
-                st = (i & 1) == 0 ? block : base;
+                st = (i % 3 == 0) ? calcite : amethyst;
             }
             setDecor(chunk, sections, x, baseY + i, z, st, minX, minZ);
         }
-        // Base collar.
+        // Natural geode collar around the base.
         if (height >= 4) {
-            setDecor(chunk, sections, x + 1, baseY, z, base, minX, minZ);
-            setDecor(chunk, sections, x - 1, baseY, z, block, minX, minZ);
-            setDecor(chunk, sections, x, baseY, z + 1, block, minX, minZ);
-            setDecor(chunk, sections, x, baseY, z - 1, base, minX, minZ);
+            setDecor(chunk, sections, x + 1, baseY, z, calcite, minX, minZ);
+            setDecor(chunk, sections, x - 1, baseY, z, smallBud, minX, minZ);
+            setDecor(chunk, sections, x, baseY, z + 1, mediumBud, minX, minZ);
+            setDecor(chunk, sections, x, baseY, z - 1, calcite, minX, minZ);
         }
         // Side shards.
         int sideCount = height >= 5 ? 2 : 1;
@@ -528,7 +534,7 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
             int oz = (int) Math.round(Math.sin(ang) * 1.55);
             int sh = Math.max(2, height - 2 - k);
             for (int i = 0; i < sh; i++) {
-                BlockState st = i == sh - 1 ? glass : (i == 0 ? base : pillar);
+                BlockState st = i == sh - 1 ? mediumBud : (i == 0 ? calcite : amethyst);
                 setDecor(chunk, sections, x + ox, baseY + i, z + oz, st, minX, minZ);
             }
         }
@@ -543,12 +549,12 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         boolean brown = (site.colorA() % 3) == 2;
         BlockState cap = brown ? Blocks.BROWN_MUSHROOM_BLOCK.defaultBlockState()
             : Blocks.RED_MUSHROOM_BLOCK.defaultBlockState();
-        BlockState spot = Blocks.CONCRETE.white().defaultBlockState();
+        BlockState spot = Blocks.CALCITE.defaultBlockState();
         for (int i = 0; i < stemH; i++) {
             setDecor(chunk, sections, x, baseY + i, z, Blocks.MUSHROOM_STEM.defaultBlockState(), minX, minZ);
         }
         int capY = baseY + stemH;
-        int radius = Math.min(3, 1 + size / 2);
+        int radius = Math.min(4, 1 + size / 2);
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 double d = Math.sqrt(dx * dx + dz * dz);
@@ -602,9 +608,9 @@ public final class FlowerCaveChunkGenerator extends ChunkGenerator {
         return state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE) || state.is(Blocks.TUFF)
             || state.is(Blocks.ANDESITE) || state.is(Blocks.GRANITE) || state.is(Blocks.COBBLESTONE)
             || state.is(Blocks.MOSSY_COBBLESTONE) || state.is(Blocks.CALCITE) || state.is(Blocks.DRIPSTONE_BLOCK)
-            || state.is(Blocks.STONE_BRICKS) || state.is(Blocks.POLISHED_ANDESITE)
-            || state.is(Blocks.MOSSY_STONE_BRICKS) || state.is(Blocks.STONE_BRICK_SLAB)
-            || state.is(Blocks.POLISHED_ANDESITE_SLAB) || state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK)
+            || state.is(Blocks.COBBLED_DEEPSLATE) || state.is(Blocks.STONE_SLAB)
+            || state.is(Blocks.MOSSY_COBBLESTONE_SLAB) || state.is(Blocks.TUFF_SLAB)
+            || state.is(Blocks.COBBLED_DEEPSLATE_SLAB) || state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK)
             || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.PODZOL);
     }
 

@@ -239,8 +239,19 @@ public final class MountainsField {
         Random rng = new Random(mix(mix(this.seed, MASSIF_SALT, cellX, cellZ), 0x2A11F3L, 0L, 0L));
         AnchorLayout anchor = BiomeBorderField.anchorLayout();
         double[] forced = anchor == null ? null : anchor.forcedMountains(MASSIF_CELL, cellX, cellZ);
-        if (forced == null && rng.nextDouble() > MASSIF_CHANCE) {
-            return null;
+        if (forced == null) {
+            if (this.borderGrid > 0) {
+                // In the combined / anchor worlds a Mountains biome should host one substantial mountain, not a
+                // continuous mountain field: only every second grid cell (600-block spacing) can hold a massif.
+                if (Math.floorMod(cellX, 2L) != 0 || Math.floorMod(cellZ, 2L) != 0) {
+                    return null;
+                }
+                if (rng.nextDouble() > 0.90) {
+                    return null;
+                }
+            } else if (rng.nextDouble() > MASSIF_CHANCE) {
+                return null;
+            }
         }
         for (int attempt = 0; attempt < 10; attempt++) {
             double cx = forced != null ? forced[0]
@@ -253,7 +264,8 @@ public final class MountainsField {
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
             double featureScale = AnchorLayout.featureScale()
-                * (forced != null ? AnchorLayout.forcedLandmarkBoost() : 1.0);
+                * (forced != null ? AnchorLayout.forcedLandmarkBoost()
+                    : (this.borderGrid > 0 ? 1.14 : 1.0));
             double scale = (0.92 + rng.nextDouble() * 0.42) * (0.92 + 0.20 * rugged) * featureScale;
             int type = rng.nextInt(4);
             double preReach = 95.0 * scale;
@@ -287,7 +299,8 @@ public final class MountainsField {
 
     private Site computeCrag(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, CRAG_SALT, cellX, cellZ), 0x71B9C4L, 0L, 0L));
-        if (rng.nextDouble() > CRAG_CHANCE) {
+        double cragChance = this.borderGrid > 0 ? 0.16 : CRAG_CHANCE;
+        if (rng.nextDouble() > cragChance) {
             return null;
         }
         for (int attempt = 0; attempt < 4; attempt++) {

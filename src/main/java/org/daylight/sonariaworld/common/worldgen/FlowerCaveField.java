@@ -48,13 +48,13 @@ public final class FlowerCaveField {
     public static final int MOSS = 17;
     public static final int PODZOL = 18;
     public static final int WATER = 19;
-    public static final int STONE_BRICKS = 20;
-    public static final int POLISHED_ANDESITE = 21;
-    public static final int MOSSY_STONE_BRICKS = 22;
-    public static final int CALCITE = 23;
-    public static final int DRIPSTONE = 24;
-    public static final int STONE_BRICK_SLAB = 25;
-    public static final int POLISHED_ANDESITE_SLAB = 26;
+    public static final int COBBLED_DEEPSLATE = 20;
+    public static final int STONE_SLAB = 21;
+    public static final int MOSSY_COBBLESTONE_SLAB = 22;
+    public static final int TUFF_SLAB = 23;
+    public static final int COBBLED_DEEPSLATE_SLAB = 24;
+    public static final int CALCITE = 25;
+    public static final int DRIPSTONE = 26;
     public static final int MATERIAL_COUNT = 27;
 
     // Span kinds stored in ColumnPlan.
@@ -82,15 +82,14 @@ public final class FlowerCaveField {
     public static final byte STYLE_WATER_BED = 2;
     public static final byte STYLE_SHORE = 3;
 
-    public static final int COMPLEX_CELL = 256;
+    public static final int COMPLEX_CELL = 352;
     public static final int REEF_CELL = 88;
-    public static final double COMPLEX_CHANCE = 0.72;
+    public static final double COMPLEX_CHANCE = 0.86;
     public static final double REEF_CHANCE = 0.42;
     private static final int CACHE_LIMIT = 2048;
-    private static final double MAX_COMPLEX_REACH = 150.0;
+    private static final double MAX_COMPLEX_REACH = 320.0;
     private static final double MAX_REEF_REACH = 26.0;
-    private static final double BORDER_CLEARANCE = 16.0;
-    private static final double HOLE_THRESHOLD = 0.47;
+    private static final double BORDER_CLEARANCE = 20.0;
 
     private static final long NOISE_SALT = 0x3B71E5A9L;
     private static final long COMPLEX_SALT = 0x6C29D4B7L;
@@ -276,7 +275,17 @@ public final class FlowerCaveField {
         public double innerRy;
         public double phase;
         public double phase2;
+        public double rotX = 1.0;
+        public double rotZ = 0.0;
         public boolean main;
+    }
+
+    private static double domeLocalX(Dome d, double dx, double dz) {
+        return dx * d.rotX + dz * d.rotZ;
+    }
+
+    private static double domeLocalZ(Dome d, double dx, double dz) {
+        return -dx * d.rotZ + dz * d.rotX;
     }
 
     static final class LeaningColumn {
@@ -301,6 +310,18 @@ public final class FlowerCaveField {
         double cy;
         double radius;
         double halfHeight;
+    }
+
+    /** Broad smooth web bridging two adjacent domes into one continuous rock surface (not a narrow tube). */
+    static final class Saddle {
+        double x0;
+        double z0;
+        double x1;
+        double z1;
+        double width;
+        double topA;
+        double topB;
+        double bulge;
     }
 
     static final class Corridor {
@@ -376,6 +397,7 @@ public final class FlowerCaveField {
         public final Dome[] domes;
         public final LeaningColumn[] columns;
         public final Connector[] connectors;
+        public final Saddle[] saddles;
         public final Corridor[] corridors;
         public final CutEllipsoid[] windows;
         public final RoofHole[] roofHoles;
@@ -420,8 +442,8 @@ public final class FlowerCaveField {
 
         Complex(long cellX, long cellZ, double centerX, double centerZ, double reach, int topEstimate, int floorY,
                 int secondFloorY, int mainTopY, boolean forced, int rise, double scale, int baseGround,
-                Dome[] domes, LeaningColumn[] columns, Connector[] connectors, Corridor[] corridors,
-                CutEllipsoid[] windows,
+                Dome[] domes, LeaningColumn[] columns, Connector[] connectors, Saddle[] saddles,
+                Corridor[] corridors, CutEllipsoid[] windows,
                 RoofHole[] roofHoles, double warpAmp, double wxPhase, double wzPhase, double entranceAngle,
                 double encX0, double encZ0, double encX1, double encZ1, double encRadius, double encCy, double encRy,
                 boolean hasPond, double pondOx, double pondOz, double pondRx, double pondRz,
@@ -446,6 +468,7 @@ public final class FlowerCaveField {
             this.domes = domes;
             this.columns = columns;
             this.connectors = connectors;
+            this.saddles = saddles;
             this.corridors = corridors;
             this.windows = windows;
             this.roofHoles = roofHoles;
@@ -533,16 +556,20 @@ public final class FlowerCaveField {
         int attempts = forced != null ? 1 : 6;
         for (int attempt = 0; attempt < attempts; attempt++) {
             double cx = forced != null ? forced[0]
-                : cellX * COMPLEX_CELL + COMPLEX_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 44.0;
+                : cellX * COMPLEX_CELL + COMPLEX_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
             double cz = forced != null ? forced[1]
-                : cellZ * COMPLEX_CELL + COMPLEX_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 44.0;
+                : cellZ * COMPLEX_CELL + COMPLEX_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
             if (forced == null && this.borderGrid > 0 && !this.centerInFlowerCaveBiome(cx, cz)) {
                 continue;
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             int groundY = (int) Math.floor(baseH);
-            double featureScale = Math.max(AnchorLayout.featureScale(), forced != null ? 1.05 : 0.76);
-            double scale = featureScale * (0.94 + rng.nextDouble() * 0.14);
+            double rawFeatureScale = AnchorLayout.featureScale();
+            // Keep the forced anchor complex proportional to the world at tiny custom radii, while natural
+            // complexes use the usual feature scale. The final scale is doubled: caves are 2x the old size.
+            double forcedBase = Math.max(0.66, Math.min(1.05, rawFeatureScale * 3.33));
+            double featureScale = forced != null ? forcedBase : Math.max(rawFeatureScale, 0.76);
+            double scale = 2.0 * featureScale * (0.94 + rng.nextDouble() * 0.14);
             double preReach = 80.0 * scale;
             if (forced == null && this.borderGrid > 0
                 && this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),
@@ -626,6 +653,7 @@ public final class FlowerCaveField {
         final List<Dome> domes = new ArrayList<>();
         final List<LeaningColumn> columns = new ArrayList<>();
         final List<Connector> connectors = new ArrayList<>();
+        final List<Saddle> saddles = new ArrayList<>();
         final List<Corridor> corridors = new ArrayList<>();
         final List<CutEllipsoid> windows = new ArrayList<>();
         final List<RoofHole> roofHoles = new ArrayList<>();
@@ -667,7 +695,7 @@ public final class FlowerCaveField {
         Complex build() {
             double s = this.scale;
             double wall = Math.max(2.7, 3.6 * s);
-            this.warpAmp = 2.2 + 0.9 * s;
+            this.warpAmp = 2.8 + 1.05 * s;
             this.wxPhase = this.rng.nextDouble() * 360.0;
             this.wzPhase = this.rng.nextDouble() * 360.0;
             this.entranceAngle = this.rng.nextDouble() * Math.PI * 2.0;
@@ -677,8 +705,12 @@ public final class FlowerCaveField {
             main.main = true;
             main.ox = 0.0;
             main.oz = 0.0;
-            main.rx = (22.0 + this.rng.nextDouble() * 2.8) * s;
-            main.rz = (19.5 + this.rng.nextDouble() * 2.8) * s;
+            // Elongated, slightly rotated main dome (not a plain sphere): long axis follows the entrance side.
+            double mainAngle = this.entranceAngle + (this.rng.nextDouble() * 2.0 - 1.0) * 0.30;
+            main.rotX = Math.cos(mainAngle);
+            main.rotZ = Math.sin(mainAngle);
+            main.rx = (24.5 + this.rng.nextDouble() * 3.0) * s;
+            main.rz = (17.0 + this.rng.nextDouble() * 2.5) * s;
             main.cy = this.groundY + 0.5 + 6.2 * s;
             double mainTopBlock = Math.round(this.groundY + (24.0 + this.rng.nextDouble() * 3.2) * s);
             this.mainTopY = (int) mainTopBlock;
@@ -700,10 +732,19 @@ public final class FlowerCaveField {
                 Dome sat = new Dome();
                 sat.ox = Math.cos(ang) * 1.0;
                 sat.oz = Math.sin(ang) * 1.0;
-                sat.rx = (11.5 + this.rng.nextDouble() * 3.6) * s;
-                sat.rz = (10.5 + this.rng.nextDouble() * 3.2) * s;
-                // Keep domes distinct lobes: they only just overlap so the carved arch tunnels read as real links.
-                double dist = (main.rx + sat.rx) * (0.90 + this.rng.nextDouble() * 0.09);
+                sat.rx = (12.0 + this.rng.nextDouble() * 3.2) * s;
+                sat.rz = (8.5 + this.rng.nextDouble() * 2.2) * s;
+                double satAngle = ang + Math.PI * 0.5 + (this.rng.nextDouble() * 2.0 - 1.0) * 0.55;
+                sat.rotX = Math.cos(satAngle);
+                sat.rotZ = Math.sin(satAngle);
+                // Keep satellite lobes distinct, using the main dome's directional radius because it is elongated.
+                double bx = Math.cos(ang);
+                double bz = Math.sin(ang);
+                double dirLocalX = bx * main.rotX + bz * main.rotZ;
+                double dirLocalZ = -bx * main.rotZ + bz * main.rotX;
+                double mainDirR = 1.0 / Math.sqrt((dirLocalX / main.rx) * (dirLocalX / main.rx)
+                    + (dirLocalZ / main.rz) * (dirLocalZ / main.rz));
+                double dist = (mainDirR + 0.5 * (sat.rx + sat.rz)) * (0.90 + this.rng.nextDouble() * 0.09);
                 sat.ox *= dist;
                 sat.oz *= dist;
                 sat.cy = this.groundY + 0.5 + (4.2 + this.rng.nextDouble() * 1.5) * s;
@@ -719,24 +760,23 @@ public final class FlowerCaveField {
                 this.touch(sat.ox, sat.oz, Math.max(sat.rx, sat.rz));
                 this.topEstimate = Math.max(this.topEstimate, satTopBlock);
 
-                // Thick solid bridge arch between main and satellite roofs.
-                Connector bridge = new Connector();
-                double bx = Math.cos(ang);
-                double bz = Math.sin(ang);
-                bridge.x0 = bx * main.rx * 0.45;
-                bridge.z0 = bz * main.rz * 0.45;
-                bridge.x1 = sat.ox;
-                bridge.z1 = sat.oz;
-                bridge.cy = this.groundY + 0.5 + (10.5 + this.rng.nextDouble() * 3.0) * s;
-                bridge.radius = (2.8 + this.rng.nextDouble() * 0.9) * s;
-                bridge.halfHeight = bridge.radius * 0.85;
-                this.connectors.add(bridge);
-                this.touch(bridge.x1, bridge.z1, bridge.radius * 1.5);
+                // Broad smooth saddle surface merging the main dome and satellite into one continuous mass
+                // instead of a narrow connecting tube.
+                Saddle sad = new Saddle();
+                sad.x0 = 0.0;
+                sad.z0 = 0.0;
+                sad.x1 = sat.ox;
+                sad.z1 = sat.oz;
+                sad.width = Math.max(9.0 * s, 0.66 * Math.min(main.rx, sat.rx));
+                sad.topA = main.cy + main.ryTop * 0.84;
+                sad.topB = sat.cy + sat.ryTop * 0.84;
+                sad.bulge = 0.07 * Math.min(main.ryTop, sat.ryTop);
+                this.saddles.add(sad);
 
                 // Arched walk-through corridor from the main inner chamber wall across the junction into the satellite.
                 Corridor cor = new Corridor();
-                double innerDir = 1.0 / Math.sqrt((bx / main.innerRx) * (bx / main.innerRx)
-                    + (bz / main.innerRz) * (bz / main.innerRz));
+                double innerDir = 1.0 / Math.sqrt((dirLocalX / main.innerRx) * (dirLocalX / main.innerRx)
+                    + (dirLocalZ / main.innerRz) * (dirLocalZ / main.innerRz));
                 cor.x0 = bx * innerDir * 0.82;
                 cor.z0 = bz * innerDir * 0.82;
                 cor.x1 = sat.ox;
@@ -744,6 +784,27 @@ public final class FlowerCaveField {
                 cor.radius = Math.max(2.85, 3.40 * s);
                 cor.archHeight = Math.max(5.0, 5.95 * s);
                 this.corridors.add(cor);
+            }
+            // Also merge close satellite pairs with broad saddle webs so the cluster reads as one continuous mass.
+            for (int i = 1; i < this.domes.size(); i++) {
+                for (int j = i + 1; j < this.domes.size(); j++) {
+                    Dome a = this.domes.get(i);
+                    Dome b = this.domes.get(j);
+                    double dist = Math.hypot(b.ox - a.ox, b.oz - a.oz);
+                    if (dist > (a.rx + b.rx) * 1.08) {
+                        continue;
+                    }
+                    Saddle sad = new Saddle();
+                    sad.x0 = a.ox;
+                    sad.z0 = a.oz;
+                    sad.x1 = b.ox;
+                    sad.z1 = b.oz;
+                    sad.width = Math.max(8.0 * s, 0.58 * Math.min(a.rx, b.rx));
+                    sad.topA = a.cy + a.ryTop * 0.80;
+                    sad.topB = b.cy + b.ryTop * 0.80;
+                    sad.bulge = 0.06 * Math.min(a.ryTop, b.ryTop);
+                    this.saddles.add(sad);
+                }
             }
             this.topEstimate = Math.max(this.topEstimate, this.mainTopY);
 
@@ -870,9 +931,12 @@ public final class FlowerCaveField {
             // Entrance tunnel: from outside the apron through the main wall into the main chamber.
             double ex = Math.cos(this.entranceAngle);
             double ez = Math.sin(this.entranceAngle);
-            double rDir = 1.0 / Math.sqrt((ex / main.rx) * (ex / main.rx) + (ez / main.rz) * (ez / main.rz));
-            double innerDir = 1.0 / Math.sqrt((ex / main.innerRx) * (ex / main.innerRx)
-                + (ez / main.innerRz) * (ez / main.innerRz));
+            double encLocalX = ex * main.rotX + ez * main.rotZ;
+            double encLocalZ = -ex * main.rotZ + ez * main.rotX;
+            double rDir = 1.0 / Math.sqrt((encLocalX / main.rx) * (encLocalX / main.rx)
+                + (encLocalZ / main.rz) * (encLocalZ / main.rz));
+            double innerDir = 1.0 / Math.sqrt((encLocalX / main.innerRx) * (encLocalX / main.innerRx)
+                + (encLocalZ / main.innerRz) * (encLocalZ / main.innerRz));
             this.encX0 = this.cx + ex * (rDir + 14.0 * s);
             this.encZ0 = this.cz + ez * (rDir + 14.0 * s);
             this.encX1 = this.cx + ex * Math.max(1.0, innerDir - 2.5 * s);
@@ -910,8 +974,8 @@ public final class FlowerCaveField {
                 double rx = this.cx + this.lagoonOx + Math.cos(a) * this.lagoonRx * d * 0.76;
                 double rz = this.cz + this.lagoonOz + Math.sin(a) * this.lagoonRz * d * 0.76;
                 Reef spire = makeReefSpire(rx, rz, this.lagoonWaterY - 3, this.lagoonWaterY,
-                    (7.0 + this.rng.nextDouble() * 8.5) * Math.max(0.82, s), 0.95 + this.rng.nextDouble() * 0.42,
-                    this.rng);
+                    (7.0 + this.rng.nextDouble() * 8.5) * Math.max(0.82, s),
+                    (0.95 + this.rng.nextDouble() * 0.42) * Math.max(1.0, s * 0.75), this.rng);
                 if (spire != null) {
                     lagoonReefList.add(spire);
                     this.touch(rx - this.cx, rz - this.cz, spire.reach);
@@ -923,7 +987,8 @@ public final class FlowerCaveField {
             return new Complex(this.cellX, this.cellZ, this.cx, this.cz, reachOut, this.topEstimate + 2,
                 this.floorY, this.secondFloorY, this.mainTopY, this.forced, this.rise, this.scale, this.groundY,
                 this.domes.toArray(new Dome[0]), this.columns.toArray(new LeaningColumn[0]),
-                this.connectors.toArray(new Connector[0]), this.corridors.toArray(new Corridor[0]),
+                this.connectors.toArray(new Connector[0]), this.saddles.toArray(new Saddle[0]),
+                this.corridors.toArray(new Corridor[0]),
                 this.windows.toArray(new CutEllipsoid[0]),
                 this.roofHoles.toArray(new RoofHole[0]), this.warpAmp, this.wxPhase, this.wzPhase,
                 this.entranceAngle, this.encX0, this.encZ0, this.encX1, this.encZ1, this.encRadius, this.encCy,
@@ -1125,10 +1190,10 @@ public final class FlowerCaveField {
 
     private double domeLobe(Dome d, double dx, double dz, double px, double pz) {
         double theta = Math.atan2(dz, dx);
-        double wobble = 0.055 * Math.sin(3.0 * theta + d.phase) + 0.038 * Math.sin(5.0 * theta + d.phase2)
-            + 0.035 * this.noise.noise2(px * 0.075 + d.phase, pz * 0.075 - d.phase2)
-            + 0.020 * this.noise.noise2(px * 0.19 - d.phase2, pz * 0.19 + d.phase);
-        return Math.max(0.72, 1.0 + wobble);
+        double wobble = 0.075 * Math.sin(3.0 * theta + d.phase) + 0.052 * Math.sin(5.0 * theta + d.phase2)
+            + 0.050 * this.noise.noise2(px * 0.075 + d.phase, pz * 0.075 - d.phase2)
+            + 0.028 * this.noise.noise2(px * 0.19 - d.phase2, pz * 0.19 + d.phase);
+        return Math.max(0.68, 1.0 + wobble);
     }
 
     private static int blockLo(double centerLo) {
@@ -1205,7 +1270,8 @@ public final class FlowerCaveField {
             double qP = Math.sqrt((pdx / c.pondRx) * (pdx / c.pondRx)
                 + (pdz / c.pondRz) * (pdz / c.pondRz)) / pLobe;
             if (qP < 1.0) {
-                return fy - (qP < 0.46 ? 2 : 1);
+                int depth = c.scale > 1.3 ? (qP < 0.46 ? 3 : 2) : (qP < 0.46 ? 2 : 1);
+                return fy - depth;
             }
             if (qP < 1.14) {
                 return fy;
@@ -1225,8 +1291,11 @@ public final class FlowerCaveField {
         // Gentle raised mossy platforms/bumps on the main cavern floor.
         double bumpNoise = 0.68 * this.noise.noise2(px * 0.135 + 21.7, pz * 0.135 - 12.4)
             + 0.32 * this.noise.noise2(px * 0.33 - 4.2, pz * 0.33 + 7.8);
-        double qMain = Math.sqrt((lx / (c.domes[0].innerRx * 0.86)) * (lx / (c.domes[0].innerRx * 0.86))
-            + (lz / (c.domes[0].innerRz * 0.86)) * (lz / (c.domes[0].innerRz * 0.86)));
+        Dome main = c.domes[0];
+        double mx = domeLocalX(main, lx, lz);
+        double mz = domeLocalZ(main, lx, lz);
+        double qMain = Math.sqrt((mx / (main.innerRx * 0.86)) * (mx / (main.innerRx * 0.86))
+            + (mz / (main.innerRz * 0.86)) * (mz / (main.innerRz * 0.86)));
         if (qMain < 0.92) {
             int bump = 0;
             if (bumpNoise > 0.24) {
@@ -1283,8 +1352,10 @@ public final class FlowerCaveField {
 
             // Outer dome rock spans.
             for (Dome dome : comp.domes) {
-                double dx = lx - dome.ox;
-                double dz = lz - dome.oz;
+                double rawDx = lx - dome.ox;
+                double rawDz = lz - dome.oz;
+                double dx = domeLocalX(dome, rawDx, rawDz);
+                double dz = domeLocalZ(dome, rawDx, rawDz);
                 double q = Math.sqrt((dx / dome.rx) * (dx / dome.rx) + (dz / dome.rz) * (dz / dome.rz));
                 double lobe = this.domeLobe(dome, dx, dz, px, pz);
                 double qo = q / lobe;
@@ -1299,6 +1370,35 @@ public final class FlowerCaveField {
                 int lo = blockLo(botCenter);
                 if (hi >= lo) {
                     addSpan(solid, lo, hi, SPAN_ROCK);
+                }
+            }
+
+            // Broad smooth saddle webs bridging adjacent domes into one continuous surface.
+            for (Saddle sad : comp.saddles) {
+                double vx = sad.x1 - sad.x0;
+                double vz = sad.z1 - sad.z0;
+                double len2 = vx * vx + vz * vz;
+                if (len2 < 1.0e-6) {
+                    continue;
+                }
+                double sdx = lx - sad.x0;
+                double sdz = lz - sad.z0;
+                double t = (sdx * vx + sdz * vz) / len2;
+                if (t <= 0.0 || t >= 1.0) {
+                    continue;
+                }
+                double cross = Math.abs(sdx * vz - sdz * vx) / Math.sqrt(len2);
+                if (cross >= sad.width) {
+                    continue;
+                }
+                double u = Math.sqrt(Math.max(0.0, 1.0 - (cross / sad.width) * (cross / sad.width)));
+                double ts = t * t * (3.0 - 2.0 * t);
+                double topBase = sad.topA + (sad.topB - sad.topA) * ts + sad.bulge * Math.sin(Math.PI * t);
+                double baseCenter = comp.floorY + 0.5;
+                double topCenter = baseCenter + (topBase - baseCenter) * Math.pow(u, 0.85);
+                int hi = blockHi(topCenter);
+                if (hi >= comp.floorY + 1) {
+                    addSpan(solid, comp.floorY - 2, hi, SPAN_ROCK);
                 }
             }
 
@@ -1368,8 +1468,10 @@ public final class FlowerCaveField {
             boolean satelliteCavity = false;
 
             for (Dome dome : comp.domes) {
-                double dx = lx - dome.ox;
-                double dz = lz - dome.oz;
+                double rawDx = lx - dome.ox;
+                double rawDz = lz - dome.oz;
+                double dx = domeLocalX(dome, rawDx, rawDz);
+                double dz = domeLocalZ(dome, rawDx, rawDz);
                 double qIn = Math.sqrt((dx / dome.innerRx) * (dx / dome.innerRx)
                     + (dz / dome.innerRz) * (dz / dome.innerRz));
                 double lobe = this.domeLobe(dome, dx, dz, px, pz);
@@ -1475,8 +1577,10 @@ public final class FlowerCaveField {
                     if (dome.main) {
                         continue;
                     }
-                    double dx = lx - dome.ox;
-                    double dz = lz - dome.oz;
+                    double rawDx = lx - dome.ox;
+                    double rawDz = lz - dome.oz;
+                    double dx = domeLocalX(dome, rawDx, rawDz);
+                    double dz = domeLocalZ(dome, rawDx, rawDz);
                     double qIn = Math.sqrt((dx / dome.innerRx) * (dx / dome.innerRx)
                         + (dz / dome.innerRz) * (dz / dome.innerRz));
                     double qi = qIn / this.domeLobe(dome, dx, dz, px, pz);
@@ -1513,8 +1617,10 @@ public final class FlowerCaveField {
                             if (dome.main) {
                                 continue;
                             }
-                            double dx = lx - dome.ox;
-                            double dz = lz - dome.oz;
+                            double rawDx = lx - dome.ox;
+                            double rawDz = lz - dome.oz;
+                            double dx = domeLocalX(dome, rawDx, rawDz);
+                            double dz = domeLocalZ(dome, rawDx, rawDz);
                             double qIn = Math.sqrt((dx / dome.innerRx) * (dx / dome.innerRx)
                                 + (dz / dome.innerRz) * (dz / dome.innerRz));
                             if (qIn / this.domeLobe(dome, dx, dz, px, pz) < 1.0) {
@@ -1560,9 +1666,15 @@ public final class FlowerCaveField {
                 int runStart = Integer.MIN_VALUE;
                 for (int y = lo; y <= s.hi; y++) {
                     boolean hole = false;
-                    if (y >= comp.floorY + 2) {
+                    if (y >= comp.floorY + 1) {
                         double h = this.holeField(px, y, pz, comp);
-                        hole = h > HOLE_THRESHOLD;
+                        double hfrac = (y - comp.floorY)
+                            / (double) Math.max(1, comp.mainTopY - comp.floorY);
+                        // Large random 3D-noise bites are strongest through the mid-height mass and slightly
+                        // rarer at the roof/ground edge so the domes keep readable crowns and bases.
+                        double edge = Math.min(1.0, Math.abs(hfrac - 0.46) * 1.9);
+                        double threshold = 0.105 + 0.165 * edge;
+                        hole = h > threshold;
                     }
                     if (hole) {
                         if (runStart != Integer.MIN_VALUE) {
@@ -1594,8 +1706,6 @@ public final class FlowerCaveField {
                 // Tunnel floor flush with the main chamber floor.
                 if (groundTop > comp.floorY) {
                     groundTop = comp.floorY;
-                    final int clip = groundTop;
-                    solid.removeIf(sp -> sp.hi <= clip);
                 }
                 if (groundTop < comp.floorY) {
                     addSpan(interiorSpans, groundTop + 1, comp.floorY, SPAN_FLOOR);
@@ -1605,11 +1715,11 @@ public final class FlowerCaveField {
                     style = STYLE_INTERIOR;
                     interior = true;
                 }
-                // Ensure no rock spans below/above the tunnel floor.
-                final int tunnelClip = groundTop;
-                solid.removeIf(sp -> sp.hi <= tunnelClip);
+                // Outer rock/fill spans must not poke into or replace the flush tunnel floor block itself.
+                final int tunnelFloorClip = comp.floorY;
+                solid.removeIf(sp -> sp.hi <= tunnelFloorClip);
                 for (Span sp : solid) {
-                    sp.lo = Math.max(sp.lo, tunnelClip + 1);
+                    sp.lo = Math.max(sp.lo, tunnelFloorClip + 1);
                 }
             }
 
@@ -1673,7 +1783,8 @@ public final class FlowerCaveField {
                 double qA = Math.sqrt((u / (comp.apronRx * 0.86)) * (u / (comp.apronRx * 0.86))
                     + (v / (comp.apronRz * 1.04)) * (v / (comp.apronRz * 1.04))) / Math.max(0.75, aLobe);
                 if (qA < 1.0) {
-                    int rise = (int) Math.round(2.0 * sRise(comp) * Math.pow(1.0 - qA * qA, 0.75));
+                    int rise = (int) Math.round(Math.min(3.2, 2.0 * sRise(comp))
+                        * Math.pow(1.0 - qA * qA, 0.75));
                     if (rise > 0) {
                         int top = Math.max(groundTop, baseGround) + rise;
                         boolean rockHere = false;
@@ -1868,10 +1979,15 @@ public final class FlowerCaveField {
     }
 
     private double holeField(double x, int y, double z, Complex c) {
-        double n1 = this.noise.noise2(x * 0.036 + 31.4, z * 0.036 - 17.2);
-        double n2 = this.noise.noise2(x * 0.078 + y * 0.060 - 6.2, z * 0.078 - y * 0.052 + 11.7);
-        double n3 = this.noise.noise2(x * 0.165 + 4.1, z * 0.165 - y * 0.145 + 8.3);
-        return 0.68 * n1 + 0.50 * n2 + 0.22 * n3 + 0.03 * Math.sin((x + z) * 0.03 + c.wxPhase);
+        double k = 1.0 / Math.sqrt(Math.max(0.8, c.scale));
+        double nx = x * k;
+        double ny = y * k;
+        double nz = z * k;
+        double n1 = this.noise.noise2(nx * 0.032 + 11.3 + c.wxPhase * 0.01, nz * 0.032 - 7.9);
+        double n2 = this.noise.noise2(nx * 0.070 + ny * 0.055 - 4.2, nz * 0.070 - ny * 0.048 + 6.1);
+        double n3 = this.noise.noise2(nx * 0.145 - ny * 0.080 + 9.2, nz * 0.145 + ny * 0.070 - 3.6);
+        double n4 = this.noise.noise2(nx * 0.300 + ny * 0.160 + 2.4, nz * 0.300 - ny * 0.140 + 5.7);
+        return 0.55 * n1 + 0.50 * n2 + 0.30 * n3 + 0.14 * n4;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1977,27 +2093,41 @@ public final class FlowerCaveField {
 
     private int secondFloorMaterial(int x, int y, int z, int spanLo, int spanHi) {
         if (y == spanHi) {
-            double pattern = ((x + z) & 3) == 0 || ((x - z) & 3) == 0 ? 1.0 : 0.0;
-            double moss = this.noise.noise2(x * 0.15 + 7.2, z * 0.15 - 3.8);
-            if (moss > 0.35) {
+            double moss = this.noise.noise2(x * 0.15 + 7.2, z * 0.15 - 3.8)
+                + 0.35 * this.noise.noise2(x * 0.37 - 2.1, z * 0.37 + 6.4);
+            if (moss > 0.24) {
                 return MOSSY_COBBLE;
             }
-            if (moss < -0.48) {
-                return MOSSY_STONE_BRICKS;
-            }
-            return pattern > 0.0 ? STONE_BRICKS : POLISHED_ANDESITE;
+            int pick = Math.floorMod(x * 3 + z * 5 + (int) Math.floor(moss * 4.0), 7);
+            return switch (pick) {
+                case 0, 1, 2 -> STONE;
+                case 3 -> COBBLE;
+                case 4 -> TUFF;
+                case 5 -> COBBLED_DEEPSLATE;
+                default -> MOSS;
+            };
         }
-        return (y == spanLo) ? DEEPSLATE : STONE_BRICKS;
+        return (y == spanLo) ? COBBLED_DEEPSLATE : (Math.floorMod(x + z, 3) == 0 ? TUFF : STONE);
     }
 
     private int stairMaterial(int x, int y, int z, int spanLo, int spanHi, boolean slab) {
         if (slab && y == spanHi) {
-            return ((x * 3 + z * 5) & 1) == 0 ? POLISHED_ANDESITE_SLAB : STONE_BRICK_SLAB;
+            return switch (Math.floorMod(x * 3 + z * 5, 4)) {
+                case 0 -> STONE_SLAB;
+                case 1 -> MOSSY_COBBLESTONE_SLAB;
+                case 2 -> TUFF_SLAB;
+                default -> COBBLED_DEEPSLATE_SLAB;
+            };
         }
         if (y == spanHi) {
-            return ((x + z) & 1) == 0 ? POLISHED_ANDESITE : STONE_BRICKS;
+            return switch (Math.floorMod(x * 3 + z * 5, 5)) {
+                case 0, 1 -> STONE;
+                case 2 -> COBBLE;
+                case 3 -> MOSSY_COBBLE;
+                default -> TUFF;
+            };
         }
-        return (Math.floorMod(y + x, 4) == 0) ? TUFF : STONE_BRICKS;
+        return (Math.floorMod(y + x, 4) == 0) ? COBBLED_DEEPSLATE : (x + z) % 3 == 0 ? STONE : TUFF;
     }
 
     private int pillarMaterial(int x, int y, int z, int spanLo, int spanHi) {
@@ -2295,17 +2425,18 @@ public final class FlowerCaveField {
             case DECOR_CRYSTAL -> size = placement == 2 ? 5 + rng.nextInt(5) : 3 + rng.nextInt(4);
             default -> size = placement == 2 ? 3 + rng.nextInt(3) : 2 + rng.nextInt(3);
         }
-        size = Math.max(2, (int) Math.round(size * Math.max(0.70, Math.min(1.0, s + 0.15))));
+        size = Math.max(2, (int) Math.round(size * Math.max(0.85, Math.min(2.2, s * 0.90))));
         return new DecorSite((byte) type, x, z, placement, size, colorA, colorB);
     }
 
     private int[] randomDomeSpot(Complex c, Dome dome, Random rng, boolean mainDome) {
-        double minR = Math.min(dome.innerRx, dome.innerRz);
         for (int attempt = 0; attempt < 24; attempt++) {
             double ang = rng.nextDouble() * Math.PI * 2.0;
-            double rr = Math.sqrt(rng.nextDouble()) * minR * (mainDome ? 0.62 : 0.56);
-            double ox = dome.ox + Math.cos(ang) * rr;
-            double oz = dome.oz + Math.sin(ang) * rr * (dome.innerRz / dome.innerRx);
+            double q = Math.sqrt(rng.nextDouble()) * (mainDome ? 0.62 : 0.56);
+            double u = Math.cos(ang) * q * dome.innerRx;
+            double v = Math.sin(ang) * q * dome.innerRz;
+            double ox = dome.ox + u * dome.rotX - v * dome.rotZ;
+            double oz = dome.oz + u * dome.rotZ + v * dome.rotX;
             if (mainDome) {
                 if (!mainSpotOk(c, ox, oz)) {
                     continue;
@@ -2344,18 +2475,21 @@ public final class FlowerCaveField {
 
     private static boolean mainDomeSpotClear(Complex c, double ox, double oz) {
         Dome main = c.domes[0];
-        double q = Math.sqrt((ox / main.innerRx) * (ox / main.innerRx) + (oz / main.innerRz) * (oz / main.innerRz));
+        double u = domeLocalX(main, ox, oz);
+        double v = domeLocalZ(main, ox, oz);
+        double q = Math.sqrt((u / main.innerRx) * (u / main.innerRx) + (v / main.innerRz) * (v / main.innerRz));
         return q < 0.72;
     }
 
     private int[] randomMainFloorSpot(Complex c, Random rng, double factor, boolean upper) {
         Dome main = c.domes[0];
-        double minR = Math.min(main.innerRx, main.innerRz);
         for (int attempt = 0; attempt < 30; attempt++) {
             double ang = rng.nextDouble() * Math.PI * 2.0;
-            double rr = Math.sqrt(rng.nextDouble()) * minR * factor;
-            double ox = Math.cos(ang) * rr;
-            double oz = Math.sin(ang) * rr * (main.innerRz / main.innerRx);
+            double q = Math.sqrt(rng.nextDouble()) * factor;
+            double u = Math.cos(ang) * q * main.innerRx;
+            double v = Math.sin(ang) * q * main.innerRz;
+            double ox = u * main.rotX - v * main.rotZ;
+            double oz = u * main.rotZ + v * main.rotX;
             if (!mainSpotOk(c, ox, oz)) {
                 continue;
             }
@@ -2372,8 +2506,10 @@ public final class FlowerCaveField {
         double lz = pz - c.centerZ;
         // Outside every dome footprint (with a margin so the stem stands on ground/apron, not inside rock).
         for (Dome dome : c.domes) {
-            double dx = lx - dome.ox;
-            double dz = lz - dome.oz;
+            double rawDx = lx - dome.ox;
+            double rawDz = lz - dome.oz;
+            double dx = domeLocalX(dome, rawDx, rawDz);
+            double dz = domeLocalZ(dome, rawDx, rawDz);
             double q = Math.sqrt((dx / (dome.rx + 2.5)) * (dx / (dome.rx + 2.5))
                 + (dz / (dome.rz + 2.5)) * (dz / (dome.rz + 2.5)));
             if (q < 1.0) {

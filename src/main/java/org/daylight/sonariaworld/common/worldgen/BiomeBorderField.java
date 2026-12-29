@@ -54,8 +54,8 @@ public final class BiomeBorderField {
     private static final double REDWOODS_CENTER_RADIUS = 0.584;
     private static final double SWAMP_CENTER_RADIUS = 0.670;
     private static final double TUNDRA_CENTER_RADIUS = 0.699;
-    private static final double MOUNTAINS_CENTER_RADIUS = 0.703;
-    private static final double FLOWER_CAVE_CENTER_RADIUS = 0.590;
+    private static final double MOUNTAINS_CENTER_RADIUS = 0.780;
+    private static final double FLOWER_CAVE_CENTER_RADIUS = 0.545;
     private static final double SEA_A_RADIUS = 0.645;
     private static final double SEA_B_RADIUS = 0.700;
     private static final double SEA_C_RADIUS = 0.739;

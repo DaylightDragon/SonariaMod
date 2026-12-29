@@ -2288,76 +2288,77 @@ Supersedes the radius/feature-size notes in 20.8:
 ### 20.11 Flower Cave biome (new, latest)
 
 - **New standalone biome / preset / generator:** `sonariaworld:flower_cave` (`FlowerCaveField` +
-  `FlowerCaveChunkGenerator`, `biome/flower_cave.json`, `world_preset/flower_cave.json`, lang keys, registered in
-  `WorldgenRegistry`, added after `anchors` in `normal.json`), command `/sonaria worldgen flowercave [cellRadius]`.
-  Lush teal-green meadow base height (`rawBaseHeight` ~70 + rolling hills) reusing the exact plains/mountains feature
-  order (cycle-safe).
-- **Analytic dome-complex geometry (`FlowerCaveField`):** complex grid `COMPLEX_CELL=256`, chance 0.72, border
-  clearance/route checks, forced anchor site `AnchorLayout.Kind.FLOWER_CAVE` at the old lower-right placeholder
-  `(680,300)` (replaces the temporary Redwoods placeholder; `forcedFlowerCave`, forced group index 6). Forced scale
-  `max(AnchorLayout.featureScale(), 1.05) * (0.94..1.08)` (~1.0 at default radius 200..600); natural scale
-  `max(featureScale, 0.76)`. Main ellipsoid dome rx 22-24.8s / rz 19.5-22.3s, top 24-27.2s, wall `max(2.7, 3.6s)`;
-  2-3 satellite domes at entrance-relative angles `{1.55, -1.45, 2.95, -2.75}` (±jitter), distance
-  `(mainRx+satRx)*(0.90..0.99)` so lobes stay distinct; thick rounded solid connector bridge per satellite
-  (upper center `cy` ~ ground+0.5+10.5..13.5s); 4-6 leaning exterior rock columns with ellipsoid caps; wide low
-  apron/courtyard ellipse elongated on the entrance side; all domain-warped and smooth-unioned per column into
-  vertical spans.
-- **Caves, holes, floors, two floors, spiral stair:** guaranteed arched main entrance tunnel (radius
-  `max(2.95, 3.55s)`, arch height ~`3.05s + 3.3s`, flat floor flush with chamber `floorY`); one arched walk-through
-  corridor per satellite (radius `max(2.85, 3.40s)`, arch height `max(5.0, 5.95s)`) carved through the junction shell
-  so chambers connect and the upper connector reads as an arch bridge; four explicit window ellipsoid cuts on the
-  main dome front flanks + satellite window; roof oculus over the pond/atrium + satellite skylight; large organic
-  3D-noise holes (`holeField` threshold 0.47, low frequencies) through outer shell. Main chamber hollow inner radii
-  `rx-wall`, `rz-wall`, inner ceiling `cy + (ryTop-wall)*sqrt(1-q^2)+noise`; interior lower floor at `floorY` with
-  gentle 0-2 block mossy platform bumps (flat rings around stair/entrance), sunken pond basin (1-2 blocks deep,
-  water level `floorY`, clay/sand/gravel/mud bed), occasional (42%) waterfall shaft from the roof oculus down into
-  the pond. `secondFloorY = floorY + rise` (`rise=max(7, round(9s))`); flat 2-block-thick stone second-floor plate
-  (top block `secondFloorY`, materials stone bricks / polished andesite / mossy patches) covering the main inner
-  ellipse except a stairwell hole immediately outside the stair band (`stairHoleR=stairOuterR+0.02`) and a ragged
-  atrium opening around the pond/roof oculus (`atriumR=max(3.7, pondR+1.1)`). Spiral stair: 2 nested turns around a
-  central rock pillar (`pillarR=max(1.75, 2.0s)`, band width `max(2.0, 2.15s)`) from `floorY` to `secondFloorY`,
-  walking surface quantised to 0.5-block steps (bottom slabs `stone_brick_slab` / `polished_andesite_slab` on top,
-  full stair support wedge below lower turn, 2-thick floating upper tread); pillar reaches the main chamber ceiling.
-  Sugar-cube scale `scale` s~1: floor 70, second floor 79, top ~96.
-- **Lagoon and reefs:** shallow lagoon beside each complex at `entranceAngle+0.68±0.10`, radii
-  `(17.5..22)s x (14.5..18.5)s`, offset `rDir + lagDirRadius*0.82` so it sits outside the main chamber; basin depth
-  2-3 below local `lagoonWaterY=min(floorY-1, centerGround-2)`, shore rim clamped to `waterY+1` for leak-free
-  containment; 6-8 rock reef spire clusters (inclined rounded cylinders + boulder caps) rise through the water.
-  Global standalone/combined reef grid `REEF_CELL=88`, `REEF_CHANCE=0.42`, height `(6..12)*scale`, border clearance
-  16. Anchor forced complex includes its lagoon/reef ring. `protectedColumn` protects complexes/reefs from shared
-  rivers.
-- **Flora / decor (`FlowerCaveField.DecorSite` + generator pass):** each complex has up to 48 deterministic decor
-  sites: giant star flowers (concrete + stained-glass petals, glowing shroomlight/froglight/glowstone center,
-  mangrove stem), palm-like plants (dark oak bent trunk + persistent azalea/flowering azalea/moss fronds), purple
-  crystal spires (amethyst block base, purpur block/pillar shafts, purple/magenta stained-glass tips + side shards),
-  giant red/brown mushrooms (mushroom stem, red/brown mushroom cap with white concrete spots) on lower chamber,
-  satellites, upper plate and the exterior apron (support resolved from the column plan; air-only writes clipped per
-  chunk, so sites straddling chunk borders build correctly). Per-column interior pass adds hanging roots, hanging
-  shroomlight and small interior plants on moss/grass/dirt floors; water spans/pools marked for postprocessing.
-- **Combined / anchor integration:** `BiomeBorderField` gains `flowerCaveIndex` (fixed slot 3, radius 0.590, group 7);
-  `lowSpecialWeights` writes `out[7]` for length >= 8; `CombinedTerrainHeight.WEIGHTS` is now length 8 and blends
-  `FlowerCaveField.rawCombinedHeight` by `w[7]`. `AllModBiomesBiomeSource` now lists 10 biomes:
-  arch_desert=0, extinct_volcano=1, floating_islands=2, flower_cave=3, layered_plateau_desert=4, mountains=5,
-  plains=6, redwoods=7, swamp=8, tundra=9; `AnchorBiomeSource` now has 13 (adds flower_cave + plains sub-biomes +
-  sea) with flower_cave=3. `CombinedSonariaChunkGenerator` adds `flowerDelegate` + `flowerCaveRouteCache`; chunk
-  routing priority is volcano site core > tundra ridge > plateau footprint > volcano ridge > mountains footprint >
-  **flower_cave footprint** > ocean/floating > plains > low-biome; river carve FOREST style with `protectedColumn`;
-  border surface override palette handles `flower_cave`; `getBaseColumn`, `getOrigin`, `createRiverField`
-  (density 0.35) and `coastBankStyle` updated. Anchor layout placeholder now hosts Flower Cave and guaranteed forced
-  complex/lagoon/reefs. `all_biomes` old 9-biome smoke points still all pass after adding the 10th biome.
-- **Verified (seed16):** default anchor forced complex center `(204.9,89.1)`, scale ~1.00, floor 70, second 79,
-  top 96, reach 75.4; offline `FlowerCheck`: entrance 25/25 clear + floor solid, water leaks 0, walk flood reaches
-  main + satellites + upper/second floor (698/698 second-floor columns reachable, 120 stair states, 60 stair
-  columns), waterfall 5 columns, roof openings present; `FlowerBatch` 8 seeds x radii 200/300/600 forced anchors +
-  combined seed16/12345 + standalone all OK (0 failures). Dedicated-server smokes: standalone
-  `sonariaworld:flower_cave` (pack `flower_standalone`, 17 checks all PROBE_OK incl. biome/roof/entrance/second
-  floor/stairs/pillar/pond/lagoon/reef/window/decor crystal+flower stem); combined `all_biomes` pack
-  `flower_combined` 18 checks all PROBE_OK; anchor default pack `anchor_smoke_flower` 20 old + 19 flower checks all
-  PROBE_OK (incl. waterfall water `(200,93,81)`); anchor radius200 custom preset pack `anchor_smoke_r200_flower`
-  structural checks pass (one overlapping floral decor point not asserted); legacy combined `combined_nine` 27
-  checks all PROBE_OK; no errors/warnings in logs. Temp probe/render tools: `FlowerProbe`, `FlowerCheck`,
-  `FlowerBatch`, `FlowerSmokeFind`, `FlowerVoxelRender`, `FlowerSlices`; reference images (not committed) extracted
-  from session history to `C:\Users\Ivan\AppData\Local\Temp\opencode\flower_refs\`.
+  `FlowerCaveChunkGenerator`, `biome/flower_cave.json`, `world_preset/flower_cave.json`, lang keys, registry codec,
+  `/sonaria worldgen flowercave [cellRadius]`), inserted after `anchors` in `normal.json`. Lush teal-green meadow base
+  height (~70 + rolling hills) reusing the exact plains/mountains feature order (cycle-safe).
+- **2x larger, elongated and organic complexes (`FlowerCaveField`):** `COMPLEX_CELL=352`, `COMPLEX_CHANCE=0.86`,
+  jitter +/-24; `scale = 2.0 * featureScale * (0.94..1.08)` where natural `featureScale=max(raw,0.76)` and the forced
+  anchor uses `forcedBase=clamp(raw*3.33, 0.66, 1.05)` (radius200 ~1.26, radius300 ~1.9, radius600 ~2.0). Main dome is
+  visibly elongated/rotated: `rx=(24.5..27.5)s`, `rz=(17..19.5)s`, long axis = entranceAngle +/-0.30 rad; 2-3 satellite
+  domes are elongated/rotated tangentially (`rx=(12..15.2)s`, `rz=(8.5..10.7)s`, angle = radial+90 deg +/-0.55), placed
+  at `(mainDirR + avgSatR)*(0.90..0.99)`; all dome boundaries use rotated ellipse coordinates plus stronger 3/5-lobe and
+  noise wobble (0.075/0.052/0.05/0.028) and stronger domain warp `warpAmp=2.8+1.05s`. Broad **smooth saddle webs**
+  (`Saddle`) merge main+satellite (and close satellite pairs, distance < 1.08*(rA+rB)) into one continuous rock surface:
+  full-width `W=max(9s, 0.66*minRx)` rounded web from floor to `topBase(t)` with smoothstep interpolation and slight
+  arch bulge (0.07/0.06*minRyTop); old narrow tube `connectors` are no longer emitted. Leaning exterior columns (4-6
+  with ellipsoid caps), wide entrance-side apron, guaranteed arched main entrance (radius max(2.95,3.55s)) and arched
+  walk-through corridors per satellite (radius max(2.85,3.40s), arch height max(5.0,5.95s)) remain.
+- **Large random noise bites (not just shell holes):** `holeField(x,y,z)` is a four-octave 3D-like noise field
+  (frequencies scaled by `1/sqrt(scale)`) with adaptive threshold `0.105 + 0.165*edge` depending on normalized height
+  (`edge` grows near roof/ground around mid-height 0.46). Applied to every `SPAN_ROCK` above `floorY+1`, carving large
+  concave chunks and see-through gaps out of the whole dome/saddle/column silhouette (roughly 20-30% arc bites as in the
+  reference), while interior floor, second-floor plate, stairs, pillar and water are added afterwards or grounded so
+  they stay intact. Explicit front-fan windows, roof oculus above pond/atrium and satellite skylight are additional cuts.
+- **Interiors:** main chamber hollow inner radii `rx-wall`, `rz-wall`, inner ceiling; flat stone second-floor plate at
+  `secondFloorY=floorY+rise` (`rise=max(7, round(9s))`, ~87-88 at s~2) with 2-block thickness; excludes stairwell
+  `stairHoleR=stairOuterR+0.02` and ragged pond atrium (`atriumR=pondR+1.1`); two-turn spiral stair around central
+  pillar (`pillarR=max(1.75,2.0s)`, band width `max(2.0,2.15s)`) from `floorY` to `secondFloorY`, surface quantized to
+  0.5 blocks via natural bottom slabs; lower floor has 0-2 block mossy platforms, flat rings around stair/entrance, and a
+  sunken pond (depth 1-3 depending on scale, water at `floorY`); 42% chance waterfall shaft from roof oculus into pond;
+  main wall lower/top won't leak water (probe 0 leaks).
+- **Natural palette only:** materials are raw/natural vanilla blocks: stone, cobblestone, mossy cobblestone, tuff,
+  deepslate, andesite, granite, cobbled deepslate, calcite, dripstone, dirt/coarse/rooted dirt, grass, moss, podzol,
+  sand/gravel/clay/mud; second floor/stairs use only stone, cobble, mossy cobble, tuff, cobbled deepslate and
+  `stone_slab`/`mossy_cobblestone_slab`/`tuff_slab`/`cobbled_deepslate_slab` (no planks/bricks/polished andesite).
+  Decor: giant star flowers built from persistent cherry/pale-oak/flowering-azalea leaves, amethyst/budding amethyst,
+  red mushroom/red nether wart, honeycomb/pumpkin, hay/sponge, warped wart/sculk, calcite and natural glow blocks
+  (shroomlight/froglight/glowstone) around mangrove stems; palm-like dark-oak/azalea/moss plants; purple amethyst geode
+  spires (calcite base, amethyst/budding shaft, amethyst cluster/bud tips, natural side buds); giant red/brown mushrooms
+  with calcite spots; hanging roots/shroomlight and small interior plants. No concrete, stained glass, purpur, wool or
+  industrial blocks. Decor size scales: `sizeScale=clamp(s*0.90, 0.85, 2.2)`, petals up to 9, palm fronds up to 8,
+  mushroom cap radius up to 4. Up to 48 decor sites per complex (flowers/palms/crystals/mushrooms in lower/satellite/
+  upper chambers + exterior apron), air-only clipped writes; support resolved from column plan.
+- **Lagoon & reefs:** lagoon beside each complex at `entranceAngle+0.68+/-0.10`, radii `(17.5..22)s x (14.5..18.5)s`,
+  offset `rDir + lagDirRadius*0.82` (using rotated main ellipse), depth 2-3, shore clamped to `waterY+1`; 6-8 large reef
+  spire clusters (`makeReefSpire` height 7..15.5*s, radiusScale*(0.95..1.37)*max(1,s*0.75)); global reef grid
+  `REEF_CELL=88`, chance .42, clearance 20. `protectedColumn` shields complexes/reefs from shared rivers.
+- **Combined all_biomes integration:** `BiomeBorderField` flower cave fixed slot 3, center radius changed .590 -> **.545**
+  so its world share is now **9.83%** (comparable to other biomes; previously 4.26% tiny patch); group 7,
+  `out[7]` weight (array length 8), `CombinedTerrainHeight` blend, routing priority after mountains before ocean.
+  `COMPLEX_CELL=352` gives 57 cells with centers in flower biome in +/-4k domain; combined seed16 nearest complex
+  `(1217,517)` scale1.94, `FlowerBatch` combined seed16/12345 + standalone all OK.
+- **Anchor World:** placeholder now `AnchorLayout.Kind.FLOWER_CAVE` at `(680,300)` with one forced complex; old
+  lower-right Arch site `(690,60)` changed to `FLOWER_CAVE_EXTRA` and appended extras at `(470,380)`, `(820,160)`,
+  `(600,560)` (per-site force masks; extras enlarge biome only, not forced landmarks). Anchor flower biome share rose to
+  **14.7% land** at radii 200/300/600 with bbox `[39..288, -58..230]` at radius300; forced complex center ~`(205,89)`,
+  scale ~1.9, reach ~141, top ~120 (2x bigger than before), lakes/lakes1 still dry Arch and all other forced landmarks
+  intact (AnchorRadiusProbe old checks pass; only B-extra sites aren't forced). Default radius300 old 20 anchor smoke
+  checks + 18 flower checks pass; custom radius200 scale ~1.26 keeps footprint proportionally smaller.
+- **Mountains biome shrunk to one-mountain scale:** `BiomeBorderField.MOUNTAINS_CENTER_RADIUS` changed .703 -> **.780**
+  (world share ~10.7% -> **4.01%**). In `MountainsField`, when `borderGrid>0` (combined/anchor): natural massifs only
+  generate in every second grid cell (`cellX` and `cellZ` even -> 600-block spacing, chance 0.90), natural combined
+  massif scale x1.14, combined crag chance .16 (was .60); standalone `borderGrid==0` mountains world unchanged
+  (`MASSIF_CELL=300`, chance .84, crags .60). Probe: massifs in 60x60 cells dropped 75 -> 10, crags 153 -> 38.
+  Forced anchor mountain bypasses the coarse gate and keeps its 1.30x boost.
+- **Verified (seed16):** offline `FlowerCheck`: entrance 25/25 clear/floor solid, water leaks 0, flood reaches main +
+  satellites + upper floor (2532/2532 second-floor columns reachable, 414 stair states, 207 stair columns), roof
+  openings 54 columns; `FlowerBatch` 8 seeds x radii 200/300/600 + combined seed16/12345 + standalone all OK
+  (FAILURES=0). Dedicated-server smokes (point forceload patches, schedule 600t): standalone `flower_standalone` 18
+  checks all PROBE_OK; combined `flower_combined` 19 checks all PROBE_OK; Anchor `anchor_smoke_flower` 20 legacy checks
+  + 18 flower checks all PROBE_OK; offline `FlowerBatch` anchor radius200 checks also pass. Temp tools: `FlowerProbe`, `FlowerCheck`,
+  `FlowerBatch`, `FlowerSmokeFind`, `FlowerVoxelRender`, `FlowerSlices`, `FlowerAnchorArea`, `FlowerCombinedStats`,
+  `MountainsPatchProbe`, `FlowerLakeCheck`, `FlowerDebugTunnel`; reference images extracted to temp `flower_refs`
+  (not committed).
 
 ## 21. Change history highlights (worldgen)
 

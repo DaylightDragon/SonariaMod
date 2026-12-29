@@ -14,7 +14,8 @@ import java.util.Set;
  */
 public final class AnchorLayout {
     public enum Kind {
-        ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, FLOWER_CAVE, SEA
+        ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, FLOWER_CAVE,
+        FLOWER_CAVE_EXTRA, SEA
     }
 
     /** Default radius of the circular world region (diameter 2000 blocks). */
@@ -92,13 +93,18 @@ public final class AnchorLayout {
         {Kind.LAYERED, 640.0, -540.0},
         // Center-right: Floating Islands sea pocket.
         {Kind.FLOATING, 320.0, -390.0},
-        // Center-right / lower-right: large Arch Desert including the "Ozero" lake and "Dunes" part.
+        // Center-right / north: Arch Desert including the "Ozero" lake and "Dunes" part. The old lower-right Arch
+        // site now belongs to Flower Cave so the huge Flower Cave complex has room.
         {Kind.ARCH, 380.0, -100.0},
         {Kind.ARCH, 700.0, -360.0},
-        {Kind.ARCH, 690.0, 60.0},
+        {Kind.FLOWER_CAVE_EXTRA, 690.0, 60.0},
         {Kind.ARCH, 380.0, 150.0},
-        // Lower-right: Flower Cave complex in its own biome (replaces the earlier placeholder).
-        {Kind.FLOWER_CAVE, 680.0, 300.0}
+        // Lower-right: Flower Cave complex in its own large biome (replaces the earlier placeholder).
+        {Kind.FLOWER_CAVE, 680.0, 300.0},
+        // Extra Flower Cave biome region sites (not forced landmarks) so the biome is large enough for the 2x cave.
+        {Kind.FLOWER_CAVE_EXTRA, 470.0, 380.0},
+        {Kind.FLOWER_CAVE_EXTRA, 820.0, 160.0},
+        {Kind.FLOWER_CAVE_EXTRA, 600.0, 560.0}
     };
 
     private static final int FORCED_KIND_COUNT = 7;
@@ -197,6 +203,7 @@ public final class AnchorLayout {
         double radius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, requestedRadius));
         double s = radius / WORLD_RADIUS;
         List<int[]> ownerList = new ArrayList<>();
+        List<Integer> forceMaskList = new ArrayList<>();
         List<double[]> centers = new ArrayList<>();
         Random jitter = new Random(seed ^ JITTER_SALT);
         for (Object[] def : BASE_SITES) {
@@ -213,17 +220,20 @@ public final class AnchorLayout {
             centers.add(new double[]{x, z});
             int g = BiomeBorderField.groupForOwner(index);
             ownerList.add(new int[]{index, g});
+            forceMaskList.add(forceMaskForKind(kind));
         }
         int n = centers.size();
         double[] cx = new double[n];
         double[] cz = new double[n];
         int[] owner = new int[n];
         int[] group = new int[n];
+        int[] siteForceMask = new int[n];
         for (int i = 0; i < n; i++) {
             cx[i] = centers.get(i)[0];
             cz[i] = centers.get(i)[1];
             owner[i] = ownerList.get(i)[0];
             group[i] = ownerList.get(i)[1];
+            siteForceMask[i] = forceMaskList.get(i);
         }
         Random featureRng = new Random(seed ^ FEATURE_SALT);
         LakeAnchor[] lakes = new LakeAnchor[BASE_LAKES.length];
@@ -256,7 +266,7 @@ public final class AnchorLayout {
             forcedGroups.add(new ArrayList<>());
         }
         for (int i = 0; i < n; i++) {
-            int kind = forcedKindIndex(kindMaskFor(owner[i]));
+            int kind = forcedKindIndex(siteForceMask[i]);
             if (kind >= 0) {
                 forcedGroups.get(kind).add(new double[]{cx[i], cz[i]});
             }
@@ -347,8 +357,20 @@ public final class AnchorLayout {
             case REDWOODS -> BiomeBorderField.redwoodsIndex();
             case SWAMP -> BiomeBorderField.swampIndex();
             case TUNDRA -> BiomeBorderField.tundraIndex();
-            case FLOWER_CAVE -> BiomeBorderField.flowerCaveIndex();
+            case FLOWER_CAVE, FLOWER_CAVE_EXTRA -> BiomeBorderField.flowerCaveIndex();
             case SEA -> BiomeBorderField.seaIndex();
+        };
+    }
+
+    private static int forceMaskForKind(Kind kind) {
+        return switch (kind) {
+            case MOUNTAINS -> FORCE_MOUNTAINS;
+            case VOLCANO -> FORCE_VOLCANO;
+            case LAYERED -> FORCE_LAYERED;
+            case FLOATING -> FORCE_FLOATING;
+            case TUNDRA -> FORCE_TUNDRA;
+            case FLOWER_CAVE -> FORCE_FLOWER_CAVE;
+            default -> 0;
         };
     }
 
