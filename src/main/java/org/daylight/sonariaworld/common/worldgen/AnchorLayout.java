@@ -19,8 +19,8 @@ public final class AnchorLayout {
 
     /** Default radius of the circular world region (diameter 2000 blocks). */
     public static final double WORLD_RADIUS = 1000.0;
-    public static final double DEFAULT_RADIUS = WORLD_RADIUS;
-    public static final double MIN_RADIUS = 600.0;
+    public static final double DEFAULT_RADIUS = 300.0;
+    public static final double MIN_RADIUS = 200.0;
     public static final double MAX_RADIUS = 5000.0;
     /** Smooth outer coast ramp width inside the ragged circular coast (blocks, scaled with radius). */
     public static final double OUTER_COAST_WIDTH = 45.0;
@@ -85,7 +85,7 @@ public final class AnchorLayout {
         {Kind.TUNDRA, -40.0, 780.0},
         {Kind.TUNDRA, 260.0, 690.0},
         // Top-right: small Desert Plateau ("Desert Plato" on the reference map).
-        {Kind.LAYERED, 690.0, -590.0},
+        {Kind.LAYERED, 640.0, -540.0},
         // Center-right: Floating Islands sea pocket.
         {Kind.FLOATING, 320.0, -390.0},
         // Center-right / lower-right: large Arch Desert including the "Ozero" lake and "Dunes" part.
@@ -160,6 +160,15 @@ public final class AnchorLayout {
 
     public double scale() {
         return this.scale;
+    }
+
+    /** Scales landmark/terrain feature sizes with the circle radius (clamped, 1.0 at the old 1000-block radius). */
+    public static double featureScale() {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout == null) {
+            return 1.0;
+        }
+        return Math.max(0.08, Math.min(1.0, layout.scale()));
     }
 
     public static AnchorLayout create(long seed) {
@@ -369,7 +378,7 @@ public final class AnchorLayout {
             + 4.5 * this.noise.noise2(cx * 0.20 + 8.3, cz * 0.20 - 2.7)
             + 3.0 * this.noise.noise2(cx * 0.44 - 5.9, cz * 0.44 + 7.2)
             + 1.8 * this.noise.noise2(cx * 0.95 + 2.4, cz * 0.95 - 6.8);
-        return Math.max(0.90 * this.radius, Math.min(1.02 * this.radius, (OUTER_COAST_BASE + n) * this.scale));
+        return Math.max(0.92 * this.radius, Math.min(1.02 * this.radius, (OUTER_COAST_BASE + n) * this.scale));
     }
 
     private int nearest(double px, double pz, double[] d1sqOut) {

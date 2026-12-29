@@ -21,7 +21,9 @@
   "biome.sonariaworld.floating_islands": "Floating Islands",
   "generator.sonariaworld.anchors": "Anchor World",
   "biome.sonariaworld.sea": "Sea",
+  "biome.sonariaworld.plains_grove": "Plains Grove",
+  "biome.sonariaworld.plains_highlands": "Highland Plains",
   "sonariaworld.anchor_customize.title": "Customize Anchor World",
-  "sonariaworld.anchor_customize.value": "Radius: %s blocks (diameter %s)",
-  "sonariaworld.anchor_customize.hint": "All biomes and anchored landmarks scale with the circle radius. Default: 1000 blocks."
+  "sonariaworld.anchor_customize.value": "Diameter: %s blocks (radius %s)",
+  "sonariaworld.anchor_customize.hint": "All biomes and anchored landmarks scale with the circle diameter. Default: 600 blocks."
 }

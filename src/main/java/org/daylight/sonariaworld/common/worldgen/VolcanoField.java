@@ -2025,13 +2025,14 @@ public final class VolcanoField {
                 return null;
             }
         }
-        double radius = 84.0 + rng.nextDouble() * 26.0;
+        double featureScale = AnchorLayout.featureScale();
+        double radius = (84.0 + rng.nextDouble() * 26.0) * featureScale;
         double aspect = 0.88 + rng.nextDouble() * 0.24;
         double angle = rng.nextDouble() * Math.PI;
-        double height = 64.0 + rng.nextDouble() * 28.0;
+        double height = (64.0 + rng.nextDouble() * 28.0) * featureScale;
         double craterR = 0.19 + rng.nextDouble() * 0.05;
         double rimW = 0.05 + rng.nextDouble() * 0.03;
-        double craterDepth = 12.0 + rng.nextDouble() * 4.0;
+        double craterDepth = (12.0 + rng.nextDouble() * 4.0) * featureScale;
         double hollowR = 0.62 + rng.nextDouble() * 0.08;
         return new VolcanoSite(cellX, cellZ, centerX, centerZ, radius, aspect, Math.cos(angle),
             Math.sin(angle), height, craterR, craterR + rimW, craterDepth, hollowR, rng);

@@ -42,7 +42,7 @@ public final class TundraField {
     public static final double POND_CHANCE = 0.26;
     private static final double POND_INFLUENCE = 1.6;
     private static final double POND_HEIGHT_INFLUENCE = 2.3;
-    private static final int RIDGE_QUERY_MARGIN = 310;
+    private static final int RIDGE_QUERY_MARGIN = RIDGE_CELL + 310;
     private static final int CACHE_LIMIT = 2048;
 
     private static final long SALT = 0x7D4A2C19L;
@@ -587,7 +587,7 @@ public final class TundraField {
     }
 
     private static RidgeProfile buildRidgeProfile(SiteRandom rng, int layers, double step, double summitExtra,
-                                                   int rampCount) {
+                                                   int rampCount, double featureScale) {
         int[] order = new int[layers];
         for (int i = 0; i < layers; i++) {
             order[i] = i;
@@ -615,7 +615,7 @@ public final class TundraField {
                 double angleDeg = 17.0 + rng.nextDouble() * 5.0;
                 w = step / Math.tan(Math.toRadians(angleDeg));
             } else {
-                w = 2.2 + rng.nextDouble() * 1.8;
+                w = (2.2 + rng.nextDouble() * 1.8) * featureScale;
             }
             total += w;
             widths.add(w);
@@ -623,14 +623,14 @@ public final class TundraField {
             h1s.add((k + 1) * step);
             types.add(isRamp[k] ? 1 : 0);
             if (k < layers - 1) {
-                double benchW = 2.0 + rng.nextDouble() * 2.8;
+                double benchW = (2.0 + rng.nextDouble() * 2.8) * featureScale;
                 total += benchW;
                 widths.add(benchW);
                 h0s.add((k + 1) * step);
                 h1s.add((k + 1) * step);
                 types.add(2);
             } else {
-                topWidth = 6.5 + rng.nextDouble() * 3.5;
+                topWidth = (6.5 + rng.nextDouble() * 3.5) * featureScale;
                 total += topWidth;
                 widths.add(topWidth);
                 h0s.add((k + 1) * step);
@@ -669,19 +669,20 @@ public final class TundraField {
             layers);
     }
 
-    private static void addProfileShelves(SiteRandom rng, RidgeProfile profile, int profileIndex, List<Shelf> out) {
+    private static void addProfileShelves(SiteRandom rng, RidgeProfile profile, int profileIndex, List<Shelf> out,
+                                          double featureScale) {
         for (int i = 0; i < profile.cliffInnerD.length; i++) {
             if (rng.nextDouble() > 0.72) {
                 continue;
             }
             double innerD = profile.cliffInnerD[i];
             double topRaw = profile.cliffTopRaw[i];
-            double protrude = 8.0 + rng.nextDouble() * 8.0;
+            double protrude = (8.0 + rng.nextDouble() * 8.0) * featureScale;
             double freq = (rng.nextDouble() < 0.50) ? 1.0 : 2.0;
             double phase = rng.nextDouble() * Math.PI * 2.0;
             double threshold = -0.18 + rng.nextDouble() * 0.45;
-            double thickness = 5.5 + rng.nextDouble() * 2.5;
-            double bumpAmp = 1.1 + rng.nextDouble() * 1.2;
+            double thickness = Math.max(1.5, (5.5 + rng.nextDouble() * 2.5) * featureScale);
+            double bumpAmp = Math.max(0.4, (1.1 + rng.nextDouble() * 1.2) * featureScale);
             double bumpFreq = 3.0 + rng.nextDouble() * 3.0;
             double bumpPhase = rng.nextDouble() * Math.PI * 2.0;
             double bumpPhase2 = rng.nextDouble() * Math.PI * 2.0;
@@ -701,7 +702,8 @@ public final class TundraField {
             : cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
         double centerZ = forced != null ? forced[1]
             : cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
-        double halfLen = 110.0 + rng.nextDouble() * 45.0;
+        double featureScale = AnchorLayout.featureScale();
+        double halfLen = Math.max(24.0, (110.0 + rng.nextDouble() * 45.0) * featureScale);
         if (this.borderGrid > 0) {
             int tundraIdx = BiomeBorderField.tundraIndex();
             int count = BiomeBorderField.biomeCount();
@@ -714,8 +716,8 @@ public final class TundraField {
         double base = this.rawBaseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
         int baseFloor = (int) Math.floor(base);
         int layers = 6 + rng.nextInt(2);
-        double step = 8.5 + rng.nextDouble() * 2.2;
-        double summitExtra = 11.0 + rng.nextDouble() * 9.0;
+        double step = Math.max(3.5, (8.5 + rng.nextDouble() * 2.2) * featureScale);
+        double summitExtra = Math.max(3.0, (11.0 + rng.nextDouble() * 9.0) * featureScale);
         double tiltU = (rng.nextDouble() * 2.0 - 1.0) * 0.045;
         double tiltV = (rng.nextDouble() * 2.0 - 1.0) * 0.030;
         double bend = (rng.nextDouble() * 2.0 - 1.0) * halfLen * 0.18;
@@ -745,12 +747,13 @@ public final class TundraField {
         int rampCountA = 2 + rng.nextInt(2);
         int rampCountB = rampCountA + (rng.nextDouble() < 0.5 ? 1 : -1);
         rampCountB = Math.max(1, Math.min(layers - 1, rampCountB));
-        RidgeProfile profileA = buildRidgeProfile(rng, layers, step, summitExtra, rampCountA);
-        RidgeProfile profileB = buildRidgeProfile(rng, layers, step, summitExtra, rampCountB);
-        double halfWid = clamp(Math.max(profileA.totalWidth, profileB.totalWidth), 58.0, 98.0);
+        RidgeProfile profileA = buildRidgeProfile(rng, layers, step, summitExtra, rampCountA, featureScale);
+        RidgeProfile profileB = buildRidgeProfile(rng, layers, step, summitExtra, rampCountB, featureScale);
+        double halfWid = Math.max(12.0, clamp(Math.max(profileA.totalWidth, profileB.totalWidth), 58.0, 98.0)
+            * featureScale);
         List<Shelf> shelves = new ArrayList<>();
-        addProfileShelves(rng, profileA, 0, shelves);
-        addProfileShelves(rng, profileB, 1, shelves);
+        addProfileShelves(rng, profileA, 0, shelves, featureScale);
+        addProfileShelves(rng, profileB, 1, shelves, featureScale);
         Shelf[] shelfArray = shelves.toArray(new Shelf[0]);
         return new LayeredRidge(cellX, cellZ, centerX, centerZ, yaw, halfLen, halfWid, baseFloor,
             tiltU, tiltV, bend, twist, skyPhase1, skyPhase2, heightPhase2, heightPhase3,
@@ -919,6 +922,7 @@ public final class TundraField {
         }
         double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
         double centerZ = cellZ * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 26.0;
+        double featureScale = AnchorLayout.featureScale();
         double sizeRoll = rng.nextDouble();
         double radius;
         if (sizeRoll < 0.48) {
@@ -928,8 +932,9 @@ public final class TundraField {
         } else {
             radius = 20.0 + rng.nextDouble() * 7.0;
         }
+        radius = Math.max(3.0, radius * featureScale);
         double aspect = 0.55 + rng.nextDouble() * 0.42;
-        double reach = Math.max(radius, radius * aspect) * 2.6 + 22.0;
+        double reach = Math.max(radius, radius * aspect) * 2.6 + 22.0 * featureScale;
         if (this.borderGrid > 0) {
             if (BiomeBorderField.withinBorderClearance(centerX, centerZ, this.borderGrid, reach)) {
                 return null;

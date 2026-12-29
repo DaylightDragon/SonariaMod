@@ -17,6 +17,7 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.daylight.sonariaworld.SonariaWorldCommon;
 import org.daylight.sonariaworld.common.worldgen.AnchorLayout;
 import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
+import org.daylight.sonariaworld.common.worldgen.PlainsSubBiomes;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,6 +39,8 @@ public final class AnchorBiomeSource extends BiomeSource {
     private final HolderGetter<Biome> getter;
     private volatile Object cachedLookupKey;
     private volatile List<Holder<Biome>> cachedModBiomes;
+    private volatile int plainsGroveIndex = -1;
+    private volatile int plainsHighlandsIndex = -1;
 
     public AnchorBiomeSource(HolderGetter<Biome> getter) {
         this.getter = getter;
@@ -60,7 +63,7 @@ public final class AnchorBiomeSource extends BiomeSource {
     public Holder<Biome> biomeAtBlockSmooth(int blockX, int blockZ) {
         List<Holder<Biome>> biomes = this.modBiomes();
         int index = BiomeBorderField.biomeIndexAt(blockX + 0.5, blockZ + 0.5, 512, biomes.size());
-        return biomes.get(index);
+        return biomes.get(this.resolvePlainsSubBiome(index, blockX + 0.5, blockZ + 0.5));
     }
 
     public Holder<Biome> biomeAtBlockLow(int blockX, int blockZ) {
@@ -75,8 +78,29 @@ public final class AnchorBiomeSource extends BiomeSource {
 
     private Holder<Biome> biomeAtQuart(int quartX, int quartZ) {
         List<Holder<Biome>> biomes = this.modBiomes();
-        int index = BiomeBorderField.biomeIndexAt(quartX * 4.0 + 2.0, quartZ * 4.0 + 2.0, 512, biomes.size());
-        return biomes.get(index);
+        double x = quartX * 4.0 + 2.0;
+        double z = quartZ * 4.0 + 2.0;
+        int index = BiomeBorderField.biomeIndexAt(x, z, 512, biomes.size());
+        return biomes.get(this.resolvePlainsSubBiome(index, x, z));
+    }
+
+    /** Resolves the anchored Plains region into its meadow / grove / dense-highlands sub-biomes. */
+    private int resolvePlainsSubBiome(int index, double x, double z) {
+        if (index != BiomeBorderField.plainsIndex()) {
+            return index;
+        }
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout == null) {
+            return index;
+        }
+        long seed = layout.seed();
+        if (this.plainsHighlandsIndex >= 0 && PlainsSubBiomes.isHighlands(seed, x, z)) {
+            return this.plainsHighlandsIndex;
+        }
+        if (this.plainsGroveIndex >= 0 && PlainsSubBiomes.isGrove(seed, x, z)) {
+            return this.plainsGroveIndex;
+        }
+        return index;
     }
 
     /** Called by the chunk generator as soon as the world seed is known, rebinding the layout jitter/edge warp. */
@@ -109,7 +133,7 @@ public final class AnchorBiomeSource extends BiomeSource {
                 this.cachedLookupKey = key;
                 this.cachedModBiomes = cached;
                 int arch = -1, redwoods = -1, tundra = -1, swamp = -1, volcano = -1, layered = -1;
-                int plains = -1, mountains = -1, floating = -1, sea = -1;
+                int plains = -1, mountains = -1, floating = -1, sea = -1, plainsGrove = -1, plainsHighlands = -1;
                 for (int i = 0; i < cached.size(); i++) {
                     String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
                     switch (path) {
@@ -120,6 +144,8 @@ public final class AnchorBiomeSource extends BiomeSource {
                         case "extinct_volcano" -> volcano = i;
                         case "layered_plateau_desert" -> layered = i;
                         case "plains" -> plains = i;
+                        case "plains_grove" -> plainsGrove = i;
+                        case "plains_highlands" -> plainsHighlands = i;
                         case "mountains" -> mountains = i;
                         case "floating_islands" -> floating = i;
                         case "sea" -> sea = i;
@@ -127,6 +153,8 @@ public final class AnchorBiomeSource extends BiomeSource {
                         }
                     }
                 }
+                this.plainsGroveIndex = plainsGrove;
+                this.plainsHighlandsIndex = plainsHighlands;
                 BiomeBorderField.setBiomeCount(cached.size());
                 BiomeBorderField.setArchIndex(arch);
                 BiomeBorderField.setRedwoodsIndex(redwoods);

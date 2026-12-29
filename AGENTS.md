@@ -807,39 +807,48 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
 - **Anchored circular world (`sonariaworld:anchors` "Anchor World", listed after `all_biomes` in `normal.json`)
   (latest):** separate preset `world_preset/anchors.json` with generator `sonariaworld:anchors`
   (`AnchorSonariaChunkGenerator`, subclass of Combined generator) and biome source `sonariaworld:anchor_biomes`
-  (`AnchorBiomeSource`, all mod biomes + new `sea`). Lang keys `generator.sonariaworld.anchors`,
-  `biome.sonariaworld.sea`. Optional generator codec `radius` (blocks, clamp 600..5000, default 1000 = 2k diameter)
-  and Create World **Customize** UI: `client/mixin/WorldCreationUiStateMixin` injects `getPresetEditor` returning
-  `AnchorPresetEditor.INSTANCE`; `AnchorCustomizeScreen` radius slider (100 steps, default 1000, live
-  `Radius: X blocks (diameter Y)`), Done calls `uiState.updateDimensions(... replaceOverworldGenerator ... radius)`;
-  lang keys `sonariaworld.anchor_customize.*`. `AnchorLayout` (common pure Java) scales all anchor/lake/river coords,
-  jitter, warp/coast wavelengths and blend/coast/river widths by `radius/1000`; `forcedForCell` pre-assigns unique
-  feature cells and remaps collisions to nearest free neighbor cell at small radii. Layout matches latest full ref:
-  Plains top (large) with TWO guaranteed **Plains mega formations** at the "тут горы (plains)" notes (NOT Mountains
-  biome; `PlainsField` forced hook); ONE small Mountains site near Floating ("Mountain с горой") with forced massif;
-  small top-right Layered Plateau ("Desert Plato", 1 forced site/complex, shrunk); large Arch Desert center/lower-right
-  (4 sites) containing both guaranteed lakes (oasis ~(470,70) and "Ozero" east ~(760,-270), both arch);
-  upper-left `sea` inlet (3 sites), Swamp left (2), Volcano far-left, Redwoods lower-left/center (4 + lower-right
-  placeholder), Tundra bottom (3 forced ridges), Floating center-right (1 forced cluster); +/-10 block seed jitter;
-  4 broad + 5 fine warp layers (low routing 4, full 9) + 9-layer ragged outer coast (`OUTER_COAST_BASE=968` clamp
-  900..1020 scaled). `sea` and floating share ocean group 6; `BiomeBorderField` anchor mode branches all queries;
-  `AllModBiomesBiomeSource` resets anchor layout + filters `sea` out so all_biomes stays 9 biomes. `sea` biome JSON =
-  ocean attributes/reefs only (no land features); `FloatingIslandsField` reefs allow `sea` via
-  `centerInOceanBiome(..., allowSpecialSea=true)` but clusters require strict `floating_islands` (all other water
-  plain sea with reefs, zero floating islands); forced Floating cluster retries up to 40 attempts with smaller/tiny
-  fallback islets at small radii, still sea-column checked. Guaranteed structures: Plains mega formations
-  (`forcedPlains`), Mountains forced massif (bypasses overlap/route rejection), forced Volcano cone, forced Layered
-  plateau, forced Tundra ridges, forced Floating cluster. `AnchorFeatureCarver` after delegates/RiverCarver before
-  border surface override carves 2 Arch lakes + central river (`AnchorWaterPlan` cache key `(seed, radius)`, scaled
-  widths, slope-capped water); protects sea columns and tall landmark rock. Combined generator binds seed + radius
-  (`anchorRadius()`) in createState/buildTerrain/getBaseColumn, handles `"sea"` route/surface/ocean handling, getOrigin
-  (0,0). Probes: `AnchorRadiusProbe` seeds 16/12345/99 radii 600/700/800/900/1000 all 11/11 (seed16 1500/3000/5000
-  also 11/11); `AnchorSpawnProbe` spawn (0,0) redwoods land, outer (1100,0) sea flooded, seaClusters=0,
-  floatingClusters=3, seaReefCells=66; `AnchorMapPreview` seeds 16/12345 same layout, ragged seed-varied borders,
-  layered ~1.25%. Dedicated-server anchor smoke seed16 (`smoke_packs/anchor_smoke`, 17 checks all PROBE_OK: 2 Plains
-  mega structures, 1 mountain, volcano, 1 plateau, floating island (325,149,-391), 3 tundra ridges, lake1 (480,71,73),
-  lake2 (750,68,-261), river (17,75,-67), inner/floating/outer sea) and custom-radius-700 `anchors_small` preset pack
-  (`anchor_smoke_small`, 13 checks all PROBE_OK incl. scaled coords + outer sea at (800,62,0)) both pass. Regressions
-  combined_nine/standalone mountains/islands smokes all still PROBE_OK. Full details docs/WORLDGEN.md 20.8.
+  (`AnchorBiomeSource`, all mod biomes + `sea` + Plains sub-biomes). Lang keys `generator.sonariaworld.anchors`,
+  `biome.sonariaworld.sea`, `biome.sonariaworld.plains_grove/plains_highlands`. Codec `radius` optional default **300**
+  (= diameter 600), range **200..5000** (diameter 400..10000); Create World **Customize** UI via client mixin
+  `WorldCreationUiStateMixin` -> `AnchorPresetEditor` -> `AnchorCustomizeScreen` edits **diameter** (min400/default600/
+  max10000, step50, quadratic slider mapping `sqrt((d-min)/(max-min))`), Done calls `updateDimensions(...withRadius)`.
+  `AnchorLayout` scales all anchors/lakes/river/noise/widths by `radius/1000`; `forcedForCell` assigns unique feature
+  cells, remapping collisions to nearest free cell (max offset 1). `featureScale() = clamp(scale,0.08,1)` scales
+  Mountains massif/crag, Volcano cone (r/h/craterDepth), Layered plateau radius/step/sat size, Tundra ridge
+  halfLen/halfWid/step/summit/profile widths/shelf sizes/pond radius, Floating island mainR/depths/satellite
+  radius+distances/tiny radii (fallback center jitter offset clamp>=0.5), Plains normal/mega far from highlands;
+  forced/highland Plains structures use `max(featureScale,0.85)`. Layout matches ref: Plains top (large) with TWO
+  guaranteed Plains mega formations at "тут горы (plains)" plus dense **Highland Plains** sub-biome in the yellow
+  central zone (ellipse canonical center(-36,-542) radii(334,224) scaled + ragged noise; `PlainsField` highland
+  formation cells get `computeHighlandCluster`: 5-7 big giants types 4-6 distributed across the cell interior,
+  per-formation higher-priority-route rejection, big=true, reach <= `MAX_FORMATION_REACH=170`; highland mega chance
+  .92 skip pond/spring; seed16 radius300 highland rock coverage ~31%); ONE small Mountains site near Floating
+  ("Mountain с горой") with forced massif; small top-right Layered Plateau at (640,-540) (moved inward; 1 forced
+  complex); large Arch Desert center/lower-right (4 sites) containing both Arch lakes (oasis ~(470,70) and "Ozero"
+  ~(760,-270), scaled); upper-left `sea` inlet (3 sites), Swamp left (2), Volcano far-left, Redwoods lower-left/center
+  (4 + lower-right placeholder), Tundra bottom (3 forced ridges), Floating center-right (1 forced cluster); +/-10
+  jitter; 4 broad + 5 fine warp layers + 9-layer ragged coast (`OUTER_COAST_BASE=968`, clamp now **0.92R..1.02R**
+  scaled). **Tundra x=0 slice fix:** forced Tundra anchors can collide in one 320-cell at small radii and get
+  remapped to a neighbor cell; `TundraField.RIDGE_QUERY_MARGIN` increased from 310 to **RIDGE_CELL+310=630** so all
+  chunks around the real ridge center see the remapped cell (verified seed `5045795882071027972` radius600 continuous
+  across x=0). **Plains sub-biomes:** `PlainsSubBiomes` adds `plains_grove` (lush dense `plains_grove_tree` count4,
+  low-freq noise patches outside highlands) and `plains_highlands` (rocky-green sparse `plains_highland_tree` count1
+  rarity3) while base `plains` stays meadow; `AnchorBiomeSource` resolves quart/smooth to sub-biome holders but
+  `biomeAtBlockLow` stays main `plains` for routing; `AllModBiomesBiomeSource` filters out `sea`+both sub-biomes so
+  all_biomes stays 9 biomes; `CombinedSonariaChunkGenerator.canonicalBiomePath` maps both to `plains`. `sea` biome
+  ocean only with reefs, no islands (reefs allow sea, clusters require strict floating biome; fallback smaller/tiny
+  clusters at 40 attempts). Guaranteed structures: Plains mega formations (`forcedPlains`), Mountains forced massif,
+  Volcano forced cone, Layered forced plateau, Tundra forced ridges, Floating forced cluster. `AnchorFeatureCarver`
+  after delegates/RiverCarver before border surface override carves 2 Arch lakes + central river (`AnchorWaterPlan`
+  cache key `(seed, radius)`, scaled widths). Combined generator binds seed+radius (`anchorRadius()`) in
+  createState/buildTerrain/getBaseColumn, canonicalizes sub-biome paths, handles `"sea"` route/surface/ocean, origin
+  (0,0). Probes: `AnchorRadiusProbe` seeds 16/12345/99/7/5045795882071027972 etc radii 200/300 all 11/11; seed16
+  radii 600/1000/1500/3000/5000 all 11/11 (radius150 occasionally misses floating -> min200). Default radius300
+  dedicated-server smoke (`smoke_packs/anchor_smoke`, **20 checks all PROBE_OK**: 2 scaled Plains structures, massif,
+  volcano, plateau, floating island, 3 Tundra ridges, 2 lakes, river, inner/floating/outer sea, biome checks
+  `plains_highlands` (-100,-195), `plains_grove` (-115,-250), `plains` meadow (-49,-230)); custom radius200 smoke
+  (`anchor_smoke_r200`, 15 checks all PROBE_OK); combined all_biomes smoke (`smoke_nine_c13`) all PROBE_OK; Tundra
+  cut probe continuous across x=0 for bug seed/radius600; `HighlandProbe` seed16 radius300 highland rock31.0%.
+  Full details docs/WORLDGEN.md 20.8-20.9.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

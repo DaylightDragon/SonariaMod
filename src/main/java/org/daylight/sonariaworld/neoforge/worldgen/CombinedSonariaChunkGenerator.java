@@ -737,6 +737,7 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return path.equals("redwoods") || path.equals("layered_plateau_desert")
             || path.equals("arch_desert") || path.equals("tundra") || path.equals("swamp")
             || path.equals("extinct_volcano") || path.equals("plains")
+            || path.equals("plains_grove") || path.equals("plains_highlands")
             || path.equals("mountains") || path.equals("floating_islands") || path.equals("sea");
     }
 
@@ -879,25 +880,29 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return new RiverField(seed, terrain, density);
     }
 
+    private static String canonicalBiomePath(String path) {
+        return path.equals("plains_grove") || path.equals("plains_highlands") ? "plains" : path;
+    }
+
     private String biomePathAtBlockSmooth(int blockX, int blockZ) {
         if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
-            return all.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
-                .map(key -> key.identifier().getPath()).orElse("");
+            return canonicalBiomePath(all.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse(""));
         }
         if (this.biomeSource instanceof AnchorBiomeSource anchor) {
-            return anchor.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
-                .map(key -> key.identifier().getPath()).orElse("");
+            return canonicalBiomePath(anchor.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse(""));
         }
         return "arch_desert";
     }
     private String biomePathAtBlock(int blockX, int blockZ) {
         if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
-            return all.biomeAtBlock(blockX, blockZ).unwrapKey()
-                .map(key -> key.identifier().getPath()).orElse("");
+            return canonicalBiomePath(all.biomeAtBlock(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse(""));
         }
         if (this.biomeSource instanceof AnchorBiomeSource anchor) {
-            return anchor.biomeAtBlock(blockX, blockZ).unwrapKey()
-                .map(key -> key.identifier().getPath()).orElse("");
+            return canonicalBiomePath(anchor.biomeAtBlock(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse(""));
         }
         return "arch_desert";
     }
@@ -926,7 +931,7 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
             biome = resolver.getNoiseBiome(QuartPos.fromBlock(blockX), QuartPos.fromBlock(64),
                 QuartPos.fromBlock(blockZ));
         }
-        return biome.unwrapKey().map(key -> key.identifier().getPath()).orElse("");
+        return canonicalBiomePath(biome.unwrapKey().map(key -> key.identifier().getPath()).orElse(""));
     }
 
     @Override

@@ -66,7 +66,7 @@ public final class PlainsField {
 
     private static final ConcurrentHashMap<Long, PlainsField> RAW_SAMPLERS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, PlainsField> COMBINED_FEATURE_FIELDS = new ConcurrentHashMap<>();
-    private static final double MAX_FORMATION_REACH = 90.0;
+    private static final double MAX_FORMATION_REACH = 170.0;
     private static final double MAX_MEGA_REACH = 160.0;
     private static final double MAX_POND_REACH = 32.0;
     private static final double MAX_SPRING_REACH = 38.0;
@@ -956,9 +956,15 @@ public final class PlainsField {
 
     private FormationSite computeFormation(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, FORMATION_SALT, cellX, cellZ), 0x2F6E2B1L, 0L, 0L));
+        double cellCenterX = cellX * FORMATION_CELL + FORMATION_CELL * 0.5;
+        double cellCenterZ = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5;
+        if (this.cellTouchesHighlands(cellCenterX, cellCenterZ, FORMATION_CELL)) {
+            return this.computeHighlandCluster(cellX, cellZ, rng);
+        }
         if (rng.nextDouble() > FORMATION_CHANCE) {
             return null;
         }
+        double featureScale = AnchorLayout.featureScale();
         for (int attempt = 0; attempt < 4; attempt++) {
             double cx = cellX * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
             double cz = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
@@ -967,7 +973,7 @@ public final class PlainsField {
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
-            double scale = (0.78 + rng.nextDouble() * 0.44) * (0.84 + 0.34 * rugged);
+            double scale = (0.78 + rng.nextDouble() * 0.44) * (0.84 + 0.34 * rugged) * featureScale;
             int type = rng.nextInt(4);
             double estReach = 34.0 * scale + 4.0;
             if (this.overlapsPond(cx, cz, estReach, 0.85) || this.overlapsSpring(cx, cz, estReach)
@@ -1008,14 +1014,107 @@ public final class PlainsField {
         return null;
     }
 
+    /** True when a point lies in the anchored Plains highlands sub-biome (reference yellow zone). */
+    private boolean highlandsAt(double x, double z) {
+        return this.borderGrid > 0 && BiomeBorderField.anchorLayout() != null
+            && PlainsSubBiomes.isHighlands(this.seed, x, z);
+    }
+
+    /** True when any interior sample of the square cell (half-size cell/2) overlaps the highlands ellipse. */
+    private boolean cellTouchesHighlands(double centerX, double centerZ, double cellSize) {
+        if (!(this.borderGrid > 0 && BiomeBorderField.anchorLayout() != null)) {
+            return false;
+        }
+        double d = cellSize * 0.4;
+        for (int ix = -1; ix <= 1; ix++) {
+            for (int iz = -1; iz <= 1; iz++) {
+                if (this.highlandsAt(centerX + ix * d, centerZ + iz * d)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Very dense cluster of mostly big rock formations packed into one formation cell inside the Plains highlands:
+     * 2-4 giant arches/mesas/towers per cell (plus the normal mega grid) so the yellow highlands read as a crowded
+     * rocky highland rather than open meadow.
+     */
+    private FormationSite computeHighlandCluster(long cellX, long cellZ, Random rng) {
+        double featureScale = Math.max(AnchorLayout.featureScale(), 0.85);
+        double centerX = cellX * FORMATION_CELL + FORMATION_CELL * 0.5;
+        double centerZ = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5;
+        int count = 5 + rng.nextInt(2) + (rng.nextDouble() < 0.35 ? 1 : 0); // 5-7 big formations per cell
+        List<Primitive> prims = new ArrayList<>();
+        List<Cut> cuts = new ArrayList<>();
+        int topEstimate = (int) Math.floor(this.baseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ)));
+        double reach = 0.0;
+        int mainType = 4 + rng.nextInt(3);
+        double cellLimit = FORMATION_CELL * 0.42;
+        for (int k = 0; k < count; k++) {
+            double sx = 0.0;
+            double sz = 0.0;
+            boolean placed = false;
+            for (int test = 0; test < 10; test++) {
+                double tx = centerX + (rng.nextDouble() * 2.0 - 1.0) * cellLimit;
+                double tz = centerZ + (rng.nextDouble() * 2.0 - 1.0) * cellLimit;
+                if (this.centerInPlainsBiome(tx, tz) && this.highlandsAt(tx, tz)) {
+                    sx = tx;
+                    sz = tz;
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) {
+                continue;
+            }
+            double rugged = this.ruggedness(sx, sz);
+            double baseH = this.baseHeight((int) Math.floor(sx), (int) Math.floor(sz));
+            double scale = (0.68 + rng.nextDouble() * 0.34) * (0.88 + 0.20 * rugged) * featureScale;
+            FormBuilder fb = new FormBuilder(sx, sz, baseH, scale, rng);
+            int type = 4 + rng.nextInt(3);
+            switch (type) {
+                case 4 -> buildColossalArch(fb, rng);
+                case 5 -> buildGiantMesa(fb, rng);
+                default -> buildRockTower(fb, rng);
+            }
+            if (this.borderGrid > 0) {
+                double subReach = fb.reach + 10.0;
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(sx - subReach),
+                    (int) Math.floor(sz - subReach), (int) Math.ceil(sx + subReach),
+                    (int) Math.ceil(sz + subReach))) {
+                    continue;
+                }
+            }
+            prims.addAll(fb.prims);
+            cuts.addAll(fb.cuts);
+            topEstimate = Math.max(topEstimate, fb.topEstimate);
+            reach = Math.max(reach, Math.hypot(sx - centerX, sz - centerZ) + fb.reach);
+        }
+        if (prims.isEmpty()) {
+            return null;
+        }
+        double rugged = this.ruggedness(centerX, centerZ);
+        double warpAmp = 1.5 + 0.8 * rugged;
+        reach += warpAmp * 1.5 + 2.5;
+        return new FormationSite(cellX, cellZ, centerX, centerZ, mainType, true, reach, topEstimate,
+            prims.toArray(new Primitive[0]), cuts.toArray(new Cut[0]),
+            rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0, warpAmp);
+    }
+
     private FormationSite computeMegaFormation(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, MEGA_SALT, cellX, cellZ), 0x5D3C217BL, 0L, 0L));
         AnchorLayout anchor = BiomeBorderField.anchorLayout();
         double[] forced = anchor == null ? null : anchor.forcedPlains(MEGA_CELL, cellX, cellZ);
-        if (forced == null && rng.nextDouble() > MEGA_CHANCE) {
+        boolean highlandMega = this.cellTouchesHighlands(cellX * MEGA_CELL + MEGA_CELL * 0.5,
+            cellZ * MEGA_CELL + MEGA_CELL * 0.5, MEGA_CELL);
+        if (forced == null && rng.nextDouble() > (highlandMega ? 0.92 : MEGA_CHANCE)) {
             return null;
         }
         int attempts = forced == null ? 14 : 1;
+        double featureScale = (forced != null || highlandMega)
+            ? Math.max(AnchorLayout.featureScale(), 0.85) : AnchorLayout.featureScale();
         for (int attempt = 0; attempt < attempts; attempt++) {
             double cx = forced != null ? forced[0]
                 : cellX * MEGA_CELL + MEGA_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 84.0;
@@ -1026,10 +1125,11 @@ public final class PlainsField {
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
-            double scale = (1.03 + rng.nextDouble() * 0.32) * (0.94 + 0.16 * rugged);
+            double scale = (1.03 + rng.nextDouble() * 0.32) * (0.94 + 0.16 * rugged) * featureScale;
             int type = 4 + rng.nextInt(3);
             double estReach = 52.0 * scale;
-            if (forced == null && (this.overlapsPond(cx, cz, estReach, 1.0) || this.overlapsSpring(cx, cz, estReach))) {
+            if (forced == null && !highlandMega
+                && (this.overlapsPond(cx, cz, estReach, 1.0) || this.overlapsSpring(cx, cz, estReach))) {
                 continue;
             }
             if (forced == null && this.borderGrid > 0) {
@@ -1054,7 +1154,8 @@ public final class PlainsField {
                     continue;
                 }
             }
-            if (forced == null && (this.overlapsPond(cx, cz, reach, 1.0) || this.overlapsSpring(cx, cz, reach))) {
+            if (forced == null && !highlandMega
+                && (this.overlapsPond(cx, cz, reach, 1.0) || this.overlapsSpring(cx, cz, reach))) {
                 continue;
             }
             return new FormationSite(cellX, cellZ, cx, cz, type, true, reach, fb.topEstimate,

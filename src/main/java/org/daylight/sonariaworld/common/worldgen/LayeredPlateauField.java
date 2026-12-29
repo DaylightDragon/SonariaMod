@@ -260,13 +260,15 @@ public final class LayeredPlateauField {
             }
         }
 
-        // Arbitrary sizes: ~22% small mesas, 50% medium plateaus, 28% large massifs.
+        // Arbitrary sizes: ~22% small mesas, 50% medium plateaus, 28% large massifs (scaled in small anchor worlds).
+        double featureScale = AnchorLayout.featureScale();
         double sizeRoll = rng.nextDouble();
-        double radius = sizeRoll < 0.22 ? 30.0 + rng.nextDouble() * 16.0
-            : (sizeRoll < 0.72 ? 46.0 + rng.nextDouble() * 30.0 : 76.0 + rng.nextDouble() * 32.0);
+        double radius = (sizeRoll < 0.22 ? 30.0 + rng.nextDouble() * 16.0
+            : (sizeRoll < 0.72 ? 46.0 + rng.nextDouble() * 30.0 : 76.0 + rng.nextDouble() * 32.0)) * featureScale;
+        radius = Math.max(8.0, radius);
         double aspect = 0.66 + rng.nextDouble() * 0.62;
         double yaw = rng.nextDouble() * Math.PI;
-        int step = 9 + (int) Math.floor(rng.nextDouble() * 5.0); // 9..13 base riser; each riser gets extra jitter
+        int step = Math.max(3, (int) Math.round((9 + (int) Math.floor(rng.nextDouble() * 5.0)) * featureScale));
         double nominalLevels = 2.3 + radius / 62.0 + rng.nextDouble() * 0.9;
         int levels = Math.max(3, Math.min(5, (int) Math.round(nominalLevels)));
 
@@ -291,7 +293,8 @@ public final class LayeredPlateauField {
             double dist = radius * (0.48 + rng.nextDouble() * 0.34);
             double sx = centerX + Math.cos(angle) * dist;
             double sz = centerZ + Math.sin(angle) * dist;
-            double sRadius = Math.max(16.0, radius * (0.36 + rng.nextDouble() * 0.32));
+            double sRadius = Math.max(Math.max(4.0, 16.0 * featureScale),
+                radius * (0.36 + rng.nextDouble() * 0.32));
             double sAspect = 0.72 + rng.nextDouble() * 0.52;
             double sYaw = rng.nextDouble() * Math.PI;
             int sLevels = Math.max(3, levels - (1 + (int) Math.floor(rng.nextDouble() * 3.0)));

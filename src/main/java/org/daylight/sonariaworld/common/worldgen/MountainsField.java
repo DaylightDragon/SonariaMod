@@ -252,7 +252,8 @@ public final class MountainsField {
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
-            double scale = (0.92 + rng.nextDouble() * 0.42) * (0.92 + 0.20 * rugged);
+            double featureScale = AnchorLayout.featureScale();
+            double scale = (0.92 + rng.nextDouble() * 0.42) * (0.92 + 0.20 * rugged) * featureScale;
             int type = rng.nextInt(4);
             double preReach = 95.0 * scale;
             if (forced == null && this.borderGrid > 0 && this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),
@@ -296,7 +297,8 @@ public final class MountainsField {
             }
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
-            double scale = (0.76 + rng.nextDouble() * 0.58) * (0.85 + 0.25 * rugged);
+            double scale = (0.76 + rng.nextDouble() * 0.58) * (0.85 + 0.25 * rugged)
+                * AnchorLayout.featureScale();
             int type = rng.nextInt(3);
             double preReach = 26.0 * scale + 4.0;
             if (this.overlapsMassif(cx, cz, preReach)) {

@@ -2181,6 +2181,82 @@ New separate world preset/type implementing the hand-drawn reference map as a ci
 - Temp tools: `AnchorMapPreview`, `AnchorFeatureProbe`, `AnchorSmokeFind`, `AnchorSpawnProbe`, `AnchorRadiusProbe`;
   smoke packs `anchor_smoke` (default radius 1000) and `anchor_smoke_small` (custom radius 700 preset datapack).
 
+### 20.9 Anchor World radius/customize polish, Tundra slice fix and Plains sub-biomes (latest)
+
+Supersedes the radius/feature-size notes in 20.8:
+
+- **Tundra forced-ridge slice fix (`x=0` bug on custom-radius worlds):** `AnchorLayout.forcedForCell` assigns every
+  forced anchor a unique feature-grid cell, moving collisions to the nearest free neighbouring cell at small radii.
+  At radius 600 (old user world seed `5045795882071027972`) Tundra anchors #1/#2 shared cell `(-1,1)`; #2 was remapped
+  to cell `(-2,1)` while its real center stayed near `(-27,466)`. `TundraField.ridgesNear` scanned only
+  `RIDGE_QUERY_MARGIN=310 < RIDGE_CELL=320`, so chunks just east of x=0 could not see the remapped cell `(-2,1)`
+  and generated ordinary plains on one side of the ridge -> vertical slice along x=0. Fix: `RIDGE_QUERY_MARGIN =
+  RIDGE_CELL + 310 = 630` (queries cover the +/-1-cell forced remap). Probe `TundraCutProbe` on that seed/radius now
+  shows continuous ridge tops across x=-8/0/8 around z=446/466/486 (e.g. z=466: 124/123/123) descending smoothly
+  to ground at the ridge edge; routing and column placement use the same `ridgesNear`. All other forced anchor kinds
+  have only one anchor per world (Plains structures have two anchors separated by fixed opposite x signs and cannot
+  collide), so Tundra was the only remapped multi-anchor kind; `IntersectsTundraRidge` chunk routing automatically
+  picks up the fixed query.
+- **Default diameter 600 / smaller slider:** `AnchorLayout.DEFAULT_RADIUS` is now 300 blocks (= diameter 600),
+  `MIN_RADIUS=200` (= minimum diameter 400), `MAX_RADIUS=5000` (diameter 10000). `AnchorSonariaChunkGenerator.CODEC`
+  keeps storing integer `radius` (optional, default 300, range 200..5000), so old saved worlds with radius 600/700
+  remain valid. `AnchorCustomizeScreen` slider now edits **diameter** in blocks (min 400, default 600, max 10000,
+  step 50) with a quadratic mapping `fraction = sqrt((d-min)/(max-min))` so small diameters get most of the slider
+  travel; label shows `Diameter: X blocks (radius Y)`, hint states default 600. Done stores `radius = diameter / 2`.
+- **Feature scaling for small radii:** `AnchorLayout.featureScale() = clamp(radius/1000, 0.08, 1.0)` (1.0 at old
+  1000 radius, 0.3 at new default diameter 600, 0.2 at minimum). Applied to landmark sizes so they fit tiny circles:
+  Mountains massif/crag `scale`; Volcano cone radius/height/craterDepth; Layered plateau radius, riser step and
+  satellite minimum radius; Tundra ridge halfLen/halfWid/step/summitExtra, profile widths, shelf protrude/thickness/
+  bumpAmp and pond radius; Floating island mainR/depths/satellite radius/omitted fixed spacing/tiny radii (fallback
+  jitter offset clamped to >=0.5 scale); Plains normal/mega formation scale. Forced/highland Plains mega structures
+  use `max(featureScale, 0.85)` to stay big. Layered anchor moved from `(690,-590)` to `(640,-540)` and outer coast
+  clamp min raised from `0.90R` to `0.92R` so the top-right Desert Plateau anchor is never swallowed by the ragged
+  outer coast at tiny radii (previously e.g. seed7 radius300 anchor became sea). Probe results: `AnchorRadiusProbe`
+  seeds 16/12345/99/7/5045795882071027972 etc. at radii 200/300 all 11/11 landmarks present (2 Plains clusters,
+  massif, volcano, plateau, floating cluster, 3 Tundra ridges, 2 arch lakes); seed 16/... radii 600/1000/1500/3000/
+  5000 also pass. Radius 150 was occasionally short of the floating cluster (tiny sea pocket/footprint conflict)
+  so minimum was fixed at 200.
+- **Default-radius dedicated-server smoke (seed16, `level-type=sonariaworld\:anchors`, 20 checks all `PROBE_OK`):**
+  scaled landmark blocks `(47,80,-210)`/`(-38,80,-142)` (Plains huge structures), `(140,95,-83)` massif,
+  `(-239,90,-11)` volcano, `(194,92,-171)` plateau, `(97,145,-125)` floating island, Tundra ridges
+  `(-102,90,212)`/`(-12,88,233)`/`(79,86,204)`, lakes `(144,67,22)`/`(225,77,-79)`, river `(17,74,1)`, inner sea
+  `(-120,62,-195)`, floating sea `(97,62,-125)`, outer sea `(330,62,0)`/`(-330,62,-330)`/`(1100,62,0)`, plus
+  `execute if biome` checks `plains_highlands` at `(-100,-195)`, `plains_grove` at `(-115,-250)`, and meadow
+  `plains` at `(-49,-230)`.
+- **Custom-radius server smoke (`anchors_small` preset `"radius": 200`, 15 checks all `PROBE_OK`):** scaled
+  landmarks `(31,100,-140)`/`(-26,100,-95)`, massif `(93,84,-55)`, volcano `(-160,85,-7)`, plateau `(126,85,-109)`,
+  floating `(62,110,-92)`, ridges `(-68,92,141)`/`(-8,92,155)`/`(52,87,136)`, lakes `(96,67,14)`/`(150,65,-53)`,
+  river `(17,74,10)`, inner/floating/outer sea.
+- **Plains split into sub-biomes:**
+  - `PlainsSubBiomes` (common, pure Java, active only when an `AnchorLayout` exists): **Highland Plains** ellipse in
+    canonical 1000-radius coordinates centered `(-36,-542)`, radii `(334,224)` (matches the yellow highlighted area
+    of the reference map, scaled by layout radius) with a 2-octave ragged edge noise (`0.13` + `0.06`);
+    **Plains Grove** = remaining Plains where low-frequency grove noise `0.68*n(0.0065)+0.32*n(0.017) > 0.10`
+    (outside highlands).
+  - New biome JSONs copied from `plains` with same shared-feature order (no feature-order cycle):
+    `plains_grove.json` ("Plains Grove", lush `#5f9c3c` grass/`#3d7a3a` foliage, replaces `plains_tree` with
+    `plains_grove_tree` = count 4, no rarity filter -> dense grove) and `plains_highlands.json` ("Highland Plains",
+    rocky green `#6f9849`/`#4a7f42`, sparse `plains_highland_tree` = count 1 + rarity 3). Base `plains` remains
+    open flower meadow. Lang keys `biome.sonariaworld.plains_grove/plains_highlands`.
+  - `AnchorBiomeSource` resolves base Plains columns in `biomeAtQuart` and `biomeAtBlockSmooth` to the sub-biome
+    holder; `biomeAtBlockLow` intentionally stays plain `plains` so low-frequency chunk routing/path logic still
+    works. `AllModBiomesBiomeSource` filters out `sea`, `plains_grove`, `plains_highlands`, so `all_biomes` stays
+    exactly the same 9 biomes/indices (combined-n ine smoke passed). `CombinedSonariaChunkGenerator.canonicalBiomePath`
+    maps both sub-biome paths to `plains` for surface/river/spawn/path handling; `isKnownBiomePath` accepts aliases.
+  - **Highland dense big structures:** `PlainsField.cellTouchesHighlands` sample-checks formation/mega cell corners;
+    formation cells overlapping the highland use `computeHighlandCluster`: 5-7 big formations per cell
+    (`buildColossalArch`/`buildGiantMesa`/`buildRockTower`, types 4-6, `big=true`) placed randomly across the cell
+    interior (`+/-0.42*FORMATION_CELL`) where `centerInPlainsBiome && highlandsAt`, scale
+    `max(featureScale, 0.85)*(0.68..1.02)*(0.88+0.20*rugged)`, per-subformation higher-priority route rejection,
+    combined into one `FormationSite` with conservative reach (`MAX_FORMATION_REACH` raised 90->170). Highland mega
+    cells use chance 0.92, scale `max(featureScale,0.85)` and skip pond/spring rejection; forced Plains mega
+    structures also use scale `max(featureScale,0.85)`. Seed16 radius300 probe: highland Plains rock coverage
+    **31.0%** of sampled columns (was ~1.3% before highlands); `AnchorPlainsRender` oblique image
+    `highlands_r300f.png` shows densely packed 40-54 block tall arches/mesas/towers filling the yellow zone.
+  - Temp tools added: `TundraCutProbe`, `AnchorRadiusProbe`, `HighlandProbe`, `AnchorPlainsRender`, `FindPlainsSub`,
+    `QuickPoint`; smoke packs `anchor_smoke` (radius300 default 20 checks), `anchor_smoke_r200` (custom preset
+    radius200 15 checks).
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -2269,11 +2345,16 @@ New separate world preset/type implementing the hand-drawn reference map as a ci
   (inland strata preserved); combined smoke `border_arch_red_sand` at `(-2464,65,1088)` passes. Details in 20.7.
 - Anchored circular world (`sonariaworld:anchors`, "Anchor World", ordered right after `all_biomes`): `AnchorLayout`
   fixed reference-map anchors with +/-10 block seed jitter, 9-layer ragged biome-border warp (4 broad + 5 fine) and
-  9-layer ragged outer coast around configurable radius (default 1000 = 2k diameter, codec `radius` 600..5000, Create
-  World "Customize" screen via `WorldCreationUiStateMixin` + `AnchorPresetEditor`/`AnchorCustomizeScreen`);
-  `AnchorBiomeSource`/`AnchorSonariaChunkGenerator`; new `sea` biome (reefs only, no floating islands; excluded from
-  `all_biomes`); guaranteed anchored landmarks: 2 Plains mega rock complexes at "тут горы (plains)" spots, 1 Mountains
-  massif near Floating ("Mountain с горой"), volcano cone, 1 small top-right Layered Plateau ("Desert Plato"), 3
-  Tundra ridges, floating cluster (fallback smaller islets for small radii), 2 Arch Desert lakes (oasis + "Ozero") and
-  central river (`AnchorWaterPlan` + `AnchorFeatureCarver`). Default-radius and custom-radius-700 dedicated-server
-  smokes, radius probes 600..5000, and combined all_biomes/standalone regressions all PROBE_OK. Details in 20.8.
+  9-layer ragged outer coast around configurable radius (now default diameter 600 / radius 300, min diameter 400 /
+  radius 200, max diameter 10000, codec `radius` 200..5000, Create World "Customize" diameter slider via
+  `WorldCreationUiStateMixin` + `AnchorPresetEditor`/`AnchorCustomizeScreen`); `AnchorBiomeSource`/
+  `AnchorSonariaChunkGenerator`; feature sizes scale with radius (`AnchorLayout.featureScale`); new `sea` biome
+  (reefs only, no floating islands; excluded from `all_biomes`); guaranteed anchored landmarks: 2 Plains mega rock
+  complexes + dense highland big formations at the yellow "тут горы (plains)" zone, 1 Mountains massif near Floating
+  ("Mountain с горой"), volcano cone, 1 small top-right Layered Plateau ("Desert Plato"), 3 Tundra ridges, floating
+  cluster (small fallback islets), 2 Arch Desert lakes (oasis + "Ozero") and central river (`AnchorWaterPlan` +
+  `AnchorFeatureCarver`); Plains split into meadow `plains`, dense-forest `plains_grove` and giant-rock
+  `plains_highlands` sub-biomes (excluded from `all_biomes`, which stays 9 biomes). Tundra forced-ridge query margin
+  `RIDGE_CELL+310=630` fixes the x=0 ridge slice in small-radius worlds. Default-radius-300 (20 checks) and custom
+  radius200 (15 checks) dedicated-server smokes, offline radius probes 200..5000, and combined all_biomes smoke all
+  PROBE_OK. Details in 20.8-20.9.

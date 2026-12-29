@@ -548,13 +548,14 @@ public final class FloatingIslandsField {
             boolean fallbackSmall = (nearMountains && attempt >= 16) || (forced != null && attempt >= 14);
             boolean tinySmall = forced != null && attempt >= 28;
             boolean forcedSmall = forced != null && fallbackSmall;
+            double featureScale = AnchorLayout.featureScale();
             double cx;
             double cz;
             if (forced != null) {
                 cx = forced[0];
                 cz = forced[1];
                 if (forcedSmall) {
-                    double off = tinySmall ? 28.0 : 18.0;
+                    double off = (tinySmall ? 28.0 : 18.0) * Math.max(featureScale, 0.50);
                     cx += (rng.nextDouble() * 2.0 - 1.0) * off;
                     cz += (rng.nextDouble() * 2.0 - 1.0) * off;
                 }
@@ -570,8 +571,10 @@ public final class FloatingIslandsField {
             }
             double mainR = tinySmall ? 4.5 + rng.nextDouble() * 3.0
                 : (fallbackSmall ? 8.5 + rng.nextDouble() * 5.0 : 12.0 + rng.nextDouble() * 11.0);
+            mainR = Math.max(tinySmall ? 2.2 : 3.2, mainR * featureScale);
             int mainTop = 108 + rng.nextInt(42);
-            double mainDepth = 16.0 + rng.nextDouble() * Math.min(38.0, Math.max(5.0, mainTop - 88.0));
+            double mainDepth = Math.max(4.0,
+                (16.0 + rng.nextDouble() * Math.min(38.0, Math.max(5.0, mainTop - 88.0))) * featureScale);
             // Pond parameters are decided before cuts so we can keep the pond basin pristine.
             Pond pond = null;
             int[][] fallCols = null;
@@ -616,15 +619,17 @@ public final class FloatingIslandsField {
             islands.add(main);
             Island satellite = null;
             if (!forcedSmall && rng.nextDouble() < (nearMountains ? 0.88 : 0.55)) {
-                double satR = 7.5 + rng.nextDouble() * 6.5;
-                double minDist = mainR * 0.80 + satR * 0.80 + 9.0;
-                double satDist = Math.max(minDist, 30.0 + rng.nextDouble() * 10.0);
-                if (satDist <= 44.0) {
+                double satR = Math.max(2.0, (7.5 + rng.nextDouble() * 6.5) * featureScale);
+                double minDist = mainR * 0.80 + satR * 0.80 + 9.0 * Math.max(featureScale, 0.30);
+                double satDist = Math.max(minDist, (30.0 + rng.nextDouble() * 10.0)
+                    * Math.max(featureScale, 0.30));
+                if (satDist <= 44.0 * Math.max(featureScale, 0.30)) {
                     double sa = rng.nextDouble() * Math.PI * 2.0;
                     double sx = cx + Math.cos(sa) * satDist;
                     double sz = cz + Math.sin(sa) * satDist;
                     int satTop = clampInt(mainTop + rng.nextInt(21) - 10, 102, 150);
-                    double satDepth = 12.0 + rng.nextDouble() * Math.min(26.0, Math.max(4.0, satTop - 88.0));
+                    double satDepth = Math.max(3.0, (12.0 + rng.nextDouble() * Math.min(26.0,
+                        Math.max(4.0, satTop - 88.0))) * featureScale);
                     satellite = this.buildIsland(sx, sz, satTop, satR, satDepth, false, false, null,
                         null, Integer.MIN_VALUE, rng);
                     islands.add(satellite);
@@ -635,12 +640,13 @@ public final class FloatingIslandsField {
                 : (nearMountains ? 2 + rng.nextInt(2) : 1 + rng.nextInt(2));
             for (int t = 0; t < tinies; t++) {
                 double ta = rng.nextDouble() * Math.PI * 2.0;
-                double td = (mainR + 10.0) * (0.70 + rng.nextDouble() * 0.65);
-                double tr = 2.8 + rng.nextDouble() * 2.6;
+                double td = (mainR + 10.0 * Math.max(featureScale, 0.30)) * (0.70 + rng.nextDouble() * 0.65);
+                double tr = Math.max(1.2, (2.8 + rng.nextDouble() * 2.6) * featureScale);
                 double tx = cx + Math.cos(ta) * td;
                 double tz = cz + Math.sin(ta) * td;
                 int tTop = clampInt(mainTop + rng.nextInt(25) - 15, 100, 152);
-                islands.add(this.buildIsland(tx, tz, tTop, tr, 5.0 + rng.nextDouble() * 6.0, false, true,
+                islands.add(this.buildIsland(tx, tz, tTop, tr,
+                    Math.max(2.5, (5.0 + rng.nextDouble() * 6.0) * featureScale), false, true,
                     null, null, Integer.MIN_VALUE, rng));
             }
             List<Bridge> bridges = new ArrayList<>();
@@ -657,7 +663,7 @@ public final class FloatingIslandsField {
                     reach = d;
                 }
             }
-            reach += 2.0;
+            reach += Math.max(1.0, 2.0 * featureScale);
             if (reach > MAX_CLUSTER_REACH) {
                 continue;
             }
