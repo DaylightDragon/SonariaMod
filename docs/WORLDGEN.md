@@ -761,8 +761,13 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
 - **Extinct Volcano in combined world:** `AllModBiomesBiomeSource` detects `extinct_volcano` (index 1) and
   `layered_plateau_desert` (index 2) and stores both indices in `BiomeBorderField`; `CombinedSonariaChunkGenerator`
   routes `extinct_volcano` chunks to `VolcanoChunkGenerator(..., borderGrid=512)`, resolves base column/spawn origin,
-  includes it in surface override, sets shared-river density to 0 and skips `RiverCarver` for volcano chunks so rivers
-  never breach the sealed crater/lava or hollow cavity. **Density/frequency tuning:** `BiomeBorderField` places the
+  includes it in surface override, sets shared-river density to 0 (no new lake centers in volcano biome) and still
+  runs `RiverCarver` on volcano chunks with a `ColumnProtector` (`combinedCoreMask > 0` columns protected: no carving
+  or water placement, only a containment bank lip if adjacent lake water would spill; transition states/riparian
+  plants/bridges skip protected columns). This removes the straight chunk-border cuts where shared lakes/rivers used
+  to stop at volcano-delegated chunks while never breaching the sealed crater/lava or hollow cavity. Also
+  `ArchDesertField.oasesNear` now applies the same border-clearance filter as Layered lowland (`borderGrid>0`), so
+  border-crossing Arch oases are gone consistently in both desert delegates and cannot be sliced by foreign delegates. **Density/frequency tuning:** `BiomeBorderField` places the
   volcano climate centre at `VOLCANO_CENTER_RADIUS = 0.66` while other biomes stay at `CENTER_RADIUS = 0.58`; because
   Voronoi wedge size shrinks as the centre moves outward, volcano share falls from 15.85% (~20.5% near origin ±3k) to
   10.2% globally (~14.7% near origin) on every seed (climate layout is seed-independent), while Layered Plateau grows
@@ -1424,8 +1429,10 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
 - **Combined integration:** weight index 3 in `BiomeBorderField.lowSpecialWeights` (`out[3]` Volcano) with
   `BiomeBorderField.volcanoIndex`; `VolcanoField.baseHeight` returns the combined height when `borderGrid>0`;
   `CombinedSonariaChunkGenerator` routes `extinct_volcano` chunks (terrain, `getBaseColumn`, `getOrigin`), includes
-  `VolcanoField` in surface override, skips the shared `RiverCarver` and sets `RiverField` density 0 (arch base as
-  river terrain callback) in the volcano biome. **Smaller smarter core mask + split routing:** combined sites are
+  `VolcanoField` in surface override, sets `RiverField` density 0 in the volcano biome but runs `RiverCarver` with a
+  `ColumnProtector` that skips `combinedCoreMask > 0` columns (containing any adjacent water with a solid lip) so
+  shared lakes continue across volcano chunk borders without touching the lava seal/hollow. `ArchDesertField.oasesNear`
+  filters border-crossing oases when `borderGrid>0`, matching Layered lowland and preventing cut oasis lakes. **Smaller smarter core mask + split routing:** combined sites are
   accepted when the cell centre is in either the low-frequency or the full jagged `extinct_volcano` biome;
   `CombinedTerrainHeight` computes `wv = 1-(1-w[3])^6`, `coreMask = VolcanoField.combinedCoreMask(seed,x,z)` and
   uses `eff = max(wv, coreMask)` with `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only).

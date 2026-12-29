@@ -284,6 +284,12 @@ public final class ArchDesertField {
                 }
             }
         }
+        if (this.borderGrid > 0) {
+            // Oases are shared by the desert-like lowland fields; keep every oasis (and its rockwork) inside a single
+            // biome/delegate region so another delegate (volcano/redwoods/tundra/swamp) never slices a lake at a
+            // biome or chunk border.
+            out.removeIf(oasis -> oasis.nearBorder(this.borderGrid, OASIS_BORDER_CLEARANCE));
+        }
         return out;
     }
 

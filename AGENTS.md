@@ -505,7 +505,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   modulo checkerboard. Combined routing includes `redwoods` -> `RedwoodsChunkGenerator(..., borderGrid=512,
   applyRivers=false)`, `tundra` -> `TundraChunkGenerator(..., borderGrid=512, applyRivers=false)`, `swamp` ->
   `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)`, and `extinct_volcano` ->
-  `VolcanoChunkGenerator(..., borderGrid=512)` with shared `RiverCarver` skipped and volcano river density 0;
+  `VolcanoChunkGenerator(..., borderGrid=512)`; shared `RiverCarver` now **runs on volcano chunks too** with a
+  `ColumnProtector` guarding columns where `VolcanoField.combinedCoreMask > 0` (cone/hollow/ridge/tunnel): protected
+  columns are never carved/water-filled, and a solid bank lip is raised only if adjacent lake/channel water would
+  otherwise spill into them; height-transition states, riparian plants and bridges skip protected columns. This keeps
+  shared lakes/rivers continuous across volcano-delegated chunk borders without breaching the lava seal or hollow
+  cavity (combined smoke re-checked lava/hollow/interior water). `ArchDesertField.oasesNear` now filters oases near
+  combined biome borders (`borderGrid>0`, `nearBorder(reach+OASIS_BORDER_CLEARANCE)`) just like Layered lowland did,
+  so both Arch and Layered fields omit the same border-crossing oases and no delegate (volcano/redwoods/tundra/swamp)
+  cuts an oasis lake at a chunk edge. Volcano shared-river density stays 0 (no new lake centers inside volcano biome,
+  but neighboring lakes/rivers now flow continuously into its lowland);
   Layered Plateau chunks (including chunks routed by `LayeredPlateauField.intersectsFootprint` because they
   intersect accepted plateau lobes/tunnels) use `LayeredPlateauChunkGenerator(..., borderGrid=512, cached field per
   seed)`, with priority volcano site core > tundra ridge > plateau footprint > volcano ridge core > low-biome route;

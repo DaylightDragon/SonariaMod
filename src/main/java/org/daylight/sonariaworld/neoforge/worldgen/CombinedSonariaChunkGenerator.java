@@ -174,10 +174,26 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                             : (useSwamp ? this.swampDelegate.buildOwnChunk(chunk, seed)
                                 : (useLayered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                                     : this.archDelegate.buildOwnChunk(chunk, seed)))));
-                if (!useVolcano) {
-                    // Volcano terrain contains closed lava lakes and a sealed hollow interior; skip the shared river
-                    // carver there so rivers can never breach the lava seal or flood the hollow cavity.
-                    RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
+                RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
+                if (useVolcano) {
+                    // Shared lakes/rivers must continue smoothly across volcano-delegated chunk borders, but never
+                    // carve into the cone/hollow/lava seal/entrance tunnels/ridges: protect every column with a
+                    // positive core mask and only contain adjacent water with solid banks.
+                    boolean[][] protect = new boolean[16][16];
+                    for (int lx = 0; lx < 16; lx++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            protect[lx][lz] = VolcanoField.combinedCoreMask(seed, minX + lx, minZ + lz) > 0.0;
+                        }
+                    }
+                    RiverCarver.carveChunk(built, rivers, RiverCarver.BankStyle.DESERT, (x, z) -> {
+                        int lx = x - minX;
+                        int lz = z - minZ;
+                        if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) {
+                            return protect[lx][lz];
+                        }
+                        return VolcanoField.combinedCoreMask(seed, x, z) > 0.0;
+                    });
+                } else {
                     RiverCarver.carveChunk(built, rivers,
                         useRedwoods ? RiverCarver.BankStyle.FOREST
                             : (useTundra ? RiverCarver.BankStyle.TUNDRA

@@ -54,7 +54,16 @@ public final class RiverCarver {
 
     private static final int SAMPLE_MARGIN = 2;
 
+    /** Optional column protection (e.g. volcano cones/hollows) so shared rivers continue across the rest of a chunk. */
+    public interface ColumnProtector {
+        boolean protect(int x, int z);
+    }
+
     public static void carveChunk(ChunkAccess chunk, RiverField rivers, BankStyle style) {
+        carveChunk(chunk, rivers, style, null);
+    }
+
+    public static void carveChunk(ChunkAccess chunk, RiverField rivers, BankStyle style, ColumnProtector protector) {
         long seed = rivers.seed();
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
@@ -83,21 +92,54 @@ public final class RiverCarver {
                     if (sample == null) {
                         continue;
                     }
-                    int nearWater = sample.mode() == RiverField.Mode.BANK
+                    boolean isProtected = protector != null && protector.protect(x, z);
+                    int nearWater = sample.mode() == RiverField.Mode.BANK || isProtected
                         ? maxNearWaterY(grid, lx + SAMPLE_MARGIN, lz + SAMPLE_MARGIN, 2) : Integer.MIN_VALUE;
-                    applyColumn(chunk, sections, lx, lz, x, z, sample, seed, style, nearWater);
+                    if (isProtected) {
+                        protectColumn(chunk, sections, lx, lz, x, z, sample, seed, style, nearWater);
+                    } else {
+                        applyColumn(chunk, sections, lx, lz, x, z, sample, seed, style, nearWater);
+                    }
                 }
             }
-            applyHeightTransitionStates(chunk, sections, grid, minX, minZ);
+            applyHeightTransitionStates(chunk, sections, grid, minX, minZ, protector);
             if (style == BankStyle.FOREST || style == BankStyle.TUNDRA || style == BankStyle.SWAMP) {
-                placeRiparianPlants(chunk, sections, rivers, minX, minZ, maxX, maxZ);
+                placeRiparianPlants(chunk, sections, rivers, minX, minZ, maxX, maxZ, protector);
             }
             for (RiverField.RiverBridge bridge : rivers.bridgesNear(minX, minZ, maxX, maxZ)) {
-                placeBridge(chunk, sections, bridge, minX, minZ, maxX, maxZ, seed, style);
+                placeBridge(chunk, sections, bridge, minX, minZ, maxX, maxZ, seed, style, protector);
             }
         } finally {
             for (LevelChunkSection section : sections) {
                 section.release();
+            }
+        }
+    }
+
+    /**
+     * Protected column (volcano cone/hollow/ridge/entrance): never carve water or reshape terrain, but make sure a
+     * solid lip exists when neighbouring carved water would otherwise spill into this column.
+     */
+    private static void protectColumn(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz,
+                                      int x, int z, RiverField.ColumnSample sample, long seed, BankStyle style,
+                                      int maxNearWaterY) {
+        int need = Integer.MIN_VALUE;
+        if (sample.mode() == RiverField.Mode.CHANNEL) {
+            need = Math.max(need, sample.waterY());
+        }
+        if (sample.mode() == RiverField.Mode.CHANNEL || sample.mode() == RiverField.Mode.BANK) {
+            if (maxNearWaterY != Integer.MIN_VALUE) {
+                need = Math.max(need, maxNearWaterY);
+            }
+        }
+        if (need == Integer.MIN_VALUE) {
+            return;
+        }
+        int highest = highestNonAir(chunk, sections, lx, lz);
+        int solidTop = highestSolid(chunk, sections, lx, lz, highest);
+        if (solidTop < need) {
+            for (int y = solidTop + 1; y <= need; y++) {
+                set(chunk, sections, lx, y, lz, bankFillBlock(style, x, y, z));
             }
         }
     }
@@ -131,7 +173,8 @@ public final class RiverCarver {
      * Banks next to higher water are raised by applyColumn/bank containment, so no lip water hangs over land.
      */
     private static void applyHeightTransitionStates(ChunkAccess chunk, LevelChunkSection[] sections,
-                                                    RiverField.ColumnSample[][] grid, int minX, int minZ) {
+                                                    RiverField.ColumnSample[][] grid, int minX, int minZ,
+                                                    ColumnProtector protector) {
         int dim = grid.length;
         int minWaterY = Integer.MAX_VALUE;
         int maxWaterY = Integer.MIN_VALUE;
@@ -154,6 +197,9 @@ public final class RiverCarver {
                 for (int gz = 0; gz < dim; gz++) {
                     RiverField.ColumnSample s = grid[gx][gz];
                     if (s == null || s.mode() != RiverField.Mode.CHANNEL) {
+                        continue;
+                    }
+                    if (protector != null && protector.protect(minX + gx - SAMPLE_MARGIN, minZ + gz - SAMPLE_MARGIN)) {
                         continue;
                     }
                     if (s.waterY() >= y) {
@@ -207,6 +253,9 @@ public final class RiverCarver {
                 for (int lz = 0; lz < 16; lz++) {
                     int gz = lz + SAMPLE_MARGIN;
                     if (sourceNeighbors[gx][gz] <= 0) {
+                        continue;
+                    }
+                    if (protector != null && protector.protect(minX + lx, minZ + lz)) {
                         continue;
                     }
                     RiverField.ColumnSample s = grid[gx][gz];
@@ -592,11 +641,14 @@ public final class RiverCarver {
     }
 
     private static void placeRiparianPlants(ChunkAccess chunk, LevelChunkSection[] sections, RiverField rivers,
-                                            int minX, int minZ, int maxX, int maxZ) {
+                                            int minX, int minZ, int maxX, int maxZ, ColumnProtector protector) {
         for (int lx = 0; lx < 16; lx++) {
             int x = minX + lx;
             for (int lz = 0; lz < 16; lz++) {
                 int z = minZ + lz;
+                if (protector != null && protector.protect(x, z)) {
+                    continue;
+                }
                 RiverField.ColumnSample sample = rivers.sample(x, z);
                 if (sample == null || sample.mode() != RiverField.Mode.CHANNEL) {
                     continue;
@@ -622,7 +674,8 @@ public final class RiverCarver {
     }
 
     private static void placeBridge(ChunkAccess chunk, LevelChunkSection[] sections, RiverField.RiverBridge bridge,
-                                    int minX, int minZ, int maxX, int maxZ, long seed, BankStyle style) {
+                                    int minX, int minZ, int maxX, int maxZ, long seed, BankStyle style,
+                                    ColumnProtector protector) {
         int fromX = Math.max(minX, (int) Math.floor(bridge.minX));
         int toX = Math.min(maxX, (int) Math.ceil(bridge.maxX));
         int fromZ = Math.max(minZ, (int) Math.floor(bridge.minZ));
@@ -633,6 +686,9 @@ public final class RiverCarver {
             int lx = x - minX;
             for (int z = fromZ; z <= toZ; z++) {
                 int lz = z - minZ;
+                if (protector != null && protector.protect(x, z)) {
+                    continue;
+                }
                 for (int y = fromY; y <= toY; y++) {
                     if (!bridge.contains(x + 0.5, y + 0.5, z + 0.5)) {
                         continue;
