@@ -137,6 +137,11 @@ public final class RiverCarver {
         }
         int highest = highestNonAir(chunk, sections, lx, lz);
         int solidTop = highestSolid(chunk, sections, lx, lz, highest);
+        if (highest > solidTop) {
+            // This protected column already holds water/lava above its solid ground (pond, spring, waterfall sheet or
+            // interior pool). Never plug an existing water body with a containment lip.
+            return;
+        }
         if (solidTop < need) {
             for (int y = solidTop + 1; y <= need; y++) {
                 set(chunk, sections, lx, y, lz, bankFillBlock(style, x, y, z));

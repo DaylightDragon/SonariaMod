@@ -41,6 +41,7 @@ public final class BiomeBorderField {
     private static volatile int swampIndex = -1;
     private static volatile int volcanoIndex = -1;
     private static volatile int layeredIndex = -1;
+    private static volatile int plainsIndex = -1;
 
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[36]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
@@ -98,12 +99,21 @@ public final class BiomeBorderField {
         return layeredIndex;
     }
 
+    /** Index of the Plains biome in the sorted dynamic mod-biome list (-1 if not loaded). */
+    public static void setPlainsIndex(int index) {
+        plainsIndex = index;
+    }
+
+    public static int plainsIndex() {
+        return plainsIndex;
+    }
+
     /**
      * Smooth 0..1 combined terrain blend weights in one low-frequency climate evaluation:
      * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}, {@code out[2] = Swamp weight},
-     * {@code out[3] = Volcano weight}. At most one is nonzero (the low-frequency biome must be that biome and the
-     * point must be at least flatMargin inside its smooth border); all are 0 near any smooth border (shared Arch
-     * desert base floor).
+     * {@code out[3] = Volcano weight}, {@code out[4] = Plains weight (only when the array has length >= 5)}.
+     * At most one is nonzero (the low-frequency biome must be that biome and the point must be at least flatMargin
+     * inside its smooth border); all are 0 near any smooth border (shared Arch desert base floor).
      */
     public static void lowSpecialWeights(double x, double z, double flatMargin, double blendMargin, double[] out) {
         out[0] = 0.0;
@@ -113,6 +123,9 @@ public final class BiomeBorderField {
         }
         if (out.length > 3) {
             out[3] = 0.0;
+        }
+        if (out.length > 4) {
+            out[4] = 0.0;
         }
         int count = biomeCount;
         if (count <= 1) {
@@ -146,7 +159,8 @@ public final class BiomeBorderField {
         int group = first == redwoodsIndex && redwoodsIndex >= 0 ? 0
             : (first == tundraIndex && tundraIndex >= 0 ? 1
                 : (first == swampIndex && swampIndex >= 0 && out.length > 2 ? 2
-                    : (first == volcanoIndex && volcanoIndex >= 0 && out.length > 3 ? 3 : -1)));
+                    : (first == volcanoIndex && volcanoIndex >= 0 && out.length > 3 ? 3
+                        : (first == plainsIndex && plainsIndex >= 0 && out.length > 4 ? 4 : -1))));
         if (group < 0) {
             return;
         }

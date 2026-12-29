@@ -12,5 +12,7 @@
   "biome.sonariaworld.redwoods": "Redwoods",
   "biome.sonariaworld.swamp": "Swamp",
   "biome.sonariaworld.extinct_volcano": "Extinct Volcano",
-  "generator.sonariaworld.all_biomes": "All Sonaria Biomes"
+  "generator.sonariaworld.all_biomes": "All Sonaria Biomes",
+  "generator.sonariaworld.plains": "Plains",
+  "biome.sonariaworld.plains": "Plains"
 }

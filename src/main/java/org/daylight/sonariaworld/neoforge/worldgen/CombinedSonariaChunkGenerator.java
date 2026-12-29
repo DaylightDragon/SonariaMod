@@ -33,6 +33,7 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
+import org.daylight.sonariaworld.common.worldgen.PlainsField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.RiverField;
 import org.daylight.sonariaworld.common.worldgen.SwampField;
@@ -62,6 +63,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
 
     private final ArchDesertChunkGenerator archDelegate;
     private final LayeredPlateauChunkGenerator layeredDelegate;
+    private final PlainsChunkGenerator plainsDelegate;
     private final RedwoodsChunkGenerator redwoodsDelegate;
     private final TundraChunkGenerator tundraDelegate;
     private final SwampChunkGenerator swampDelegate;
@@ -73,10 +75,12 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ConcurrentHashMap<Long, Boolean> volcanoSiteRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> volcanoRidgeRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> plateauRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> plainsRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, LayeredPlateauField> layeredRouteFields = new ConcurrentHashMap<>();
 
-    private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, RedwoodsField redwoods,
-                                 TundraField tundra, SwampField swamp, VolcanoField volcano) {
+    private record SurfaceFields(ArchDesertField arch, LayeredPlateauField layered, PlainsField plains,
+                                 RedwoodsField redwoods, TundraField tundra, SwampField swamp,
+                                 VolcanoField volcano) {
     }
 
     public CombinedSonariaChunkGenerator(BiomeSource biomeSource) {
@@ -84,6 +88,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int borderGrid = AllModBiomesBiomeSource.REGION_BLOCKS;
         this.archDelegate = new ArchDesertChunkGenerator(biomeSource, borderGrid);
         this.layeredDelegate = new LayeredPlateauChunkGenerator(biomeSource, borderGrid);
+        this.plainsDelegate = new PlainsChunkGenerator(biomeSource, borderGrid, false, false);
         this.redwoodsDelegate = new RedwoodsChunkGenerator(biomeSource, borderGrid, false);
         this.tundraDelegate = new TundraChunkGenerator(biomeSource, borderGrid, false);
         this.swampDelegate = new SwampChunkGenerator(biomeSource, borderGrid, false);
@@ -125,6 +130,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (spawnBiome.equals("extinct_volcano")) {
             return this.volcanoDelegate.getOrigin(randomState);
         }
+        if (spawnBiome.equals("plains")) {
+            return this.plainsDelegate.getOrigin(randomState);
+        }
         return new ChunkPos(8, 8);
     }
 
@@ -146,7 +154,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         // raw terrain height even where they cross into a neighbouring low-frequency biome chunk; those chunks must
         // use the Volcano delegate so cores/tunnels are never sliced at biome borders. Mini-ridge chunks are handled
         // after plateau footprint routing (plateaus win over narrow ridges; volcano cones still win over plateaus).
-        // Priority: volcano site core > tundra ridge > plateau footprint > volcano ridge core > low-biome route.
+        // Priority: volcano site core > tundra ridge > plateau footprint > volcano ridge core > plains feature
+        // footprint (formations/ponds/springs) > low-biome route.
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();
         boolean volcanoSite = this.intersectsVolcanoSiteCoreCached(seed, minX, minZ);
@@ -154,26 +163,36 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         boolean plateauRoute = !volcanoSite && !tundraRidge && this.intersectsPlateauRouteCached(seed, minX, minZ);
         boolean volcanoRidge = !volcanoSite && !tundraRidge && !plateauRoute
             && this.intersectsVolcanoRidgeCoreCached(seed, minX, minZ);
-        boolean tundra = !volcanoSite && !plateauRoute && !volcanoRidge && (tundraRidge || biomePath.equals("tundra"));
-        boolean volcano = !tundra && !plateauRoute && (volcanoSite || volcanoRidge || biomePath.equals("extinct_volcano"));
-        boolean layered = !tundra && !volcano && !plateauRoute && biomePath.equals("layered_plateau_desert");
-        boolean redwoods = !tundra && !volcano && !plateauRoute && biomePath.equals("redwoods");
-        boolean swamp = !tundra && !volcano && !plateauRoute && biomePath.equals("swamp");
+        boolean plainsRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
+            && this.intersectsPlainsRouteCached(seed, minX, minZ);
+        boolean tundra = !volcanoSite && !plateauRoute && !volcanoRidge
+            && (tundraRidge || (!plainsRoute && biomePath.equals("tundra")));
+        boolean volcano = !tundra && !plateauRoute && !plainsRoute
+            && (volcanoSite || volcanoRidge || biomePath.equals("extinct_volcano"));
+        boolean layered = !tundra && !volcano && !plateauRoute && !plainsRoute
+            && biomePath.equals("layered_plateau_desert");
+        boolean redwoods = !tundra && !volcano && !plateauRoute && !plainsRoute
+            && biomePath.equals("redwoods");
+        boolean swamp = !tundra && !volcano && !plateauRoute && !plainsRoute && biomePath.equals("swamp");
+        boolean plains = !tundra && !volcano && !plateauRoute && (plainsRoute || biomePath.equals("plains"));
         final boolean useTundra = tundra;
         final boolean useRedwoods = redwoods;
         final boolean useLayered = plateauRoute || layered;
         final boolean useSwamp = swamp;
+        final boolean usePlains = plains;
         final boolean useVolcano = volcano;
         final String delegatePath = useTundra ? "tundra"
-            : (useVolcano ? "extinct_volcano" : (useLayered ? "layered_plateau_desert" : biomePath));
+            : (useVolcano ? "extinct_volcano"
+                : (useLayered ? "layered_plateau_desert" : (usePlains ? "plains" : biomePath)));
         return CompletableFuture.supplyAsync(
             () -> {
                 ChunkAccess built = useRedwoods ? this.redwoodsDelegate.buildOwnChunk(chunk, seed)
                     : (useTundra ? this.tundraDelegate.buildOwnChunk(chunk, seed)
                         : (useVolcano ? this.volcanoDelegate.buildOwnChunk(chunk, seed)
                             : (useSwamp ? this.swampDelegate.buildOwnChunk(chunk, seed)
-                                : (useLayered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
-                                    : this.archDelegate.buildOwnChunk(chunk, seed)))));
+                                : (usePlains ? this.plainsDelegate.buildOwnChunk(chunk, seed)
+                                    : (useLayered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
+                                        : this.archDelegate.buildOwnChunk(chunk, seed))))));
                 RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 if (useVolcano) {
                     // Shared lakes/rivers must continue smoothly across volcano-delegated chunk borders, but never
@@ -193,6 +212,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                         }
                         return VolcanoField.combinedCoreMask(seed, x, z) > 0.0;
                     });
+                } else if (usePlains) {
+                    PlainsField pf = this.plainsDelegate.field(seed);
+                    RiverCarver.carveChunk(built, rivers, RiverCarver.BankStyle.FOREST,
+                        (x, z) -> pf.protectedColumn(x, z));
                 } else {
                     RiverCarver.carveChunk(built, rivers,
                         useRedwoods ? RiverCarver.BankStyle.FOREST
@@ -219,6 +242,11 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 } else if (volcanoHint != null) {
                     VolcanoChunkGenerator.decorateSurface(built, built.getSections(), seed, pos.getMinBlockX(),
                         pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15, true, volcanoHint, null);
+                }
+                if (usePlains) {
+                    PlainsChunkGenerator.decorateSurface(built, built.getSections(), seed,
+                        pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15,
+                        this.plainsDelegate.field(seed));
                 }
                 return built;
             },
@@ -249,6 +277,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (volcanoRidge) {
             return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
+        boolean plainsRoute = this.intersectsPlainsRouteCached(seed, chunkMinX, chunkMinZ);
+        if (plainsRoute) {
+            return this.plainsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
         if (chunkBiomePath.equals("tundra")) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
@@ -257,6 +289,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         }
         if (chunkBiomePath.equals("layered_plateau_desert")) {
             return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        if (chunkBiomePath.equals("plains")) {
+            return this.plainsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         if (chunkBiomePath.equals("redwoods")) {
             return this.redwoodsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
@@ -305,6 +340,19 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         }
         boolean result = this.intersectsTundraRidge(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
         this.tundraRouteCache.put(key, result);
+        return result;
+    }
+
+    /** Cached chunk-level test for an accepted combined Plains formation/pond/spring footprint overlapping this chunk. */
+    private boolean intersectsPlainsRouteCached(long seed, int chunkMinX, int chunkMinZ) {
+        long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.plainsRouteCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        boolean result = PlainsField.combinedFeatureIntersects(seed, chunkMinX, chunkMinZ,
+            chunkMinX + 15, chunkMinZ + 15);
+        this.plainsRouteCache.put(key, result);
         return result;
     }
 
@@ -406,6 +454,15 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     ArchDesertChunkGenerator.blockState(fields.layered().terrainMaterial(plan, x, y + shift, z)));
             }
+            case "plains" -> {
+                PlainsField.ColumnPlan plan = fields.plains().planColumn(x, z);
+                int shift = plan.topSolid() - top;
+                if (Math.abs(shift) > 3) {
+                    return;
+                }
+                this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
+                    PlainsChunkGenerator.blockState(fields.plains().terrainMaterial(plan, x, y + shift, z)));
+            }
             case "arch_desert" -> {
                 ArchDesertField.ColumnPlan plan = fields.arch().planColumn(x, z, List.of());
                 int shift = plan.topSolid() - top;
@@ -475,6 +532,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return new SurfaceFields(
             new ArchDesertField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new LayeredPlateauField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
+            new PlainsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new RedwoodsField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new TundraField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
             new SwampField(seed, AllModBiomesBiomeSource.REGION_BLOCKS),
@@ -484,7 +542,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private static boolean isKnownBiomePath(String path) {
         return path.equals("redwoods") || path.equals("layered_plateau_desert")
             || path.equals("arch_desert") || path.equals("tundra") || path.equals("swamp")
-            || path.equals("extinct_volcano");
+            || path.equals("extinct_volcano") || path.equals("plains");
     }
 
     private static boolean isSurfaceBlock(BlockState state) {
@@ -601,6 +659,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             }
             if (path.equals("extinct_volcano")) {
                 return 0.0;
+            }
+            if (path.equals("plains")) {
+                return 0.55;
             }
             return 0.25;
         };

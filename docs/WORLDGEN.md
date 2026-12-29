@@ -827,6 +827,27 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   appear if the query margin were smaller than formation/reach extension; the border logic above additionally
   removes whole formations near combined-world borders instead of clipping their columns.
 
+- **Plains / seventh-biome update (supersedes the 6-biome numbers above):** adding `sonariaworld:plains` changes the
+  sorted dynamic mod-biome list to `arch_desert=0, extinct_volcano=1, layered_plateau_desert=2, plains=3,
+  redwoods=4, swamp=5, tundra=6` and redistributes the climate-space wedges. Current seed-independent shares
+  (`PlainsProbe`, step 96 over ±15360): arch 18.91%, extinct_volcano 7.83%, layered_plateau_desert 16.98%, plains
+  13.00%, redwoods 14.78%, swamp 14.02%, tundra 14.47% (low-frequency shares nearly identical). `AllModBiomesBiomeSource`
+  additionally records `plainsIndex`; `BiomeBorderField.lowSpecialWeights` writes `out[4]` Plains weight only when the
+  array has length ≥ 5 (all other callers keep `double[4]` arrays and are unaffected), and `CombinedTerrainHeight`
+  blends `PlainsField.rawCombinedHeight` linearly via `w[4]`. Combined chunk routing priority is now: volcano site core >
+  Tundra ridge > plateau footprint > volcano ridge core > **Plains feature footprint** (`PlainsField.combinedFeatureIntersects`:
+  accepted formation/pond/spring footprint circles) > low-biome route (`tundra`/`extinct_volcano`/`layered_plateau_desert`/
+  `plains`/`redwoods`/`swamp`). `getBaseColumn` mirrors the same order; `delegatePath` is "plains" for route/low chunks and
+  `PlainsChunkGenerator` runs with `borderGrid=512, applyRivers=false, decorateOnBuild=false`, shared FOREST `RiverCarver`
+  with `PlainsField.protectedColumn`, surface override + `PlainsChunkGenerator.decorateSurface` after it. `RiverCarver.protectColumn`
+  now never fills a protected column that already holds water/lava above its solid top (so protected ponds/springs are not
+  plugged while containment lips still work on land). New nearest combined coords for seed 16: plateau `(256,-249)` r31;
+  foreign-route plateau column `(32,119,-439)` in chunk `(2,-28)` (low=plains, routed to plateau); deep swamp test centre
+  `(-896,912)` (`CombinedSwampProbe 16 -896 912 320`: 0 leaks, swampChunks=1108, water 8.7% inside swamp chunks); volcano
+  site `(-929,-917)` r98 is unchanged. `PlateauRouteCoverageProbe 16` 3238/3238 terrace chunks routed, `PlateauConflictProbe 16`
+  0 conflicts, `VolcanoCoreShapeProbe 16` missingFullMask=0; `normal.json` order is `all_biomes`, `plains`, `extinct_volcano`,
+  `swamp`, `tundra`, `redwoods`, `layered_plateau_desert`, `arch_desert`, then vanilla. Full Plains documentation is in section 20.
+
 ## 16. Redwoods forest biome and shared rivers
 
 ### 16.1 Palette and seasonal note
@@ -1466,9 +1487,9 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   slabs=167 stalactites=40 glowSpots=42; standalone site `(176,176)` `VolcanoProbe 16 176 176 170 0`: lava=311,
   water=1413 (interior=1089), hollow=11.7%, spires=1.1%, leaks 0, extras slabs=24 stalactites=38 glowSpots=42.
   `VolcanoRampWalkProbe 0/512` 0 bad pairs maxStep=0.50; `VolcanoWalkReachProbe` 99.9%+ elevated terrace columns
-  reachable; `CombinedSwampProbe 16 -180 600 320` reports 0 leaks, swampChunks=299, water 13.1%. Combined nearest
-  plateau `(83,248)` (r56, top 114) and foreign-route chunk `(-1,24)` produce the expected
-  sandstone/red_sandstone blocks in the combined smoke below (re-run after core/noise changes: all `PROBE_OK`).
+  reachable; with 7 biomes `CombinedSwampProbe 16 -896 912 320` reports 0 leaks, swampChunks=1108, water 8.7%.
+  Combined nearest plateau `(256,-249)` (r31, y=84..110) and foreign-route chunk `(2,-28)` produce the expected
+  sandstone/red_sandstone blocks in the combined smoke below (re-run after core/noise/Plains changes: all `PROBE_OK`).
 
 - **Command:** `/sonaria worldgen volcano [cellRadius]` (default 8 volcano cells, 380-block cells) uses
   `VolcanoField(seed, borderGrid)` where `borderGrid` is 512 only for `CombinedSonariaChunkGenerator` and 0 for
@@ -1499,19 +1520,20 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   (no accepted plateau chunks conflict with higher-priority routes), `PlateauRejectProbe <seed>` (overlap filter stats),
   `VolcanoTunnelWeights`, `FindVolcano`, `VolcanoRegionMap`, `VolcanoCellProbe`, `VolcanoSpotProbe`,
   `VolcanoHollowDetail`, `VolcanoCoreProbe`.
-  Remember to set all six indices in these tools:
-  `setBiomeCount(6); setRedwoodsIndex(3); setSwampIndex(4); setTundraIndex(5); setVolcanoIndex(1); setLayeredIndex(2)`.
+  Remember to set all seven indices in these tools:
+  `setBiomeCount(7); setPlainsIndex(3); setRedwoodsIndex(4); setSwampIndex(5); setTundraIndex(6); setVolcanoIndex(1); setLayeredIndex(2)`.
 - **Smoke tests:** dedicated server with `level-type=sonariaworld\:extinct_volcano` and with
   `level-type=sonariaworld\:all_biomes` (`level-seed=16`, `max-tick-time=-1` during forceload, datapack
-  `pack_format 129` load/check functions with scheduled check after ~25s forceload) reached `Done` with no
-  datapack/registry/biome-source/feature-sorter errors. Combined smoke forceloaded the new nearest volcano site
-  `(-929,-917)` plus nearest accepted plateau `(83,248)` chunks and foreign-route chunk `(-1,24)`, and asserted real
+  `pack_format 81` load/check functions with scheduled check after ~30s forceload; `pack_format 129` triggers a
+  non-fatal missing min_format/max_format metadata warning in this MC version) reached `Done` with no
+  datapack/registry/biome-source/feature-sorter errors. Combined smoke forceloaded the nearest volcano site
+  `(-929,-917)` plus nearest accepted plateau `(256,-249)` chunks and foreign-route chunk `(2,-28)`, and asserted real
   generated blocks: lava `(-939,145,-919)`, hollow air `(-1003,96,-925)`, interior water `(-1003,79,-916)`, calcite
-  `(-895,145,-902)`, pointed dripstone `(-895,144,-902)`, glowstone `(-933,135,-921)`, mangrove log
+  `(-895,145,-902)`, pointed dripstone `(-895,144,-902)`, glowstone `(-933,135,-921)`, mangrove wood
   `(-963,80,-940)`, entrance slabs `tuff_slab` `(-1034,76,-940)` / `polished_blackstone_slab` `(-1034,76,-939)`,
-  interior ramp slab `blackstone_slab` `(-950,82,-925)`, decor boulder `basalt` `(-1009,91,-964)`, plateau cap
-  `red_sandstone` at `(51,114,249)`, `(52,114,249)`, `(50,111,249)` and foreign-chunk plateau `sandstone` at
-  `(-1,80,399)`. Standalone smoke forceloaded site `(176,176)` and asserted lava `(166,129,173)`, hollow air
+  interior ramp slab `blackstone_slab` `(-950,82,-925)`, decor boulder `basalt` `(-1009,91,-964)`, plateau caps
+  `red_sandstone` at `(229,84,-257)` / `smooth_sandstone` at `(228,84,-267)`, and foreign-route plateau
+  `red_sandstone` at `(32,119,-439)`. Standalone smoke forceloaded site `(176,176)` and asserted lava `(166,129,173)`, hollow air
   `(107,89,184)`, interior water `(117,77,199)`, calcite `(178,117,181)`, pointed dripstone `(178,113,181)`,
   glowstone `(194,120,209)`, mangrove log `(196,78,170)`, entrance slabs `(254,77,190)` tuff / `(254,77,191)`
   blackstone, interior ramp slab `(136,78,172)` polished blackstone, decor boulder blackstone `(96,84,129)`, spire
@@ -1519,7 +1541,122 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   `run/server.properties` restored after testing.
 
 
-## 20. Change history highlights (worldgen)
+## 20. Plains biome (`sonariaworld:plains`, preset `sonariaworld:plains`)
+
+Lush, mostly flat green meadow biome with an internal low-frequency ruggedness family (0 = almost flat meadow,
+1 = rolling rocky grassland) inside a single biome id; vanilla blocks only, no terracotta. The look follows the
+reference Plains screenshots: bright green grass with broad dark earth patches, round and flat umbrella trees,
+sandy ponds/lakes, a small rock-spring waterfall and strange rock formations made of rounded columns, mushroom
+tables, blob arches, oval windows and shallow cave pockets.
+
+- **Files and registration:** `common/worldgen/PlainsField.java` (pure analytic field),
+  `neoforge/worldgen/PlainsChunkGenerator.java` (codec `sonariaworld:plains`),
+  `neoforge/worldgen/PlainsTreeFeature.java` (codec `sonariaworld:plains_tree`), `WorldgenRegistry` registers both
+  `CHUNK_GENERATORS` and `FEATURE_TYPES`; `biome/plains.json` (meadow music, grass `#7ab648`, foliage `#4f9a4f`,
+  fog `#a9c9b4`, sky `#86b7e0`, water `#3f9fbf`, temperature 0.75/downfall 0.65; its decorated feature stage is
+  copied from Tundra with `sonariaworld:plains_tree` instead of `tundra_tree`, keeping vanilla feature relative order
+  cycle-safe); `feature/placed_feature/plains_tree.json` (count 8, in_square, heightmap OCEAN_FLOOR_WG, biome);
+  `world_preset/plains.json`; lang keys `generator.sonariaworld.plains` / `biome.sonariaworld.plains`;
+  `normal.json` order `all_biomes`, `plains`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
+  `layered_plateau_desert`, `arch_desert`, then vanilla. Command `/sonaria worldgen plains [cellRadius]`
+  (default 12 formation cells, 132-block cells) teleports beside the nearest accepted formation (borderGrid 512 in
+  combined worlds, 0 standalone) and reports type/centre/top/reach.
+- **Terrain and palette:** `rawBaseHeight = 69.4 + amp * (0.58 macro + 0.30 medium + 0.12 detail) + 0.75 medium`,
+  `amp = 1.25 + 7.2 * rugged^2` where `ruggedness` is a smooth low-frequency noise remapped 0..1; domain warp 26
+  blocks. Ground palette: grass/moss/podzol in broad green zones, then coarse dirt/podzol/moss/rooted dirt/gravel,
+  with dark earth/rock patches mixing coarse dirt, gravel, basalt and deepslate; 3-11 block
+  depths are stone/deepslate/tuff/andesite/granite strata. 21 material ids map to vanilla block states.
+- **Ponds/lakes:** `POND_CELL=112`, chance 0.64, jitter ±22, radius tiers 4.2..8.1 (30%), 7.4..11.8 (42%),
+  11.8..14.6 (21%), 14.6..16 (7%), aspect 0.76..1.18, noise-lobed ellipse (`edge` 3/5 harmonics + two noise
+  octaves, clamped 0.66..1.38); water level = min rim - 1, depth 2..4; bed sand/clay/gravel/mud, shallow sand
+  shore (`pondS < 1.075`) and sand/gravel/grass outer band clamped >= water level so no leaks. Ponds avoid
+  higher-priority combined routes and never overlap formations/springs.
+- **Rock-spring waterfalls:** `SPRING_CELL=176`, chance 0.30; mound radius 7.5..12, aspect 0.82..1.18, top basin
+  radius 0.30..0.40 moundR with water at `topY` (`>= base + 7..12`, at least `maxFoot + 5`, `poolWaterY + 4`);
+  inner mound plateau `ms < 0.72` forced to >= `topY` so the basin is sealed. Groove channel along fall direction
+  to `dropStart = 0.90 * moundR` (rock channel filled to topY-1 with water at topY), fall water slot from
+  `dropStart` to `dropEnd = 1.20 * moundR + 0.9` (water column up to topY), flanking rock ribs up to 2.5 blocks
+  beyond the groove from `0.55 * moundR` to `dropEnd`; plunge pool basin radius 4.2..6.1 at
+  `poolDist = moundR * 1.02 + poolR * 0.72`, water level = min rim - 1, depth 2..4, sandy/gravel/clay/mud bed.
+  Probe `PlainsWaterProbe`/`PlainsSpringCross`: pond and basin surface air neighbours 0, low-water leaks 0; the
+  only open water face is the front of the falling slot into the lower plunge pool.
+- **Primitive rock formations:** `FORMATION_CELL=132`, chance 0.42, jitter ±34, `scale = (0.84..1.18) *
+  (0.86 + 0.32 * rugged)`. Four types: (0) pillar cluster - 2-5 elliptical rounded columns with noisy domed tops,
+  blob plinths, 1-2 mushroom table discs, optional blob-chain arch, oval window (through or side pocket) and 1-2
+  shallow side cave cuts; (1) mesa tables - 1-3 trunk columns with tilted mushroom caps, optional double cap and
+  side stub, cave cut; (2) twin-pillar arch cluster - two columns joined by a bowed blob-chain arch, optional cap
+  table, window, caves and optional third pillar; (3) totem fin - thin tall rounded fin with oval window, cave,
+  optional side stub/cap. Primitives are `PRIM_CYL` (rounded domed column), `PRIM_DISC` (tilted rounded slab) and
+  `PRIM_BLOB` (ellipsoid, chained for arches). Visibility spans are smooth-unioned by merging per-column y
+  intervals with a 2-block gap tolerance; low-frequency domain warp (`1.4..2.3` amplitude, two octaves) + 3/5-lobe
+  angular radius + noise-deformed tops/sides keep everything organic rather than geometric. Ellipsoid `Cut`s
+  (lobed, noise-warped) carve oval windows and shallow cave pockets - usually side pockets, not through. Every
+  column is analytic/chunk-safe. Acceptance rejects overlap with ponds/springs globally and, in combined worlds,
+  with higher-priority routes (volcano site/ridge cores, Tundra ridges, plateau footprints) using an 18-block
+  expanded route box so intersecting chunks cannot be claimed by another delegate.
+- **Generator flow (`PlainsChunkGenerator`):** fill terrain from `planColumn` + `terrainMaterial` (y MIN_Y..top),
+  mark every water block for postprocessing; standalone runs `RiverCarver.carveChunk` with `FOREST` banks on its
+  own `RiverField` (terrain = `PlainsField.baseHeight`, density 0.55) and protector `PlainsField.protectedColumn`
+  (pond/spring/formation footprint circles); then `decorateSurface` when `decorateOnBuild`. Combined mode builds
+  with `borderGrid=512, applyRivers=false, decorateOnBuild=false`, shared river density 0.55 inside plains (0.25
+  elsewhere), protector active (now `RiverCarver.protectColumn` skips columns that already hold water/lava above
+  their solid top, so protected pond/spring water is never plugged), then combined surface override, volcano border
+  decor, and `PlainsChunkGenerator.decorateSurface` after override. `getOrigin` scans ±6 chunks for calm column
+  (`!hasRock && pondS < 0 && no water`) on the real field (combined returns (8,8) if none).
+- **Surface decoration:** deterministic hash per column, 4.5% chance: 1.3% thin dark `basalt` stubs 2-4 high (34%
+  chance of a paired neighbor stub, 1-3 high) and the rest mossy boulder piles of mossy cobble/cobble/stone/
+  andesite/tuff/gravel 1-2 high (26% paired neighbor); only on decor ground with air above, skipped over water,
+  and can sit on grass/moss-covered rock formation tops.
+- **`PlainsTreeFeature`:** 50% round blob-crown tree (oak or 22% birch trunk, 45% single-block kink at height >=2,
+  canopy radius 2.35..3.5, ry 1.85..2.6 plus 1-2 side lobes; leaf mix oak/azalea 18%/flowering azalea 8%), 30% tall
+  umbrella tree (7..11 trunk, optional kink, flat tilted ellipsoid canopy radius 3.6..5.15, ry 1.05..1.45 plus
+  1-2 lobes, wavy rim notches), 20% small round tree (3..5 straight trunk, radius 1.75..2.55). All leaves use
+  persistent distance-1 states and only replace air; trunk validates before writing; small-tree base stays at the
+  validated origin column. Max canopy reach from origin is ~12 blocks, inside the 3x3 feature region.
+- **Combined world (7 biomes):** sorted indices `arch_desert=0, extinct_volcano=1, layered_plateau_desert=2,
+  plains=3, redwoods=4, swamp=5, tundra=6`; seed-independent shares: arch 18.91%, extinct_volcano 7.83%, layered
+  16.98%, plains 13.00%, redwoods 14.78%, swamp 14.02%, tundra 14.47%. `AllModBiomesBiomeSource` sets
+  `BiomeBorderField.plainsIndex`; `lowSpecialWeights` writes Plains weight `out[4]` when length >= 5 (all other
+  callers pass `double[4]` and stay unaffected); `CombinedTerrainHeight` adds
+  `(PlainsField.rawCombinedHeight - arch) * w[4]`. Chunk routing priority: volcano site core > Tundra ridge >
+  plateau footprint > volcano ridge core > Plains feature footprint (`PlainsField.combinedFeatureIntersects`) >
+  low-biome route (`tundra`/`extinct_volcano`/`layered_plateau_desert`/`plains`/`redwoods`/`swamp`). Plains
+  features accept centre in low OR full jagged Plains biome and reject higher-route overlaps with an 18-block
+  margin; a chunk intersecting an accepted formation/pond/spring footprint routes to Plains (priority above
+  low-biome routes, below other structure routes), with `delegatePath="plains"`, mirrored in `getBaseColumn`.
+  `applyBorderSurfaceOverride` includes the Plains formula (skips water columns and deep shifts), and combined
+  `decorateSurface` runs after it. Seed16 nearest combined features from origin: formation `(32,-42)` arch type 2,
+  pond `(55,49)`, spring `(96,75)` (topY 77 vs standalone 76 due to smooth height blend). `PlainsRouteProbe`:
+  353 footprint chunks around origin, 201 around `(5712,-3792)`, 750 around `(-8192,6144)` with 0 higher-priority
+  conflicts; 449 pond chunks 0 conflicts; 19600 chunk route queries in 17 ms.
+- **Probe results:** standalone seed16 `PlainsProbe`: 27 sites in ±4 cells (types 1/4/9/13 = pillar/mesa/arch/fin);
+  ±900 step-2 scan: 4158 rock cols, 801 multi-span window/cave cols, max rock top 102 (+32 above ground), 18075
+  pond cols, 24551 water cols, 218 tall waterfall cols. Combined near origin: 18 formations in ±6 cells, 45 ponds
+  in ±12, 4 springs in ±5. `PlainsCheckProbe` (1.96M samples, seeds 16 and 12345): protected-column misses 0,
+  surface leaks 0 standalone and combined. Regression probes with 7 indices: `CombinedSwampProbe 16 -896 912 320`
+  0 leaks, swampChunks=1108, water 8.7%; `PlateauRouteCoverageProbe 16` 3238/3238 routed; `PlateauConflictProbe
+  16` 0 conflicts; `VolcanoCoreShapeProbe 16` missingFullMask=0.
+- **Dedicated-server smoke tests (seed16):**
+  - Standalone `level-type=sonariaworld\:plains`: all `PROBE_OK` - formation rock top `grass_block` at
+    `(19,99,-37)`, body `deepslate` at `(19,96,-37)`, window `air` at `(19,81,-37)`, pond water `(47,67,48)`,
+    clay bed `(50,65,48)`, sand shore `(43,67,47)`, spring top water `(93,76,73)`, plunge pool `(105,68,66)`,
+    fall water `(104,73,70)`, ground palette grass/moss/podzol/coarse dirt/deepslate/basalt/gravel at safe
+    (non-river) coordinates, and `place feature sonariaworld:plains_tree` produced `oak_log` at `(120,71,40)`.
+  - Combined `level-type=sonariaworld\:all_biomes`: all `PROBE_OK` - Plains rock top/body/window, pond water/bed,
+    spring top `(93,77,73)`, pool `(105,65,66)`, fall `(104,74,70)`, placed tree `oak_log`; volcano regression at
+    site `(-929,-917)`: lava `(-939,145,-919)`, hollow air `(-1003,96,-925)`, interior water `(-1003,79,-916)`,
+    calcite `(-895,145,-902)`, pointed dripstone `(-895,144,-902)`, glowstone `(-933,135,-921)`, mangrove wood
+    `(-963,80,-940)`, entrance slabs `tuff_slab` `(-1034,76,-940)` / `polished_blackstone_slab` `(-1034,76,-939)`,
+    ramp slab `blackstone_slab` `(-950,82,-925)`, decor basalt `(-1009,91,-964)`; plateau regression: red sandstone
+    `(229,84,-257)`, smooth sandstone `(228,84,-267)`, foreign-route chunk `(2,-28)` red sandstone `(32,119,-439)`.
+    Datapack `pack_format 81`; no feature-order/registry/chunk errors; worlds removed and `run/server.properties`
+    restored.
+- **Temp probes (uncommitted, `archpreview`):** `PlainsProbe`, `PlainsCombinedProbe`, `PlainsCheckProbe`,
+  `PlainsRouteProbe`, `PlainsWaterProbe`, `PlainsSpringCross`, `PlainsSpringSlice`, `PlainsSmokePoints`,
+  `PlainsChunkRoute`, `PlainsDiag`, `PlainsBorderStats`, `PlainsRejectStats`, `PlainsRegionProbe`,
+  `PlateauForeignPoint`, `PlateauSmokePoints7`, `VolcanoNearest`, `Combined7Findings`, `BiomeCheck`.
+
+## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
 - `ebe975c`, `56a9709`, `9a4f356`, `7b1aa56`, `806dcb8`, `f8158a7`: iterative cup tiers, carving, connectivity,
@@ -1546,3 +1683,10 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   walls with core masks/routing; deterministic surface decor (boulders, basalt stubs, magma/obsidian, dead bushes)
   added in volcano chunks and mixed border chunks; two extra fine biome-border noise octaves. Documented in section
   19 above; verified with analytic probes and dedicated-server standalone + combined block-assertion smoke tests.
+- Added the lush **Plains** biome (`sonariaworld:plains`, 7th dynamic biome): gentle green meadow with internal
+  low-frequency ruggedness family, primitive-sculpted rock formations (rounded columns, mushroom tables, blob
+  arches, totem fins) with smooth-union interval merging, domain warp/lobe/noise deformation, oval windows and
+  shallow cave pockets, sandy ponds/lakes, rock-spring waterfalls with contained top basin/fall/plunge pool, dark
+  basalt stubs + mossy boulder decor, and round/umbrella `plains_tree` trees; combined integration adds `out[4]`
+  Plains terrain weight, footprint chunk routing, border surface override and river protection. Documented in
+  section 20 above; verified by analytic probes and standalone + combined dedicated-server smoke tests.

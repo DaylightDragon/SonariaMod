@@ -127,6 +127,7 @@ public final class LayeredPlateauField {
     private final ArchDesertField.SeedNoise noise;
     private final ArchDesertField landscape;
     private final ArchDesertField palette;
+    private static final ConcurrentHashMap<Long, LayeredPlateauField> COMBINED_QUERY_FIELDS = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<PlateauSite>> siteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Pond>> pondCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Waterfall>> waterfallCache = new ConcurrentHashMap<>();
@@ -369,6 +370,13 @@ public final class LayeredPlateauField {
             }
         }
         return false;
+    }
+
+    /** Cached combined-world footprint query (used by other biome fields to avoid overlapping plateaus). */
+    public static boolean combinedFootprintOverlaps(long seed, int minX, int minZ, int maxX, int maxZ) {
+        LayeredPlateauField field = COMBINED_QUERY_FIELDS.computeIfAbsent(seed,
+            s -> new LayeredPlateauField(s, 512));
+        return field.intersectsFootprint(minX, minZ, maxX, maxZ);
     }
 
     /**

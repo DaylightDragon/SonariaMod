@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class CombinedTerrainHeight {
     private static final ConcurrentHashMap<Long, ArchDesertField> RAW_ARCH = new ConcurrentHashMap<>();
-    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[4]);
+    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[5]);
 
     private CombinedTerrainHeight() {
     }
@@ -43,6 +43,9 @@ public final class CombinedTerrainHeight {
             if (eff > 0.0) {
                 height += (VolcanoField.combinedRawHeight(seed, x, z) - arch) * eff;
             }
+        }
+        if (w.length > 4 && w[4] > 0.0) {
+            height += (PlainsField.rawCombinedHeight(seed, x, z) - arch) * w[4];
         }
         return height;
     }

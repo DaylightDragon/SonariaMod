@@ -184,7 +184,11 @@ public final class SonariaCommands {
                     .then(Commands.literal("volcano")
                         .executes(ctx -> gotoVolcano(ctx.getSource(), 8))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoVolcano(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoVolcano(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("plains")
+                        .executes(ctx -> gotoPlains(ctx.getSource(), 12))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoPlains(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -698,6 +702,36 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest Extinct Volcano center (%.0f, rim y~%d, %.0f), radius=%d. Entrance at (%.0f, %.0f); teleported to the entrance mouth.",
             lm.x(), lm.rimTop(), lm.z(), lm.radius(), ex, ez
+        )), false);
+        return 1;
+    }
+
+    private static int gotoPlains(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        org.daylight.sonariaworld.common.worldgen.PlainsField field =
+            new org.daylight.sonariaworld.common.worldgen.PlainsField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        org.daylight.sonariaworld.common.worldgen.PlainsField.FormationSite site =
+            field.nearestFormation(player.getBlockX(), player.getBlockZ(), radius);
+        if (site == null) {
+            source.sendFailure(Component.literal("No plains rock formation found within " + radius + " grid cells"));
+            return 0;
+        }
+        double angle = 0.65;
+        double distance = site.reach * 1.25 + 11.0;
+        double viewX = site.centerX + Math.cos(angle) * distance;
+        double viewZ = site.centerZ + Math.sin(angle) * distance;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yaw = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, Math.max(ground + 3, 82), viewZ, java.util.Set.of(), yaw, 12.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Plains formation type=%d at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
+            site.type, site.centerX, site.topEstimate, site.centerZ, site.reach, viewX, viewZ
         )), false);
         return 1;
     }
