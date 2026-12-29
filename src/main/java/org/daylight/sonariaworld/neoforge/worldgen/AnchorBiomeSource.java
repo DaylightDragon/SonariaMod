@@ -133,7 +133,8 @@ public final class AnchorBiomeSource extends BiomeSource {
                 this.cachedLookupKey = key;
                 this.cachedModBiomes = cached;
                 int arch = -1, redwoods = -1, tundra = -1, swamp = -1, volcano = -1, layered = -1;
-                int plains = -1, mountains = -1, floating = -1, sea = -1, plainsGrove = -1, plainsHighlands = -1;
+                int plains = -1, mountains = -1, flowerCave = -1, floating = -1, sea = -1, plainsGrove = -1;
+                int plainsHighlands = -1;
                 for (int i = 0; i < cached.size(); i++) {
                     String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
                     switch (path) {
@@ -147,6 +148,7 @@ public final class AnchorBiomeSource extends BiomeSource {
                         case "plains_grove" -> plainsGrove = i;
                         case "plains_highlands" -> plainsHighlands = i;
                         case "mountains" -> mountains = i;
+                        case "flower_cave" -> flowerCave = i;
                         case "floating_islands" -> floating = i;
                         case "sea" -> sea = i;
                         default -> {
@@ -164,6 +166,7 @@ public final class AnchorBiomeSource extends BiomeSource {
                 BiomeBorderField.setLayeredIndex(layered);
                 BiomeBorderField.setPlainsIndex(plains);
                 BiomeBorderField.setMountainsIndex(mountains);
+                BiomeBorderField.setFlowerCaveIndex(flowerCave);
                 BiomeBorderField.setFloatingIslandsIndex(floating);
                 BiomeBorderField.setSeaIndex(sea);
                 BiomeBorderField.setAnchorLayout(AnchorLayout.create(0L));

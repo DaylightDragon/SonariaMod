@@ -197,6 +197,10 @@ public final class SonariaCommands {
                         .executes(ctx -> gotoMountains(ctx.getSource(), 6))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
                             .executes(ctx -> gotoMountains(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("flowercave")
+                        .executes(ctx -> gotoFlowerCave(ctx.getSource(), 6))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoFlowerCave(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
                     .then(Commands.literal("floating")
                         .executes(ctx -> gotoFloating(ctx.getSource(), 8))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
@@ -213,7 +217,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano|plains|plainsbig|mountains|floating|reef [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano|plains|plainsbig|mountains|flowercave|floating|reef [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -808,6 +812,37 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest Mountains massif type=%d at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
             site.type, site.centerX, site.topEstimate, site.centerZ, site.reach, viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoFlowerCave(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        org.daylight.sonariaworld.common.worldgen.FlowerCaveField field =
+            new org.daylight.sonariaworld.common.worldgen.FlowerCaveField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        org.daylight.sonariaworld.common.worldgen.FlowerCaveField.Complex complex =
+            field.nearestComplex(player.getBlockX(), player.getBlockZ(), radius);
+        if (complex == null) {
+            source.sendFailure(Component.literal("No Flower Cave complex found within " + radius + " complex cells"));
+            return 0;
+        }
+        double angle = 0.78;
+        double distance = complex.reach() * 1.08 + 12.0;
+        double viewX = complex.centerX - Math.cos(angle) * distance;
+        double viewZ = complex.centerZ - Math.sin(angle) * distance;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yaw = (float) Math.toDegrees(Math.atan2(complex.centerZ - viewZ, complex.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, Math.max(ground + 10, complex.topEstimate + 8), viewZ,
+            java.util.Set.of(), yaw, 16.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Flower Cave complex at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
+            complex.centerX, complex.topEstimate, complex.centerZ, complex.reach(), viewX, viewZ
         )), false);
         return 1;
     }

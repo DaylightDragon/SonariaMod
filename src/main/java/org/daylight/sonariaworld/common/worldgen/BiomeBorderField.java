@@ -55,12 +55,14 @@ public final class BiomeBorderField {
     private static final double SWAMP_CENTER_RADIUS = 0.670;
     private static final double TUNDRA_CENTER_RADIUS = 0.699;
     private static final double MOUNTAINS_CENTER_RADIUS = 0.703;
+    private static final double FLOWER_CAVE_CENTER_RADIUS = 0.590;
     private static final double SEA_A_RADIUS = 0.645;
     private static final double SEA_B_RADIUS = 0.700;
     private static final double SEA_C_RADIUS = 0.739;
     private static final int SLOT_ARCH = 0;
     private static final int SLOT_VOLCANO = 1;
     private static final int SLOT_LAYERED = 2;
+    private static final int SLOT_FLOWER_CAVE = 3;
     private static final int SLOT_PLAINS = 4;
     private static final int SLOT_REDWOODS = 5;
     private static final int SLOT_SEA_A = 6;
@@ -96,6 +98,7 @@ public final class BiomeBorderField {
     private static volatile int layeredIndex = -1;
     private static volatile int plainsIndex = -1;
     private static volatile int mountainsIndex = -1;
+    private static volatile int flowerCaveIndex = -1;
     private static volatile int floatingIslandsIndex = -1;
     private static volatile int seaIndex = -1;
     private static volatile AnchorLayout anchorLayout;
@@ -196,6 +199,15 @@ public final class BiomeBorderField {
         return mountainsIndex;
     }
 
+    public static void setFlowerCaveIndex(int index) {
+        flowerCaveIndex = index;
+        invalidateLayout();
+    }
+
+    public static int flowerCaveIndex() {
+        return flowerCaveIndex;
+    }
+
     public static void setFloatingIslandsIndex(int index) {
         floatingIslandsIndex = index;
         invalidateLayout();
@@ -269,8 +281,8 @@ public final class BiomeBorderField {
 
     private static boolean isSpecialIndex(int i) {
         return i == redwoodsIndex || i == tundraIndex || i == swampIndex || i == volcanoIndex
-            || i == layeredIndex || i == plainsIndex || i == mountainsIndex || i == floatingIslandsIndex
-            || (seaIndex >= 0 && i == seaIndex);
+            || i == layeredIndex || i == plainsIndex || i == mountainsIndex || i == flowerCaveIndex
+            || i == floatingIslandsIndex || (seaIndex >= 0 && i == seaIndex);
     }
 
     static int groupForOwner(int owner) {
@@ -282,6 +294,7 @@ public final class BiomeBorderField {
         if (owner == plainsIndex) return 4;
         if (owner == mountainsIndex) return 5;
         if (isOceanOwner(owner)) return 6;
+        if (owner == flowerCaveIndex) return 7;
         return -1;
     }
 
@@ -317,6 +330,7 @@ public final class BiomeBorderField {
                 }
                 addKnown(centers, owners, volcanoIndex, count, SLOT_VOLCANO, VOLCANO_CENTER_RADIUS);
                 addKnown(centers, owners, layeredIndex, count, SLOT_LAYERED, LAYERED_CENTER_RADIUS);
+                addKnown(centers, owners, flowerCaveIndex, count, SLOT_FLOWER_CAVE, FLOWER_CAVE_CENTER_RADIUS);
                 addKnown(centers, owners, plainsIndex, count, SLOT_PLAINS, PLAINS_CENTER_RADIUS);
                 addKnown(centers, owners, redwoodsIndex, count, SLOT_REDWOODS, REDWOODS_CENTER_RADIUS);
                 addKnown(centers, owners, floatingIslandsIndex, count, SLOT_SEA_A, SEA_A_RADIUS);
@@ -327,12 +341,21 @@ public final class BiomeBorderField {
                 addKnown(centers, owners, floatingIslandsIndex, count, SLOT_SEA_C, SEA_C_RADIUS);
                 // Future/unknown biome indices occupy the reserved free slots without moving any existing centre.
                 int extra = 0;
+                int freePtr = 0;
                 for (int i = 0; i < count; i++) {
                     if (i == usedArch || isSpecialIndex(i)) {
                         continue;
                     }
-                    double slot = extra < FREE_SLOTS.length ? FREE_SLOTS[extra]
-                        : 15.0 + (extra - FREE_SLOTS.length + 1) * 0.37;
+                    double slot;
+                    if (freePtr < FREE_SLOTS.length) {
+                        while (freePtr < FREE_SLOTS.length && flowerCaveIndex >= 0
+                            && FREE_SLOTS[freePtr] == SLOT_FLOWER_CAVE) {
+                            freePtr++;
+                        }
+                        slot = freePtr < FREE_SLOTS.length ? FREE_SLOTS[freePtr++] : 15.0 + extra * 0.37;
+                    } else {
+                        slot = 15.0 + (extra - FREE_SLOTS.length + 1) * 0.37;
+                    }
                     addSlotCenter(centers, owners, i, slot, CENTER_RADIUS);
                     extra++;
                 }
@@ -384,7 +407,8 @@ public final class BiomeBorderField {
      * Smooth 0..1 combined terrain blend weights in one low-frequency climate evaluation:
      * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}, {@code out[2] = Swamp weight},
      * {@code out[3] = Volcano weight}, {@code out[4] = Plains weight (length >= 5)},
-     * {@code out[5] = Mountains weight (length >= 6)}, {@code out[6] = Floating Islands ocean weight (length >= 7)}.
+     * {@code out[5] = Mountains weight (length >= 6)}, {@code out[6] = Floating Islands ocean weight (length >= 7)},
+     * {@code out[7] = Flower Cave weight (length >= 8)}.
      * At most one nonzero group; ocean weight uses real-block distance to the nearest Voronoi border of the current
      * sea centre (minimum over all other centres) over a uniform 110-block coast ramp.
      */
@@ -396,6 +420,7 @@ public final class BiomeBorderField {
         if (out.length > 4) out[4] = 0.0;
         if (out.length > 5) out[5] = 0.0;
         if (out.length > 6) out[6] = 0.0;
+        if (out.length > 7) out[7] = 0.0;
         if (biomeCount <= 1) {
             return;
         }

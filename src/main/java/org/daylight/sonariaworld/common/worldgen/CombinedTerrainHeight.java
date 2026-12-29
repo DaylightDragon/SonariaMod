@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class CombinedTerrainHeight {
     private static final ConcurrentHashMap<Long, ArchDesertField> RAW_ARCH = new ConcurrentHashMap<>();
-    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[7]);
+    private static final ThreadLocal<double[]> WEIGHTS = ThreadLocal.withInitial(() -> new double[8]);
 
     private CombinedTerrainHeight() {
     }
@@ -54,6 +54,9 @@ public final class CombinedTerrainHeight {
             // Floating Islands biome is a real ocean: the shared terrain height sinks to its sea floor over a wide
             // dedicated coastal blend and the combined generator floods any column below sea level.
             height += (FloatingIslandsField.rawCombinedHeight(seed, x, z) - arch) * w[6];
+        }
+        if (w.length > 7 && w[7] > 0.0) {
+            height += (FlowerCaveField.rawCombinedHeight(seed, x, z) - arch) * w[7];
         }
         return height;
     }

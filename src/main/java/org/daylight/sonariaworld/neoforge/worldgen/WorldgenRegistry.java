@@ -29,6 +29,7 @@ public final class WorldgenRegistry {
         CHUNK_GENERATORS.register("extinct_volcano", () -> VolcanoChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("plains", () -> PlainsChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("mountains", () -> MountainsChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("flower_cave", () -> FlowerCaveChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("floating_islands", () -> FloatingIslandsChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("all_biomes", () -> CombinedSonariaChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("anchors", () -> AnchorSonariaChunkGenerator.CODEC);

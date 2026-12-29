@@ -14,7 +14,7 @@ import java.util.Set;
  */
 public final class AnchorLayout {
     public enum Kind {
-        ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, SEA
+        ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, FLOWER_CAVE, SEA
     }
 
     /** Default radius of the circular world region (diameter 2000 blocks). */
@@ -97,14 +97,15 @@ public final class AnchorLayout {
         {Kind.ARCH, 700.0, -360.0},
         {Kind.ARCH, 690.0, 60.0},
         {Kind.ARCH, 380.0, 150.0},
-        // Lower-right placeholder for the not-yet-made biome (uses Redwoods palette for now).
-        {Kind.REDWOODS, 680.0, 300.0}
+        // Lower-right: Flower Cave complex in its own biome (replaces the earlier placeholder).
+        {Kind.FLOWER_CAVE, 680.0, 300.0}
     };
 
-    private static final int FORCED_KIND_COUNT = 6;
+    private static final int FORCED_KIND_COUNT = 7;
     private static final double[] FORCED_CELL_SIZES = {
         MountainsField.MASSIF_CELL, 380.0, LayeredPlateauField.PLATEAU_CELL,
-        FloatingIslandsField.ISLAND_CELL, TundraField.RIDGE_CELL, PlainsField.MEGA_CELL
+        FloatingIslandsField.ISLAND_CELL, TundraField.RIDGE_CELL, PlainsField.MEGA_CELL,
+        FlowerCaveField.COMPLEX_CELL
     };
 
     private final long seed;
@@ -346,6 +347,7 @@ public final class AnchorLayout {
             case REDWOODS -> BiomeBorderField.redwoodsIndex();
             case SWAMP -> BiomeBorderField.swampIndex();
             case TUNDRA -> BiomeBorderField.tundraIndex();
+            case FLOWER_CAVE -> BiomeBorderField.flowerCaveIndex();
             case SEA -> BiomeBorderField.seaIndex();
         };
     }
@@ -627,6 +629,7 @@ public final class AnchorLayout {
     public static final int FORCE_FLOATING = 8;
     public static final int FORCE_TUNDRA = 16;
     public static final int FORCE_PLAINS = 32;
+    public static final int FORCE_FLOWER_CAVE = 64;
 
     private static int forcedKindIndex(int kindMask) {
         return switch (kindMask) {
@@ -636,6 +639,7 @@ public final class AnchorLayout {
             case FORCE_FLOATING -> 3;
             case FORCE_TUNDRA -> 4;
             case FORCE_PLAINS -> 5;
+            case FORCE_FLOWER_CAVE -> 6;
             default -> -1;
         };
     }
@@ -646,6 +650,7 @@ public final class AnchorLayout {
         if (biomeIndex == BiomeBorderField.layeredIndex()) return FORCE_LAYERED;
         if (biomeIndex == BiomeBorderField.floatingIslandsIndex()) return FORCE_FLOATING;
         if (biomeIndex == BiomeBorderField.tundraIndex()) return FORCE_TUNDRA;
+        if (biomeIndex == BiomeBorderField.flowerCaveIndex()) return FORCE_FLOWER_CAVE;
         return 0;
     }
 
@@ -672,6 +677,10 @@ public final class AnchorLayout {
 
     public double[] forcedPlains(double cellSize, long cellX, long cellZ) {
         return forcedForCell(FORCE_PLAINS, cellSize, cellX, cellZ);
+    }
+
+    public double[] forcedFlowerCave(long cellSize, long cellX, long cellZ) {
+        return forcedForCell(FORCE_FLOWER_CAVE, cellSize, cellX, cellZ);
     }
 
     /** Jittered anchor centers of a given owner kind, for diagnostics and forced feature probes. */

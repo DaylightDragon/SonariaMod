@@ -855,5 +855,28 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   all_biomes smoke (`smoke_nine_c14`) all PROBE_OK; Tundra
   cut probe continuous across x=0 for bug seed/radius600; `HighlandProbe` seed16 radius300 highland rock31.0%.
   Full details docs/WORLDGEN.md 20.8-20.10.
+- **Flower Cave biome (`sonariaworld:flower_cave`, added latest):** `FlowerCaveField` + `FlowerCaveChunkGenerator`
+  + biome/preset JSON/lang, registry codec, normal.json entry after anchors, command `/sonaria worldgen flowercave
+  [cellRadius]`. Analytic complex grid `COMPLEX_CELL=256` chance 0.72 (+ forced anchor Kind.FLOWER_CAVE replacing the
+  old lower-right Redwoods placeholder at `(680,300)`): main dome rx 22-24.8s/rz 19.5-22.3s top 24-27.2s wall
+  max(2.7,3.6s), 2-3 distinct satellite domes joined by solid connector bridges + arched walk-through corridors
+  (radius max(2.85,3.40s), height max(5.0,5.95s)), 4-6 leaning exterior columns, apron courtyard, arched main entrance
+  (radius max(2.95,3.55s)); windows/roof oculi + organic 3D-noise shell holes; hollow chambers with flat second-floor
+  stone plate at `secondFloorY=floorY+max(7,round(9s))` (excludes stairwell `stairOuterR+0.02` and pond atrium),
+  two-turn 0.5-block spiral stair around central pillar (slab tops), sunken pond, 42% waterfall shaft from roof
+  into pond, shallow lagoon (`entranceAngle+0.68`, radii ~17.5-22s x 14.5-18.5s) with 6-8 reef spires + global reef
+  grid `REEF_CELL=88` chance .42. Decor sites (up to 48/complex): giant concrete/glass star flowers, palm-like
+  dark-oak/azalea trees, purple amethyst/purpur/glass spires, giant red/brown mushrooms, hanging roots/lights, small
+  interior plants. Release terrain ~meadow 70; forced scale max(featureScale,1.05)*0.94..1.08, natural max(.76).
+  Combined: BiomeBorderField slot 3 radius .590 group 7 (`out[7]`), weights array length 8, combined routing priority
+  after mountains before ocean (`flowerCaveRouteCache`), river protect, surface palette; `all_biomes` now 10 biomes
+  indices arch0 volcano1 floating2 flower3 layered4 mountains5 plains6 redwoods7 swamp8 tundra9; anchor biome source
+  13 biomes flower=3. Dedicated-server smokes seed16 all PROBE_OK: standalone 17 checks, combined 18, anchor default
+  old 20 + flower 19 (waterfall `(200,93,81)`), anchor radius200 custom preset structural checks, legacy combined
+  `combined_nine` 27; offline `FlowerBatch` 8 seeds x radii 200/300/600 + combined/standalone OK, `FlowerCheck`
+  seed16 anchor 0 water leaks, 698/698 second-floor columns reachable, entrance 25/25. Full details
+  docs/WORLDGEN.md 20.11. Temp tools: `FlowerProbe`, `FlowerCheck`, `FlowerBatch`, `FlowerSmokeFind`,
+  `FlowerVoxelRender`, `FlowerSlices`, smoke packs `flower_standalone`, `flower_combined`, `anchor_smoke_flower`,
+  `anchor_smoke_r200_flower`; reference images extracted locally to temp `flower_refs` (never commit).
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.
