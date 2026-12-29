@@ -2285,15 +2285,15 @@ Supersedes the radius/feature-size notes in 20.8:
   `(97,142,-121)` and highland biome point `(47,-210)`; custom radius200 smoke (`anchor_smoke_r200`, 15 checks) passes
   with updated floating point `(57,119,-83)`; combined `all_biomes` smoke (`smoke_nine_c14`) still all `PROBE_OK`.
 
-### 20.11 Flower Cave biome (new, latest)
+### 20.11 Flower Cave biome (geometry, palette and integration)
 
 - **New standalone biome / preset / generator:** `sonariaworld:flower_cave` (`FlowerCaveField` +
   `FlowerCaveChunkGenerator`, `biome/flower_cave.json`, `world_preset/flower_cave.json`, lang keys, registry codec,
   `/sonaria worldgen flowercave [cellRadius]`), inserted after `anchors` in `normal.json`. Lush teal-green meadow base
   height (~70 + rolling hills) reusing the exact plains/mountains feature order (cycle-safe).
 - **2x larger, elongated and organic complexes (`FlowerCaveField`):** `COMPLEX_CELL=352`, `COMPLEX_CHANCE=0.86`,
-  jitter +/-24; `scale = 2.0 * featureScale * (0.94..1.08)` where natural `featureScale=max(raw,0.76)` and the forced
-  anchor uses `forcedBase=clamp(raw*3.33, 0.66, 1.05)` (radius200 ~1.26, radius300 ~1.9, radius600 ~2.0). Main dome is
+  jitter +/-24; natural worlds use `scale = 2.0 * max(rawFeatureScale,0.76) * (0.94..1.08)` (the forced anchor scale is
+  fitted to the available biome space, see 20.12). Main dome is
   visibly elongated/rotated: `rx=(24.5..27.5)s`, `rz=(17..19.5)s`, long axis = entranceAngle +/-0.30 rad; 2-3 satellite
   domes are elongated/rotated tangentially (`rx=(12..15.2)s`, `rz=(8.5..10.7)s`, angle = radial+90 deg +/-0.55), placed
   at `(mainDirR + avgSatR)*(0.90..0.99)`; all dome boundaries use rotated ellipse coordinates plus stronger 3/5-lobe and
@@ -2337,28 +2337,84 @@ Supersedes the radius/feature-size notes in 20.8:
   `out[7]` weight (array length 8), `CombinedTerrainHeight` blend, routing priority after mountains before ocean.
   `COMPLEX_CELL=352` gives 57 cells with centers in flower biome in +/-4k domain; combined seed16 nearest complex
   `(1217,517)` scale1.94, `FlowerBatch` combined seed16/12345 + standalone all OK.
-- **Anchor World:** placeholder now `AnchorLayout.Kind.FLOWER_CAVE` at `(680,300)` with one forced complex; old
-  lower-right Arch site `(690,60)` changed to `FLOWER_CAVE_EXTRA` and appended extras at `(470,380)`, `(820,160)`,
-  `(600,560)` (per-site force masks; extras enlarge biome only, not forced landmarks). Anchor flower biome share rose to
-  **14.7% land** at radii 200/300/600 with bbox `[39..288, -58..230]` at radius300; forced complex center ~`(205,89)`,
-  scale ~1.9, reach ~141, top ~120 (2x bigger than before), lakes/lakes1 still dry Arch and all other forced landmarks
-  intact (AnchorRadiusProbe old checks pass; only B-extra sites aren't forced). Default radius300 old 20 anchor smoke
-  checks + 18 flower checks pass; custom radius200 scale ~1.26 keeps footprint proportionally smaller.
-- **Mountains biome shrunk to one-mountain scale:** `BiomeBorderField.MOUNTAINS_CENTER_RADIUS` changed .703 -> **.780**
-  (world share ~10.7% -> **4.01%**). In `MountainsField`, when `borderGrid>0` (combined/anchor): natural massifs only
-  generate in every second grid cell (`cellX` and `cellZ` even -> 600-block spacing, chance 0.90), natural combined
-  massif scale x1.14, combined crag chance .16 (was .60); standalone `borderGrid==0` mountains world unchanged
-  (`MASSIF_CELL=300`, chance .84, crags .60). Probe: massifs in 60x60 cells dropped 75 -> 10, crags 153 -> 38.
-  Forced anchor mountain bypasses the coarse gate and keeps its 1.30x boost.
-- **Verified (seed16):** offline `FlowerCheck`: entrance 25/25 clear/floor solid, water leaks 0, flood reaches main +
-  satellites + upper floor (2532/2532 second-floor columns reachable, 414 stair states, 207 stair columns), roof
-  openings 54 columns; `FlowerBatch` 8 seeds x radii 200/300/600 + combined seed16/12345 + standalone all OK
-  (FAILURES=0). Dedicated-server smokes (point forceload patches, schedule 600t): standalone `flower_standalone` 18
-  checks all PROBE_OK; combined `flower_combined` 19 checks all PROBE_OK; Anchor `anchor_smoke_flower` 20 legacy checks
-  + 18 flower checks all PROBE_OK; offline `FlowerBatch` anchor radius200 checks also pass. Temp tools: `FlowerProbe`, `FlowerCheck`,
-  `FlowerBatch`, `FlowerSmokeFind`, `FlowerVoxelRender`, `FlowerSlices`, `FlowerAnchorArea`, `FlowerCombinedStats`,
-  `MountainsPatchProbe`, `FlowerLakeCheck`, `FlowerDebugTunnel`; reference images extracted to temp `flower_refs`
-  (not committed).
+- **Anchor World (updated in 20.12):** `Kind.FLOWER_CAVE` stays forced at `(680,300)`; the former lower-right Arch site
+  `(690,60)` is restored as `Kind.ARCH` and the three `FLOWER_CAVE_EXTRA` sites moved to `(500,430)`, `(840,220)`,
+  `(600,580)` so Flower Cave hugs the lower-right coast without overlapping the Arch lakes/desert. Seed16 radius300:
+  Flower share ~8.8% of the circle (~10.7% land), bbox `[56..284,-8..234]`, forced complex centered ~`(171,133)`,
+  scale ~0.88, reach ~75, top ~94, actual footprint maxR ~52 with purity 1.000; Arch share ~10.9%. See 20.12 for
+  power-diagram biases, physical-clearance fitting and new lake carving.
+- **World-type rule restored for Mountains (see 20.12):** the temporary global shrink (`MOUNTAINS_CENTER_RADIUS=.780`,
+  even/even massif gate, chance .90, crags .16, combined scale x1.14) was reverted. `MOUNTAINS_CENTER_RADIUS` is back
+  to `.703`; `MountainsField` uses `MASSIF_CHANCE=.84`, `CRAG_CHANCE=.60` and normal scale in `all_biomes` and
+  standalone (huge biomes host many structures: `MountainsPatchProbe` 60x60 cells -> 282 massifs, 394 crags, share
+  9.83%). Only anchor worlds (`BiomeBorderField.isAnchorWorld()`) suppress natural massifs/crags and fit one big
+  forced massif into the Mountains region.
+- **Verified (seed16, final after 20.12 fit/lakes):** offline `FlowerCheck` anchor r300: entrance 25/25 clear/floor
+  solid, water leaks 0, second floor 554/554 columns reachable (58 stair states), flood reaches main/satellites/upper
+  floor; `FlowerBatch` combined seed16/12345 and standalone OK, anchor r300/r600 OK (minimum r200 shrinks the fitted
+  forced cave to scale ~0.53 and second floor 16-39 columns, so its fixed >=40-column assertion flags 4 seeds;
+  entrance/stairs/0-leak checks still pass). Dedicated-server point-forceload smokes (schedule 600t): standalone
+  `flower_standalone` 18 checks all PROBE_OK; combined `flower_combined` 19 checks all PROBE_OK; Anchor
+  `anchor_smoke_flower` 20 regenerated legacy checks + 18 flower checks all PROBE_OK (38/38, no errors/warnings).
+  Temp tools: `FlowerProbe`, `FlowerCheck`, `FlowerBatch`, `FlowerSmokeFind`, `FlowerVoxelRender`, `FlowerSlices`,
+  `FlowerAnchorArea`, `FlowerCombinedStats`, `MountainsPatchProbe`, `FlowerLakeCheck`, `FlowerDebugTunnel`,
+  `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorRadiusProbe`, `AnchorLakeMap`, `AnchorLandmarkFit`; reference
+  images extracted to temp `flower_refs` (not committed).
+
+### 20.12 Anchor World constrained-landmark fit, world-type structures and lakes (latest)
+
+- **World-type rule:** constrained anchor biomes (Mountains, Layered Plateau, Flower Cave) host exactly one fitted
+  landmark each, while the same biomes in huge `all_biomes`/standalone worlds keep their normal dense grids (Flower
+  Cave `COMPLEX_CHANCE=.86` x2 complexes, Layered Plateau `PLATEAU_CHANCE=.68`, Mountains `MASSIF_CHANCE=.84` +
+  `CRAG_CHANCE=.60`). Anchor worlds suppress natural extra Mountains/Layered/Flower structures (non-forced cells return
+  null), leaving one forced landmark per region.
+- **Anchor layout / power diagram (`AnchorLayout`):** fixed reference sites + seed jitter now use additive
+  power-diagram biases in canonical radius-1000 units squared: `BIAS_ARCH=-6000`, `BIAS_FLOATING=3500`,
+  `BIAS_LAYERED=34000`, `BIAS_MOUNTAINS=24000`, `BIAS_FLOWER=10000`, `BIAS_FLOWER_EXTRA=3000`,
+  `BIAS_REDWOODS=-3000` (others 0). `nearest`/`ownerMargin`/non-ocean fallback evaluate `d^2 - bias` (pair
+  normalization unchanged). Arch site `(690,60)` restored; Flower extras `(500,430)`, `(840,220)`, `(600,580)`.
+  Seed16 r300 sampled-circle shares: arch 10.87, volcano 3.68, floating 2.41, flower 8.83, layered 3.61,
+  mountains 2.70, plains 12.41, redwoods 19.33, sea 17.47, swamp 6.82, tundra 11.87 (sub-biome names excluded).
+- **Physical clearance & fitted centres:** `AnchorLayout.refineForcedCenter` searches up to `190*scale` blocks inside
+  the owner biome: coarse 11x11 lattice uses 24-ray clearance (step cap/28); 8 best candidates are re-evaluated with
+  48 rays at 1-block step; a 4-level halving hill climb (36 rays/1.25 step) refines the winner. `fitRadius(x,z) =
+  physicalClearance(owner,x,z,48,1.0) - 1.5` ray-marches real block-space `biomeIndexAt` including the ragged warp
+  (the old warped-space `borderDistance` overestimated clearance by 10-30 blocks at r300).
+- **Layered Plateau anchor fit (`LayeredPlateauField.computeAnchorSite`):** tries radii `avail * {1.05,0.98,0.91,
+  0.84,0.77,0.70,0.63,0.56,0.50,0.44,0.39,0.34,0.30,0.26,0.22}` largest-first with deterministic per-attempt shape
+  RNG; `buildPlateauSite(..., compact=true)` uses compact shoulder satellites (`dist=0.28..0.50r`,
+  `sRadius=0.28..0.48r`, aspect 0.78..1.14) and short rim tunnels (`maxLength=0.80r+5` instead of `1.55r+16`); terraces
+  get 4-5 levels and `step=round(4.0+0.085*r+1.5*roll)`. `anchorFootprintFits` samples the actual warped terrace
+  footprint on a 2-block grid + rim tunnel centerline/mouth + 2-block boundary owner margin; measured
+  `anchorReach=maxR+4` is stored on `PlateauSite` and used by `intersectsFootprint` for tighter chunk routing (natural
+  plateaus keep old `reach`). Seed16 r300: centre `(171.8,-157.9)`, avail 35.5, radius 27.3, 4 levels, step 7, top
+  107, actual maxR 35.1, purity 1.000; seed504 radius 31.3 / 5 levels / top 117; seed777 radius 28.5 / top 102.
+- **Mountains anchor fit (`MountainsField.computeAnchorMassif`):** tries two deterministic shapes per scale step
+  `avail*factor/70*roll*rugged` (factors 1.70 down to 0.19) with `anchorMassifFits` sampling actual `PrimitiveSculpt`
+  rock columns on a 2-block grid + 2-block owner margin. Accepted sites use measured `reach=maxR+4` and store a
+  block-grid footprint mask (`Site.footprintMask/fpOriginX/Z/fpStep`) used by `featureIntersects` for accurate
+  box/chunk routing, so the large massif never steals floating-island chunks. `computeCrag` returns null in anchor
+  worlds. Seed16 r300: centre `(131.6,-70.7)`, avail 29.0, reach 31.0, top 128, maxR 27.1, purity 1.000; seed777
+  reach 42.2/top 179; seed99 reach 38.7/top 155; all 8 test seeds r300 purity 1.000.
+- **Flower Cave anchor fit (`FlowerCaveField.computeComplex`):** forced scale is fitted
+  `clamp(avail*0.94/61, 0.55, 2.30) * (0.96..1.02)` (natural worlds keep x2 scale); centre is refined physically.
+  Seed16 r300: centre `(170.7,133.2)`, avail 58.7, scale 0.88, reach 74.8, footprint maxR 52.3, purity 1.000 (no
+  Arch overlap). At minimum r200 region avail 32-39 gives scale ~0.53 / footprint maxR 28-31 (pure, small interior).
+- **Lakes (`AnchorLayout.BASE_LAKES`, `AnchorFeatureCarver.carveLake`):** base radii enlarged to `(44,35)` and
+  `(46,36)` canonical (seed16 r300: lake1 rx 13.2/rz 10.5 waterY 67; lake2 rx 13.8/rz 10.8 waterY 75). Two extra
+  Arch-owner protect sites (`LAKE_PROTECT_BIAS=19000*s^2`) keep lake cells Arch (outer 1.9x apron tips touch a
+  neighbour in 3/16 seed-lake combos, 234-239/240 ring samples Arch). `carveLake` uses organic 3/5/8-lobe shoreline,
+  water level `min(centerTop-1, floor(rimAvg)-1)` from 24 rim samples at 1.28 radii, basin depth `1+round(4.6*(1-s)^0.78)`
+  (1-6 blocks), flush shoreline block at `waterY`, and smooth bank blending from `waterY` to natural terrain over
+  s=1.0..1.85 (removes the old raised ring/cliff over low dunes). Landmark protection (`top > natural+5`) unchanged.
+- **Verification (final):** `AnchorRadiusProbe` 15/15 for 8 seeds at radii 200/250/300 and seed16 radius 400;
+  `AnchorFootprintPurity` seeds 16/12345/99/7/1/42/777/504... radius300 all purity 1.000 (plus seed16 r200/r600);
+  `AnchorLakeSeeds` 16 seed-lake combos x 3 radii core/rim pure; `AnchorPtsGen` regenerated anchor smoke points
+  (plains1/2, mountain `(126,121,-80)`, volcano `(-192,95,-27)`, plateau `(152,104,-159)`, floating `(96,141,-127)`,
+  lakes y67/y75, river `(21,74,8)`, `plains_grove (-23,-55)`, `plains (-26,-86)`, `plains_highlands (-29,-96)`);
+  dedicated-server Anchor smoke 20 legacy + 18 flower checks all PROBE_OK, standalone 18/18 and combined 19/19 all
+  PROBE_OK. New temp tools: `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorLakeMap`, `AnchorLandmarkFit`,
+  `OverlapProbe`, `FloatingFixProbe`, `FloatingSiteProbe`, `SeaCheck`.
 
 ## 21. Change history highlights (worldgen)
 

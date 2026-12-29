@@ -103,7 +103,32 @@ public final class MountainsField {
         for (int cx = mcx0; cx <= mcx1; cx++) {
             for (int cz = mcz0; cz <= mcz1; cz++) {
                 Site site = this.massifAt(cx, cz);
-                if (site != null && circleOverlapsBox(site.centerX, site.centerZ, site.reach + 2.0,
+                if (site == null) {
+                    continue;
+                }
+                if (site.footprintMask != null) {
+                    // Sampled rock footprint: each hit sample can extend ~step blocks around its cell centre.
+                    int pad = site.fpStep + 1;
+                    int gx0 = Math.floorDiv(minX - pad - site.fpOriginX, site.fpStep) - 1;
+                    int gx1 = Math.floorDiv(maxX + pad - site.fpOriginX, site.fpStep) + 1;
+                    int gz0 = Math.floorDiv(minZ - pad - site.fpOriginZ, site.fpStep) - 1;
+                    int gz1 = Math.floorDiv(maxZ + pad - site.fpOriginZ, site.fpStep) + 1;
+                    for (int gx = Math.max(0, gx0); gx <= Math.min(site.fpCols - 1, gx1); gx++) {
+                        int bx = site.fpOriginX + gx * site.fpStep;
+                        if (bx + pad < minX || bx - pad > maxX) {
+                            continue;
+                        }
+                        for (int gz = Math.max(0, gz0); gz <= Math.min(site.fpRows - 1, gz1); gz++) {
+                            int bz = site.fpOriginZ + gz * site.fpStep;
+                            if (bz + pad < minZ || bz - pad > maxZ) {
+                                continue;
+                            }
+                            if (site.footprintMask[gx * site.fpRows + gz]) {
+                                return true;
+                            }
+                        }
+                    }
+                } else if (circleOverlapsBox(site.centerX, site.centerZ, site.reach + 2.0,
                     minX, minZ, maxX, maxZ)) {
                     return true;
                 }
@@ -189,6 +214,13 @@ public final class MountainsField {
         final double wxPhase;
         final double wzPhase;
         final double warpAmp;
+        /** Coarse sampled rock-footprint mask for fitted anchor-world landmarks (null for natural sites). */
+        int fpOriginX;
+        int fpOriginZ;
+        int fpStep;
+        int fpCols;
+        int fpRows;
+        boolean[] footprintMask;
 
         Site(long cellX, long cellZ, double centerX, double centerZ, int type, boolean massif, double reach,
              int topEstimate, PrimitiveSculpt.Prim[] prims, PrimitiveSculpt.Cut[] cuts,
@@ -240,18 +272,13 @@ public final class MountainsField {
         AnchorLayout anchor = BiomeBorderField.anchorLayout();
         double[] forced = anchor == null ? null : anchor.forcedMountains(MASSIF_CELL, cellX, cellZ);
         if (forced == null) {
-            if (this.borderGrid > 0) {
-                // In the combined / anchor worlds a Mountains biome should host one substantial mountain, not a
-                // continuous mountain field: only every second grid cell (600-block spacing) can hold a massif.
-                if (Math.floorMod(cellX, 2L) != 0 || Math.floorMod(cellZ, 2L) != 0) {
-                    return null;
-                }
-                if (rng.nextDouble() > 0.90) {
-                    return null;
-                }
-            } else if (rng.nextDouble() > MASSIF_CHANCE) {
+            // In the constrained anchor world only the single guaranteed anchor mountain exists per region;
+            // in huge combined/standalone biomes natural mountains keep their full grid density.
+            if (BiomeBorderField.isAnchorWorld() || rng.nextDouble() > MASSIF_CHANCE) {
                 return null;
             }
+        } else if (BiomeBorderField.isAnchorWorld()) {
+            return this.computeAnchorMassif(cellX, cellZ, forced, anchor);
         }
         for (int attempt = 0; attempt < 10; attempt++) {
             double cx = forced != null ? forced[0]
@@ -264,8 +291,7 @@ public final class MountainsField {
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             double rugged = this.ruggedness(cx, cz);
             double featureScale = AnchorLayout.featureScale()
-                * (forced != null ? AnchorLayout.forcedLandmarkBoost()
-                    : (this.borderGrid > 0 ? 1.14 : 1.0));
+                * (forced != null ? AnchorLayout.forcedLandmarkBoost() : 1.0);
             double scale = (0.92 + rng.nextDouble() * 0.42) * (0.92 + 0.20 * rugged) * featureScale;
             int type = rng.nextInt(4);
             double preReach = 95.0 * scale;
@@ -297,10 +323,151 @@ public final class MountainsField {
         return null;
     }
 
+    /**
+     * Fits one grand mountain massif into the constrained anchor-world Mountains region: tries progressively
+     * smaller scales (largest first) with deterministic per-attempt shapes and keeps the largest candidate whose
+     * actual sculpted rock footprint (plus a small border margin) stays inside the biome owner.
+     */
+    private Site computeAnchorMassif(long cellX, long cellZ, double[] forced, AnchorLayout anchor) {
+        double cx = forced[0];
+        double cz = forced[1];
+        if (this.borderGrid > 0 && !this.centerInMountainsBiome(cx, cz)) {
+            return null;
+        }
+        int count = BiomeBorderField.biomeCount();
+        int owner = BiomeBorderField.biomeIndexAt(cx, cz, this.borderGrid, count);
+        double avail = Math.max(10.0, anchor != null ? anchor.fitRadius(cx, cz) : 40.0);
+        long baseSeed = mix(mix(this.seed, MASSIF_SALT, cellX, cellZ), 0x2A11F3L, 0L, 0L);
+        double rugged = this.ruggedness(cx, cz);
+        int baseH = (int) Math.floor(this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz)));
+        double[] factors = {1.70, 1.55, 1.41, 1.28, 1.16, 1.05, 0.95, 0.86, 0.78, 0.70, 0.63, 0.56, 0.50,
+            0.44, 0.39, 0.34, 0.30, 0.26, 0.22, 0.19};
+        Site smallest = null;
+        // Two deterministic shapes per size step: if the first variant has a long arm poking over the border the
+        // second can still fill that size step, so the single anchor mountain gets as large as the region allows.
+        for (int variant = 0; variant < factors.length * 2; variant++) {
+            double factor = factors[variant / 2];
+            Random rng = new Random(mix(baseSeed, 0xABC123L + variant * 0x9E3779B97F4A7C15L, 0L, 0L));
+            // Draw the same leading shape rolls as the natural path; only the base scale is fitted externally.
+            double scaleRoll = 0.92 + rng.nextDouble() * 0.42;
+            int type = rng.nextInt(4);
+            double scale = avail * factor / 70.0 * scaleRoll * (0.92 + 0.20 * rugged);
+            scale = Math.max(0.08, Math.min(2.6, scale));
+            Builder fb = new Builder(cx, cz, baseH, scale, rng);
+            switch (type) {
+                case 0 -> this.buildCitadel(fb, rng);
+                case 1 -> this.buildRidge(fb, rng);
+                case 2 -> this.buildDome(fb, rng);
+                default -> this.buildRingCrown(fb, rng);
+            }
+            double warpAmp = 1.9 + 0.8 * rugged;
+            double reach = fb.reach + warpAmp * 1.6 + 3.0;
+            Site site = new Site(cellX, cellZ, cx, cz, type, true, reach, fb.topEstimate,
+                fb.prims.toArray(new PrimitiveSculpt.Prim[0]), fb.cuts.toArray(new PrimitiveSculpt.Cut[0]),
+                rng.nextDouble() * 360.0, rng.nextDouble() * 360.0, warpAmp);
+            smallest = site;
+            double fittedReach = this.anchorMassifFits(site, owner, avail);
+            if (fittedReach > 0.0) {
+                // Store the measured sculpted footprint radius (plus a safety margin) instead of the very
+                // conservative builder reach, so route/overlap queries match the real mountain and never steal
+                // chunks from a neighbouring floating-island sea pocket.
+                Site fittedSite = new Site(cellX, cellZ, cx, cz, type, true, fittedReach, site.topEstimate,
+                    site.prims, site.cuts, site.wxPhase, site.wzPhase, site.warpAmp);
+                fittedSite.fpOriginX = site.fpOriginX;
+                fittedSite.fpOriginZ = site.fpOriginZ;
+                fittedSite.fpStep = site.fpStep;
+                fittedSite.fpCols = site.fpCols;
+                fittedSite.fpRows = site.fpRows;
+                fittedSite.footprintMask = site.footprintMask;
+                return fittedSite;
+            }
+        }
+        return smallest;
+    }
+
+    /**
+     * Returns the measured sculpted rock footprint radius plus a safety margin when the actual rock stays inside the
+     * biome owner (step grid + 2-block boundary margin), or -1 when it protrudes outside.
+     */
+    private double anchorMassifFits(Site site, int owner, double avail) {
+        int count = BiomeBorderField.biomeCount();
+        double lim = Math.min(site.reach, avail * 1.8 + 10.0);
+        int half = (int) Math.ceil(lim);
+        int step = 2;
+        int cells = (2 * half) / step + 2;
+        boolean[] hit = new boolean[cells * cells];
+        int minX = (int) Math.floor(site.centerX) - half;
+        int minZ = (int) Math.floor(site.centerZ) - half;
+        List<int[]> spans = new ArrayList<>();
+        for (int gx = 0; gx < cells; gx++) {
+            for (int gz = 0; gz < cells; gz++) {
+                int bx = minX + gx * step;
+                int bz = minZ + gz * step;
+                double px = bx + 0.5;
+                double pz = bz + 0.5;
+                double dx = px - site.centerX;
+                double dz = pz - site.centerZ;
+                if (dx * dx + dz * dz > lim * lim) {
+                    continue;
+                }
+                int groundTop = (int) Math.floor(this.baseHeight(bx, bz));
+                spans.clear();
+                PrimitiveSculpt.appendSpans(site.prims, site.cuts, site.warpAmp, site.wxPhase, site.wzPhase,
+                    this.noise, bx, bz, groundTop, spans);
+                if (!spans.isEmpty()) {
+                    hit[gx * cells + gz] = true;
+                }
+            }
+        }
+        double[] mx = {-2.0, 0.0, 2.0, -1.5, 1.5, -1.5, 1.5, 0.0};
+        double[] mz = {0.0, -2.0, 0.0, -1.5, -1.5, 1.5, 1.5, 2.0};
+        double maxR = 0.0;
+        for (int gx = 0; gx < cells; gx++) {
+            for (int gz = 0; gz < cells; gz++) {
+                if (!hit[gx * cells + gz]) {
+                    continue;
+                }
+                int bx = minX + gx * step;
+                int bz = minZ + gz * step;
+                double dx = bx + 0.5 - site.centerX;
+                double dz = bz + 0.5 - site.centerZ;
+                double rr = Math.sqrt(dx * dx + dz * dz);
+                if (rr > maxR) {
+                    maxR = rr;
+                }
+                if (BiomeBorderField.biomeIndexAt(bx + 0.5, bz + 0.5, this.borderGrid, count) != owner) {
+                    return -1.0;
+                }
+                boolean boundary = gx == 0 || gz == 0 || gx == cells - 1 || gz == cells - 1;
+                if (!boundary) {
+                    int stride = cells;
+                    boundary = !(hit[(gx - 1) * stride + gz] && hit[(gx + 1) * stride + gz]
+                        && hit[gx * stride + gz - 1] && hit[gx * stride + gz + 1]
+                        && hit[(gx - 1) * stride + gz - 1] && hit[(gx + 1) * stride + gz + 1]
+                        && hit[(gx - 1) * stride + gz + 1] && hit[(gx + 1) * stride + gz - 1]);
+                }
+                if (boundary) {
+                    for (int k = 0; k < mx.length; k++) {
+                        if (BiomeBorderField.biomeIndexAt(bx + 0.5 + mx[k], bz + 0.5 + mz[k], this.borderGrid, count)
+                            != owner) {
+                            return -1.0;
+                        }
+                    }
+                }
+            }
+        }
+        site.fpOriginX = minX;
+        site.fpOriginZ = minZ;
+        site.fpStep = step;
+        site.fpCols = cells;
+        site.fpRows = cells;
+        site.footprintMask = hit;
+        return maxR + 4.0;
+    }
+
     private Site computeCrag(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, CRAG_SALT, cellX, cellZ), 0x71B9C4L, 0L, 0L));
-        double cragChance = this.borderGrid > 0 ? 0.16 : CRAG_CHANCE;
-        if (rng.nextDouble() > cragChance) {
+        if (BiomeBorderField.isAnchorWorld() || rng.nextDouble() > CRAG_CHANCE) {
             return null;
         }
         for (int attempt = 0; attempt < 4; attempt++) {

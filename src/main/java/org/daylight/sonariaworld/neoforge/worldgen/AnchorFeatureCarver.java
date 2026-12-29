@@ -98,19 +98,46 @@ public final class AnchorFeatureCarver {
 
     private static void carveLake(ChunkAccess chunk, LevelChunkSection[] sections, AnchorLayout.LakeAnchor lake,
                                   long seed, int minX, int minZ) {
-        int cx = (int) Math.floor(lake.x());
-        int cz = (int) Math.floor(lake.z());
-        int expectedTop = (int) Math.floor(CombinedTerrainHeight.height(seed, cx, cz));
-        int waterY = expectedTop - 1;
         double rx = lake.rx(), rz = lake.rz();
-        for (int lx = 0; lx < 16; lx++) {
-            int x = minX + lx;
-            for (int lz = 0; lz < 16; lz++) {
-                int z = minZ + lz;
-                double dx = (x + 0.5 - lake.x()) / rx;
-                double dz = (z + 0.5 - lake.z()) / rz;
-                double s = Math.sqrt(dx * dx + dz * dz);
-                if (s >= 1.18) {
+        // Water level follows the average natural rim rather than the centre dune: the lake sits flush with its
+        // surrounding terrain and never becomes a perched bowl above distant low ground.
+        double centerX = lake.x(), centerZ = lake.z();
+        int centerTop = (int) Math.floor(CombinedTerrainHeight.height(seed, (int) Math.floor(centerX),
+            (int) Math.floor(centerZ)));
+        double rimSum = 0.0;
+        int rimN = 0;
+        for (int i = 0; i < 24; i++) {
+            double a = i * (Math.PI * 2.0 / 24.0);
+            int sx = (int) Math.floor(centerX + Math.cos(a) * rx * 1.28);
+            int sz = (int) Math.floor(centerZ + Math.sin(a) * rz * 1.28);
+            rimSum += CombinedTerrainHeight.height(seed, sx, sz);
+            rimN++;
+        }
+        double rimAvg = rimSum / rimN;
+        int waterY = Math.min(centerTop - 1, (int) Math.floor(rimAvg) - 1);
+        double phase = (Math.floor(lake.x()) * 0.73 + Math.floor(lake.z()) * 1.17
+            + (seed & 0xFFFFL) * 0.013) % (Math.PI * 2.0);
+        // Outward blend extends to ~1.85 lake radii so the sandy shore fades smoothly into dunes/hollows instead of
+        // ending in a raised ring or a cliff.
+        double reachX = rx * 1.90 + 4.0;
+        double reachZ = rz * 1.90 + 4.0;
+        int iMinX = Math.max(minX, (int) Math.floor(centerX - reachX));
+        int iMaxX = Math.min(minX + 15, (int) Math.ceil(centerX + reachX));
+        int iMinZ = Math.max(minZ, (int) Math.floor(centerZ - reachZ));
+        int iMaxZ = Math.min(minZ + 15, (int) Math.ceil(centerZ + reachZ));
+        for (int x = iMinX; x <= iMaxX; x++) {
+            int lx = x - minX;
+            for (int z = iMinZ; z <= iMaxZ; z++) {
+                int lz = z - minZ;
+                double dx = (x + 0.5 - centerX) / rx;
+                double dz = (z + 0.5 - centerZ) / rz;
+                // Organic multi-lobe shoreline instead of a perfect ellipse.
+                double theta = Math.atan2(dz, dx);
+                double lobe = 1.0 + 0.11 * Math.sin(3.0 * theta + phase)
+                    + 0.065 * Math.sin(5.0 * theta + phase * 1.7)
+                    + 0.04 * Math.sin(8.0 * theta + phase * 2.3);
+                double s = Math.sqrt(dx * dx + dz * dz) / Math.max(0.70, lobe);
+                if (s >= 1.85) {
                     continue;
                 }
                 if (FloatingIslandsField.combinedWaterLevel(seed, x, z) != Integer.MIN_VALUE) {
@@ -125,17 +152,15 @@ public final class AnchorFeatureCarver {
                     continue; // keep landmark rock/plateau/mountain formations intact
                 }
                 Pal pal = paletteAt(x, z);
-                if (s < 0.82) {
-                    double q = 1.0 - s / 0.82;
-                    int depth = 2 + (int) Math.round(3.2 * Math.pow(q, 0.8));
+                if (s < 1.0) {
+                    // Lake basin: water reaches its deepest in the middle, 1 block deep at the shoreline.
+                    double q = 1.0 - s;
+                    int depth = 1 + (int) Math.round(4.6 * Math.pow(q, 0.78));
                     int bedY = waterY - depth;
                     int clearTop = Math.max(top, waterY) + 3;
                     for (int y = bedY + 1; y <= clearTop; y++) {
                         if (y <= waterY) {
                             set(chunk, sections, lx, y, lz, WATER);
-                            if (y == waterY) {
-                                chunk.markPosForPostProcessing(new BlockPos(x, y, z));
-                            }
                         } else {
                             set(chunk, sections, lx, y, lz, AIR);
                         }
@@ -148,17 +173,17 @@ public final class AnchorFeatureCarver {
                     if (bedY - 1 > RedwoodsField.MIN_Y) {
                         set(chunk, sections, lx, bedY - 1, lz, bedBlock(pal, x, bedY - 1, z));
                     }
+                    chunk.markPosForPostProcessing(new BlockPos(x, waterY, z));
                 } else {
-                    double t = (s - 0.82) / 0.36;
+                    // Flush sandy shore at water level blending smoothly into the natural terrain over a wide apron.
+                    double t = Math.max(0.0, Math.min(1.0, (s - 1.0) / 0.85));
                     t = t * t * (3.0 - 2.0 * t);
-                    int innerTop = waterY + 1;
-                    int targetTop;
-                    if (top >= innerTop) {
-                        targetTop = (int) Math.round(innerTop + (top - innerTop) * t);
-                    } else {
-                        targetTop = (int) Math.round(innerTop + 2.5 * t);
+                    int naturalTop = (int) Math.floor(natural);
+                    int targetTop = (int) Math.round(waterY * (1.0 - t) + naturalTop * t);
+                    if (s < 1.06 && targetTop > waterY) {
+                        targetTop = waterY;
                     }
-                    int clearTop = Math.max(top, Math.max(waterY, targetTop)) + 3;
+                    int clearTop = Math.max(top, targetTop) + 3;
                     for (int y = targetTop + 1; y <= clearTop; y++) {
                         set(chunk, sections, lx, y, lz, AIR);
                     }
@@ -168,7 +193,7 @@ public final class AnchorFeatureCarver {
                             set(chunk, sections, lx, y, lz, fill);
                         }
                     }
-                    BlockState topState = t < 0.42 ? shoreBlock(pal, x, targetTop, z)
+                    BlockState topState = t < 0.58 ? shoreBlock(pal, x, targetTop, z)
                         : localTopBlock(pal, x, targetTop, z);
                     set(chunk, sections, lx, targetTop, lz, topState);
                 }

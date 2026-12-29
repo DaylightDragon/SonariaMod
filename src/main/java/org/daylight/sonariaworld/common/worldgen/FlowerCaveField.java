@@ -550,6 +550,10 @@ public final class FlowerCaveField {
         Random rng = new Random(mix(mix(this.seed, COMPLEX_SALT, cellX, cellZ), 0x2F71ACL, 0L, 0L));
         AnchorLayout anchor = BiomeBorderField.anchorLayout();
         double[] forced = anchor == null ? null : anchor.forcedFlowerCave(COMPLEX_CELL, cellX, cellZ);
+        if (forced == null && BiomeBorderField.isAnchorWorld()) {
+            // Anchor worlds are constrained: each biome hosts only the single fitted guaranteed complex.
+            return null;
+        }
         if (forced == null && rng.nextDouble() > COMPLEX_CHANCE) {
             return null;
         }
@@ -565,11 +569,16 @@ public final class FlowerCaveField {
             double baseH = this.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
             int groundY = (int) Math.floor(baseH);
             double rawFeatureScale = AnchorLayout.featureScale();
-            // Keep the forced anchor complex proportional to the world at tiny custom radii, while natural
-            // complexes use the usual feature scale. The final scale is doubled: caves are 2x the old size.
-            double forcedBase = Math.max(0.66, Math.min(1.05, rawFeatureScale * 3.33));
-            double featureScale = forced != null ? forcedBase : Math.max(rawFeatureScale, 0.76);
-            double scale = 2.0 * featureScale * (0.94 + rng.nextDouble() * 0.14);
+            double scale;
+            if (forced != null && BiomeBorderField.isAnchorWorld()) {
+                // Fit one large Flower Cave complex into the available anchor biome space (footprint radius is
+                // roughly 61 blocks per unit scale). Huge non-anchor biomes keep the normal x2 natural scale.
+                double avail = anchor != null ? anchor.fitRadius(forced[0], forced[1]) : 70.0;
+                double targetScale = Math.max(0.55, Math.min(2.30, avail * 0.94 / 61.0));
+                scale = targetScale * (0.96 + rng.nextDouble() * 0.06);
+            } else {
+                scale = 2.0 * Math.max(rawFeatureScale, 0.76) * (0.94 + rng.nextDouble() * 0.14);
+            }
             double preReach = 80.0 * scale;
             if (forced == null && this.borderGrid > 0
                 && this.overlapsHigherPriorityRoute((int) Math.floor(cx - preReach),

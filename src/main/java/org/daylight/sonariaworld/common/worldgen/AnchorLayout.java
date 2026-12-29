@@ -15,7 +15,7 @@ import java.util.Set;
 public final class AnchorLayout {
     public enum Kind {
         ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, FLOWER_CAVE,
-        FLOWER_CAVE_EXTRA, SEA
+        FLOWER_CAVE_EXTRA, LAYERED_EXTRA, MOUNTAINS_EXTRA, SEA
     }
 
     /** Default radius of the circular world region (diameter 2000 blocks). */
@@ -43,8 +43,8 @@ public final class AnchorLayout {
 
     // Guaranteed water landmarks (base targets, small per-seed jitter): {x, z, rx, rz}.
     private static final double[][] BASE_LAKES = {
-        {470.0, 70.0, 32.0, 27.0},    // Arch Desert oasis lake
-        {760.0, -270.0, 34.0, 29.0}   // Arch Desert east lake ("Ozero", reference map)
+        {470.0, 70.0, 44.0, 35.0},    // Arch Desert oasis lake
+        {760.0, -270.0, 46.0, 36.0}   // Arch Desert east lake ("Ozero", reference map)
     };
 
     // Central guaranteed river path from the inner sea inlet through the middle toward the outer ocean.
@@ -97,15 +97,49 @@ public final class AnchorLayout {
         // site now belongs to Flower Cave so the huge Flower Cave complex has room.
         {Kind.ARCH, 380.0, -100.0},
         {Kind.ARCH, 700.0, -360.0},
-        {Kind.FLOWER_CAVE_EXTRA, 690.0, 60.0},
+        {Kind.ARCH, 690.0, 60.0},
         {Kind.ARCH, 380.0, 150.0},
         // Lower-right: Flower Cave complex in its own large biome (replaces the earlier placeholder).
         {Kind.FLOWER_CAVE, 680.0, 300.0},
-        // Extra Flower Cave biome region sites (not forced landmarks) so the biome is large enough for the 2x cave.
-        {Kind.FLOWER_CAVE_EXTRA, 470.0, 380.0},
-        {Kind.FLOWER_CAVE_EXTRA, 820.0, 160.0},
-        {Kind.FLOWER_CAVE_EXTRA, 600.0, 560.0}
+        // Extra Flower Cave biome region sites (not forced landmarks) hugging the lower-right coast.
+        {Kind.FLOWER_CAVE_EXTRA, 500.0, 430.0},
+        {Kind.FLOWER_CAVE_EXTRA, 840.0, 220.0},
+        {Kind.FLOWER_CAVE_EXTRA, 600.0, 580.0}
     };
+
+    // Power-diagram (additively weighted Voronoi) biases in canonical radius-1000 space, squared units.
+    // Positive values give a biome more territory, negative values give territory away; boundaries remain clean
+    // deformed Voronoi borders (no extra sites/fragments). Anchored constrained biomes get room for one large landmark.
+    private static final double BIAS_ARCH = -9000.0;
+    private static final double BIAS_VOLCANO = 0.0;
+    private static final double BIAS_FLOATING = 3500.0;
+    private static final double BIAS_LAYERED = 34000.0;
+    private static final double BIAS_MOUNTAINS = 24000.0;
+    private static final double BIAS_PLAINS = 0.0;
+    private static final double BIAS_REDWOODS = -3000.0;
+    private static final double BIAS_SWAMP = 0.0;
+    private static final double BIAS_TUNDRA = 0.0;
+    private static final double BIAS_FLOWER = 10000.0;
+    private static final double BIAS_FLOWER_EXTRA = 3000.0;
+    private static final double BIAS_SEA = 0.0;
+    private static final double LAKE_PROTECT_BIAS = 19000.0;
+
+    private static double biasForKind(Kind kind) {
+        return switch (kind) {
+            case ARCH -> BIAS_ARCH;
+            case VOLCANO -> BIAS_VOLCANO;
+            case FLOATING -> BIAS_FLOATING;
+            case LAYERED, LAYERED_EXTRA -> BIAS_LAYERED;
+            case MOUNTAINS, MOUNTAINS_EXTRA -> BIAS_MOUNTAINS;
+            case PLAINS -> BIAS_PLAINS;
+            case REDWOODS -> BIAS_REDWOODS;
+            case SWAMP -> BIAS_SWAMP;
+            case TUNDRA -> BIAS_TUNDRA;
+            case FLOWER_CAVE -> BIAS_FLOWER;
+            case FLOWER_CAVE_EXTRA -> BIAS_FLOWER_EXTRA;
+            case SEA -> BIAS_SEA;
+        };
+    }
 
     private static final int FORCED_KIND_COUNT = 7;
     private static final double[] FORCED_CELL_SIZES = {
@@ -122,19 +156,20 @@ public final class AnchorLayout {
     private final double[] cz;
     private final int[] owner;
     private final int[] group;
+    private final double[] bias;
     private final double[][] pairLen;
     private final ArchDesertField.SeedNoise noise;
     private final LakeAnchor[] lakes;
     private final double[] riverX;
     private final double[] riverZ;
     private final double[][] plainsStructures;
-    private final double[][] forcedX;
-    private final double[][] forcedZ;
-    private final long[][] forcedCellX;
-    private final long[][] forcedCellZ;
+    private double[][] forcedX;
+    private double[][] forcedZ;
+    private long[][] forcedCellX;
+    private long[][] forcedCellZ;
 
     private AnchorLayout(long seed, double radius, int n, double[] cx, double[] cz, int[] owner, int[] group,
-                         LakeAnchor[] lakes, double[] riverX, double[] riverZ, double[][] plainsStructures,
+                         double[] bias, LakeAnchor[] lakes, double[] riverX, double[] riverZ, double[][] plainsStructures,
                          double[][] forcedX, double[][] forcedZ, long[][] forcedCellX, long[][] forcedCellZ) {
         this.seed = seed;
         this.radius = radius;
@@ -144,6 +179,7 @@ public final class AnchorLayout {
         this.cz = cz;
         this.owner = owner;
         this.group = group;
+        this.bias = bias;
         this.pairLen = new double[n][n];
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
@@ -204,6 +240,7 @@ public final class AnchorLayout {
         double s = radius / WORLD_RADIUS;
         List<int[]> ownerList = new ArrayList<>();
         List<Integer> forceMaskList = new ArrayList<>();
+        List<Double> biasList = new ArrayList<>();
         List<double[]> centers = new ArrayList<>();
         Random jitter = new Random(seed ^ JITTER_SALT);
         for (Object[] def : BASE_SITES) {
@@ -221,19 +258,7 @@ public final class AnchorLayout {
             int g = BiomeBorderField.groupForOwner(index);
             ownerList.add(new int[]{index, g});
             forceMaskList.add(forceMaskForKind(kind));
-        }
-        int n = centers.size();
-        double[] cx = new double[n];
-        double[] cz = new double[n];
-        int[] owner = new int[n];
-        int[] group = new int[n];
-        int[] siteForceMask = new int[n];
-        for (int i = 0; i < n; i++) {
-            cx[i] = centers.get(i)[0];
-            cz[i] = centers.get(i)[1];
-            owner[i] = ownerList.get(i)[0];
-            group[i] = ownerList.get(i)[1];
-            siteForceMask[i] = forceMaskList.get(i);
+            biasList.add(biasForKind(kind) * s * s);
         }
         Random featureRng = new Random(seed ^ FEATURE_SALT);
         LakeAnchor[] lakes = new LakeAnchor[BASE_LAKES.length];
@@ -242,6 +267,33 @@ public final class AnchorLayout {
             double x = b[0] * s + (featureRng.nextDouble() * 2.0 - 1.0) * 12.0 * s;
             double z = b[1] * s + (featureRng.nextDouble() * 2.0 - 1.0) * 12.0 * s;
             lakes[i] = new LakeAnchor(x, z, b[2] * s, b[3] * s);
+        }
+        // Reserve small Arch Desert owner cells around every guaranteed lake so borderline lakes never turn into
+        // odd cut-outs on a neighbouring biome border. High local bias keeps the lake + rim safe in all seeds.
+        int lakeArchIndex = BiomeBorderField.archIndex();
+        if (lakeArchIndex >= 0) {
+            int lakeGroup = BiomeBorderField.groupForOwner(lakeArchIndex);
+            for (LakeAnchor lake : lakes) {
+                centers.add(new double[]{lake.x(), lake.z()});
+                ownerList.add(new int[]{lakeArchIndex, lakeGroup});
+                forceMaskList.add(0);
+                biasList.add(LAKE_PROTECT_BIAS * s * s);
+            }
+        }
+        int n = centers.size();
+        double[] cx = new double[n];
+        double[] cz = new double[n];
+        int[] owner = new int[n];
+        int[] group = new int[n];
+        int[] siteForceMask = new int[n];
+        double[] bias = new double[n];
+        for (int i = 0; i < n; i++) {
+            cx[i] = centers.get(i)[0];
+            cz[i] = centers.get(i)[1];
+            owner[i] = ownerList.get(i)[0];
+            group[i] = ownerList.get(i)[1];
+            siteForceMask[i] = forceMaskList.get(i);
+            bias[i] = biasList.get(i);
         }
         double[] riverX = new double[BASE_RIVER.length];
         double[] riverZ = new double[BASE_RIVER.length];
@@ -258,6 +310,12 @@ public final class AnchorLayout {
             plainsStructures[i][1] = b[1] * s + (featureRng.nextDouble() * 2.0 - 1.0) * SITE_JITTER * s;
         }
 
+        // Build the layout first so constrained anchor landmarks can refine their centres to the largest
+        // inscribed circle inside their biome region and size themselves to the available space.
+        AnchorLayout layout = new AnchorLayout(seed, radius, n, cx, cz, owner, group, bias, lakes, riverX, riverZ,
+            plainsStructures, new double[FORCED_KIND_COUNT][], new double[FORCED_KIND_COUNT][],
+            new long[FORCED_KIND_COUNT][], new long[FORCED_KIND_COUNT][]);
+
         // Pre-assign one unique feature-grid cell to every forced anchor. At default radius every anchor already
         // lands in its own cell; at very small custom radii two scaled anchors can share a cell, so later ones are
         // mapped to the nearest free neighbouring cell while keeping their real anchor coordinates.
@@ -268,7 +326,16 @@ public final class AnchorLayout {
         for (int i = 0; i < n; i++) {
             int kind = forcedKindIndex(siteForceMask[i]);
             if (kind >= 0) {
-                forcedGroups.get(kind).add(new double[]{cx[i], cz[i]});
+                double fx = cx[i];
+                double fz = cz[i];
+                if (kind == 0 || kind == 2 || kind == 6) {
+                    // Mountains, Layered Plateau and Flower Cave: one large landmark fitted into the available
+                    // biome space of the constrained circular world.
+                    double[] fitted = layout.refineForcedCenter(owner[i], fx, fz);
+                    fx = fitted[0];
+                    fz = fitted[1];
+                }
+                forcedGroups.get(kind).add(new double[]{fx, fz});
             }
         }
         for (double[] p : plainsStructures) {
@@ -326,8 +393,164 @@ public final class AnchorLayout {
                 forcedCellZ[k][i] = cellZ;
             }
         }
-        return new AnchorLayout(seed, radius, n, cx, cz, owner, group, lakes, riverX, riverZ,
-            plainsStructures, forcedX, forcedZ, forcedCellX, forcedCellZ);
+        layout.forcedX = forcedX;
+        layout.forcedZ = forcedZ;
+        layout.forcedCellX = forcedCellX;
+        layout.forcedCellZ = forcedCellZ;
+        return layout;
+    }
+
+
+    /**
+     * Moves a forced anchor landmark to the point inside its anchor biome region with the largest physical clearance
+     * to the nearest biome border / outer coast. Border distance is measured in real block space by ray-marching
+     * {@link #biomeIndexAt}, so the domain warp's ragged coastline/border notches are respected.
+     */
+    private double[] refineForcedCenter(int ownerIndex, double x0, double z0) {
+        int count = BiomeBorderField.biomeCount();
+        if (count <= 1 || ownerIndex < 0 || ownerIndex >= count) {
+            return new double[]{x0, z0};
+        }
+        double maxMove = 190.0 * this.scale;
+        double cap = Math.max(8.0, 0.36 * this.radius);
+        // Stage 1: cheap coarse search over an 11x11 lattice clipped to a circle around the original anchor.
+        int coarseSteps = 5;
+        double coarseStep = maxMove / coarseSteps;
+        double[] candX = new double[8];
+        double[] candZ = new double[8];
+        double[] candScore = new double[8];
+        java.util.Arrays.fill(candScore, Double.NEGATIVE_INFINITY);
+        for (int ix = -coarseSteps; ix <= coarseSteps; ix++) {
+            for (int iz = -coarseSteps; iz <= coarseSteps; iz++) {
+                if (ix * ix + iz * iz > coarseSteps * coarseSteps) {
+                    continue;
+                }
+                double dx = coarseStep * ix;
+                double dz = coarseStep * iz;
+                double px = x0 + dx;
+                double pz = z0 + dz;
+                double clearance = physicalClearance(ownerIndex, px, pz, cap, 24,
+                    Math.max(1.5, cap / 28.0));
+                double score = clearance - 0.015 * Math.hypot(dx, dz);
+                // Keep the eight best distinct coarse candidates for accurate re-evaluation.
+                int worst = 0;
+                for (int i = 1; i < candScore.length; i++) {
+                    if (candScore[i] < candScore[worst]) {
+                        worst = i;
+                    }
+                }
+                if (score > candScore[worst]) {
+                    candScore[worst] = score;
+                    candX[worst] = px;
+                    candZ[worst] = pz;
+                }
+            }
+        }
+        // Stage 2: accurately evaluate the best coarse candidates (dense rays, fine step).
+        double bestScore = Double.NEGATIVE_INFINITY;
+        double bx = x0;
+        double bz = z0;
+        for (int i = 0; i < candScore.length; i++) {
+            if (candScore[i] == Double.NEGATIVE_INFINITY) {
+                continue;
+            }
+            double px = candX[i];
+            double pz = candZ[i];
+            double clearance = physicalClearance(ownerIndex, px, pz, cap, 48, 1.0);
+            double score = clearance - 0.015 * Math.hypot(px - x0, pz - z0);
+            if (score > bestScore) {
+                bestScore = score;
+                bx = px;
+                bz = pz;
+            }
+        }
+        // Stage 3: hill-climb around the best accurate candidate with a halving span.
+        double span = coarseStep * 0.5;
+        for (int level = 0; level < 4; level++) {
+            double cx0 = bx;
+            double cz0 = bz;
+            double bestNeighbor = bestScore;
+            double nxBest = bx;
+            double nzBest = bz;
+            for (int ix = -1; ix <= 1; ix++) {
+                for (int iz = -1; iz <= 1; iz++) {
+                    if (ix == 0 && iz == 0) {
+                        continue;
+                    }
+                    double px = cx0 + ix * span;
+                    double pz = cz0 + iz * span;
+                    if (Math.hypot(px - x0, pz - z0) > maxMove) {
+                        continue;
+                    }
+                    double clearance = physicalClearance(ownerIndex, px, pz, cap, 36, 1.25);
+                    double score = clearance - 0.015 * Math.hypot(px - x0, pz - z0);
+                    if (score > bestNeighbor) {
+                        bestNeighbor = score;
+                        nxBest = px;
+                        nzBest = pz;
+                    }
+                }
+            }
+            if (bestNeighbor > bestScore) {
+                bestScore = bestNeighbor;
+                bx = nxBest;
+                bz = nzBest;
+            }
+            span *= 0.5;
+            if (span < 0.75) {
+                break;
+            }
+        }
+        return new double[]{bx, bz};
+    }
+
+    /** Real-block clearance from (x,z) to the nearest border of the current anchor biome or outer coast. */
+    public double fitRadius(double x, double z) {
+        int owner = biomeIndexAt(x, z, true);
+        double cap = Math.max(8.0, 0.36 * this.radius);
+        return Math.max(0.0, physicalClearance(owner, x, z, cap, 48, 1.0) - 1.5);
+    }
+
+    /**
+     * Physical inscribed-circle radius around (x,z) inside the given owner biome, measured by marching outward along
+     * {@code dirs} evenly spaced rays and binary-searching each first border exit. Returns 0 outside the owner biome.
+     */
+    private double physicalClearance(int ownerIndex, double x, double z, double cap, int dirs, double step) {
+        if (biomeIndexAt(x, z, true) != ownerIndex) {
+            return 0.0;
+        }
+        double best = cap;
+        for (int k = 0; k < dirs; k++) {
+            double angle = (k + 0.5) * (Math.PI * 2.0 / dirs) + 0.137;
+            double ux = Math.cos(angle);
+            double uz = Math.sin(angle);
+            double prev = 0.0;
+            double r = step;
+            while (r <= best && r <= cap) {
+                if (biomeIndexAt(x + ux * r, z + uz * r, true) != ownerIndex) {
+                    double lo = prev;
+                    double hi = r;
+                    for (int it = 0; it < 5; it++) {
+                        double mid = (lo + hi) * 0.5;
+                        if (biomeIndexAt(x + ux * mid, z + uz * mid, true) == ownerIndex) {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    if (lo < best) {
+                        best = lo;
+                    }
+                    break;
+                }
+                prev = r;
+                r += step;
+            }
+            if (best <= 1.0) {
+                return 0.0;
+            }
+        }
+        return best;
     }
 
     private static long packCell(long x, long z) {
@@ -351,8 +574,8 @@ public final class AnchorLayout {
             case ARCH -> BiomeBorderField.archIndex();
             case VOLCANO -> BiomeBorderField.volcanoIndex();
             case FLOATING -> BiomeBorderField.floatingIslandsIndex();
-            case LAYERED -> BiomeBorderField.layeredIndex();
-            case MOUNTAINS -> BiomeBorderField.mountainsIndex();
+            case LAYERED, LAYERED_EXTRA -> BiomeBorderField.layeredIndex();
+            case MOUNTAINS, MOUNTAINS_EXTRA -> BiomeBorderField.mountainsIndex();
             case PLAINS -> BiomeBorderField.plainsIndex();
             case REDWOODS -> BiomeBorderField.redwoodsIndex();
             case SWAMP -> BiomeBorderField.swampIndex();
@@ -430,7 +653,8 @@ public final class AnchorLayout {
         for (int i = 0; i < this.n; i++) {
             double dx = px - this.cx[i];
             double dz = pz - this.cz[i];
-            double d = dx * dx + dz * dz;
+            // Additive power-diagram bias: effective squared distance = d^2 - bias[i].
+            double d = dx * dx + dz * dz - this.bias[i];
             if (d < bestD) {
                 bestD = d;
                 best = i;
@@ -456,7 +680,8 @@ public final class AnchorLayout {
             }
             double dx = px - this.cx[j];
             double dz = pz - this.cz[j];
-            double m = ((dx * dx + dz * dz) - d1sq) / (2.0 * len);
+            double effectiveJ = dx * dx + dz * dz - this.bias[j];
+            double m = (effectiveJ - d1sq) / (2.0 * len);
             if (m < best) {
                 best = m;
             }
@@ -512,7 +737,7 @@ public final class AnchorLayout {
             }
             double dx = px - this.cx[i];
             double dz = pz - this.cz[i];
-            double d = dx * dx + dz * dz;
+            double d = dx * dx + dz * dz - this.bias[i];
             if (d < bestD) {
                 bestD = d;
                 best = i;

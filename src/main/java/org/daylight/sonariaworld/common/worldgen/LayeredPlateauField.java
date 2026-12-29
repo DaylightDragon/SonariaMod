@@ -238,9 +238,17 @@ public final class LayeredPlateauField {
     }
 
     private PlateauSite computeSite(long cellX, long cellZ) {
-        SiteRandom rng = new SiteRandom(mix(mix(this.seed, PLATEAU_SALT, cellX, cellZ), 0x9E3779B97F4A7C15L, 0L, 0L));
+        long baseSeed = mix(mix(this.seed, PLATEAU_SALT, cellX, cellZ), 0x9E3779B97F4A7C15L, 0L, 0L);
         AnchorLayout anchor = BiomeBorderField.anchorLayout();
         double[] forced = anchor == null ? null : anchor.forcedLayered(PLATEAU_CELL, cellX, cellZ);
+        if (forced == null && BiomeBorderField.isAnchorWorld()) {
+            // Anchor worlds are constrained: only the single fitted guaranteed plateau exists.
+            return null;
+        }
+        if (forced != null && BiomeBorderField.isAnchorWorld()) {
+            return this.computeAnchorSite(cellX, cellZ, forced, anchor);
+        }
+        SiteRandom rng = new SiteRandom(baseSeed);
         if (forced == null && rng.nextDouble() > PLATEAU_CHANCE) {
             return null;
         }
@@ -263,15 +271,69 @@ public final class LayeredPlateauField {
         // Arbitrary sizes: ~22% small mesas, 50% medium plateaus, 28% large massifs (scaled in small anchor worlds).
         double featureScale = AnchorLayout.featureScale();
         double sizeRoll = rng.nextDouble();
-        double radius = (sizeRoll < 0.22 ? 30.0 + rng.nextDouble() * 16.0
-            : (sizeRoll < 0.72 ? 46.0 + rng.nextDouble() * 30.0 : 76.0 + rng.nextDouble() * 32.0)) * featureScale;
-        radius = Math.max(8.0, radius);
+        double rawRadius = sizeRoll < 0.22 ? 30.0 + rng.nextDouble() * 16.0
+            : (sizeRoll < 0.72 ? 46.0 + rng.nextDouble() * 30.0 : 76.0 + rng.nextDouble() * 32.0);
+        double radius = Math.max(8.0, rawRadius * featureScale);
         double aspect = 0.66 + rng.nextDouble() * 0.62;
         double yaw = rng.nextDouble() * Math.PI;
         int step = Math.max(3, (int) Math.round((9 + (int) Math.floor(rng.nextDouble() * 5.0)) * featureScale));
         double nominalLevels = 2.3 + radius / 62.0 + rng.nextDouble() * 0.9;
         int levels = Math.max(3, Math.min(5, (int) Math.round(nominalLevels)));
+        return this.buildPlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, step, levels,
+            featureScale, rng, false);
+    }
 
+    /**
+     * Fits one large plateau into the constrained anchor-world biome region. Tries progressively smaller radii
+     * (largest first) with deterministic per-attempt shape randomness and keeps the largest candidate whose actual
+     * noisy terrace footprint (including rim tunnels and a small border margin) stays inside the biome owner.
+     * Terraces are made tall (4-5 levels with risers scaled to the footprint) so the single landmark reads as a
+     * grand mesa rather than a low slab.
+     */
+    private PlateauSite computeAnchorSite(long cellX, long cellZ, double[] forced, AnchorLayout anchor) {
+        double centerX = forced[0];
+        double centerZ = forced[1];
+        int count = BiomeBorderField.biomeCount();
+        int idx = BiomeBorderField.layeredIndex();
+        if (count <= 1 || idx < 0 || idx >= count) {
+            return null;
+        }
+        int owner = BiomeBorderField.biomeIndexAt(centerX, centerZ, this.borderGrid, count);
+        if (owner != idx) {
+            return null;
+        }
+        double avail = Math.max(10.0, anchor != null ? anchor.fitRadius(centerX, centerZ) : 40.0);
+        long baseSeed = mix(mix(this.seed, PLATEAU_SALT, cellX, cellZ), 0x9E3779B97F4A7C15L, 0L, 0L);
+        double[] factors = {1.05, 0.98, 0.91, 0.84, 0.77, 0.70, 0.63, 0.56, 0.50, 0.44, 0.39, 0.34, 0.30, 0.26, 0.22};
+        PlateauSite smallest = null;
+        for (int attempt = 0; attempt < factors.length; attempt++) {
+            double radius = Math.max(7.0, Math.min(120.0, avail * factors[attempt]));
+            SiteRandom rng = new SiteRandom(mix(baseSeed, 0x51A7E5L + attempt * 0x9E3779B9L, 0L, 0L));
+            double aspect = 0.66 + rng.nextDouble() * 0.62;
+            double yaw = rng.nextDouble() * Math.PI;
+            double stepRoll = rng.nextDouble();
+            int step = Math.max(4, (int) Math.round(4.0 + radius * 0.085 + stepRoll * 1.5));
+            double levelRoll = rng.nextDouble();
+            int levels = Math.max(4, Math.min(5, (int) Math.round(3.3 + radius / 42.0 + 0.6 * levelRoll)));
+            double localScale = Math.max(0.32, Math.min(1.15, radius / 82.0));
+            PlateauSite site = this.buildPlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, step,
+                levels, localScale, rng, true);
+            if (site == null) {
+                continue;
+            }
+            smallest = site;
+            double measured = this.anchorFootprintFits(site, owner);
+            if (measured > 0.0) {
+                site.anchorReach = measured;
+                return site;
+            }
+        }
+        return smallest;
+    }
+
+    private PlateauSite buildPlateauSite(long cellX, long cellZ, double centerX, double centerZ, double radius,
+                                         double aspect, double yaw, int step, int levels, double localScale,
+                                         SiteRandom rng, boolean compact) {
         // Average local dune height around the plateau so the terrace bases sit naturally in the landscape.
         double baseSum = 0.0;
         for (int i = 0; i < 8; i++) {
@@ -290,12 +352,15 @@ public final class LayeredPlateauField {
         int satCount = satRoll < 0.35 ? 0 : (satRoll < 0.80 ? 1 : 2);
         for (int i = 0; i < satCount; i++) {
             double angle = rng.nextDouble() * Math.PI * 2.0;
-            double dist = radius * (0.48 + rng.nextDouble() * 0.34);
+            // Anchor-world single landmark: keep satellites compact shoulders hugging the main mesa so the
+            // plateau's footprint stays roughly circular and can fill the available biome space with a big centre.
+            double dist = radius * (compact ? (0.28 + rng.nextDouble() * 0.22) : (0.48 + rng.nextDouble() * 0.34));
             double sx = centerX + Math.cos(angle) * dist;
             double sz = centerZ + Math.sin(angle) * dist;
-            double sRadius = Math.max(Math.max(4.0, 16.0 * featureScale),
-                radius * (0.36 + rng.nextDouble() * 0.32));
-            double sAspect = 0.72 + rng.nextDouble() * 0.52;
+            double sRadius = compact
+                ? Math.max(Math.max(4.0, 16.0 * localScale), radius * (0.28 + rng.nextDouble() * 0.20))
+                : Math.max(Math.max(4.0, 16.0 * localScale), radius * (0.36 + rng.nextDouble() * 0.32));
+            double sAspect = compact ? 0.78 + rng.nextDouble() * 0.36 : 0.72 + rng.nextDouble() * 0.52;
             double sYaw = rng.nextDouble() * Math.PI;
             int sLevels = Math.max(3, levels - (1 + (int) Math.floor(rng.nextDouble() * 3.0)));
             // 60% satellites have their own shallow inner depression, 40% are flat-topped shoulders.
@@ -306,12 +371,111 @@ public final class LayeredPlateauField {
         }
         Lobe[] used = new Lobe[1 + satCount];
         System.arraycopy(lobes, 0, used, 0, used.length);
-        RimTunnel[] tunnels = createRimTunnels(lobes[0], radius, rng);
+        RimTunnel[] tunnels = createRimTunnels(lobes[0], radius, rng, compact);
         PlateauSite site = new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
         if (this.borderGrid > 0 && this.overlapsCombinedStructures(site)) {
             return null; // never place a plateau where a higher-priority volcano core or Tundra ridge would slice it
         }
         return site;
+    }
+
+    /**
+     * Checks the actual noisy plateau footprint (and rim tunnels) plus a border margin against the biome owner.
+     * Returns the measured footprint radius (plus safety margin), or -1 when the footprint protrudes outside.
+     */
+    private double anchorFootprintFits(PlateauSite site, int owner) {
+        int count = BiomeBorderField.biomeCount();
+        double lim = Math.min(site.reach, site.radius * 2.25 + WARP_AMPLITUDE + 6.0);
+        int half = (int) Math.ceil(lim);
+        int gridStep = 2;
+        int cells = (2 * half) / gridStep + 2;
+        boolean[] hit = new boolean[cells * cells];
+        int minX = (int) Math.floor(site.centerX) - half;
+        int minZ = (int) Math.floor(site.centerZ) - half;
+        for (int gx = 0; gx < cells; gx++) {
+            for (int gz = 0; gz < cells; gz++) {
+                int bx = minX + gx * gridStep;
+                int bz = minZ + gz * gridStep;
+                double px = bx + 0.5;
+                double pz = bz + 0.5;
+                double dx = px - site.centerX;
+                double dz = pz - site.centerZ;
+                if (dx * dx + dz * dz > lim * lim) {
+                    continue;
+                }
+                int terraceY = site.terraceYAt(warpX(px, pz), warpZ(px, pz), px, pz, this.noise);
+                if (terraceY == Integer.MIN_VALUE || terraceY <= (int) Math.floor(baseHeight(px, pz))) {
+                    continue;
+                }
+                hit[gx * cells + gz] = true;
+            }
+        }
+        double maxR = 0.0;
+        double[] mx = {-2.0, 0.0, 2.0, -1.5, 1.5, -1.5, 1.5, 0.0};
+        double[] mz = {0.0, -2.0, 0.0, -1.5, -1.5, 1.5, 1.5, 2.0};
+        for (int gx = 0; gx < cells; gx++) {
+            for (int gz = 0; gz < cells; gz++) {
+                if (!hit[gx * cells + gz]) {
+                    continue;
+                }
+                int bx = minX + gx * gridStep;
+                int bz = minZ + gz * gridStep;
+                double rr = Math.hypot(bx + 0.5 - site.centerX, bz + 0.5 - site.centerZ);
+                if (rr > maxR) {
+                    maxR = rr;
+                }
+                if (BiomeBorderField.biomeIndexAt(bx + 0.5, bz + 0.5, this.borderGrid, count) != owner) {
+                    return -1.0;
+                }
+                // Only boundary footprint samples need the outward margin check.
+                boolean boundary = gx == 0 || gz == 0 || gx == cells - 1 || gz == cells - 1;
+                if (!boundary) {
+                    int stride = cells;
+                    boundary = !(hit[(gx - 1) * stride + gz] && hit[(gx + 1) * stride + gz]
+                        && hit[gx * stride + gz - 1] && hit[gx * stride + gz + 1]
+                        && hit[(gx - 1) * stride + gz - 1] && hit[(gx + 1) * stride + gz + 1]
+                        && hit[(gx - 1) * stride + gz + 1] && hit[(gx + 1) * stride + gz - 1]);
+                }
+                if (boundary) {
+                    for (int k = 0; k < mx.length; k++) {
+                        if (BiomeBorderField.biomeIndexAt(bx + 0.5 + mx[k], bz + 0.5 + mz[k], this.borderGrid, count)
+                            != owner) {
+                            return -1.0;
+                        }
+                    }
+                }
+            }
+        }
+        for (RimTunnel tunnel : site.rimTunnels) {
+            int samples = (int) Math.ceil(tunnel.maxLength / 4.0);
+            for (int i = 0; i <= samples; i++) {
+                double s = i * 4.0;
+                double px = tunnel.centerXAt(s);
+                double pz = tunnel.centerZAt(s);
+                double rr = Math.hypot(px - site.centerX, pz - site.centerZ) + tunnel.radiusH + 1.0;
+                if (rr > maxR) {
+                    maxR = rr;
+                }
+                if (BiomeBorderField.biomeIndexAt(px, pz, this.borderGrid, count) != owner) {
+                    return -1.0;
+                }
+            }
+            double px = tunnel.outerMouthX;
+            double pz = tunnel.outerMouthZ;
+            double off = tunnel.radiusH + 2.0;
+            double mouthR = Math.hypot(px - site.centerX, pz - site.centerZ) + off;
+            if (mouthR > maxR) {
+                maxR = mouthR;
+            }
+            if (BiomeBorderField.biomeIndexAt(px, pz, this.borderGrid, count) != owner
+                || BiomeBorderField.biomeIndexAt(px + off, pz, this.borderGrid, count) != owner
+                || BiomeBorderField.biomeIndexAt(px - off, pz, this.borderGrid, count) != owner
+                || BiomeBorderField.biomeIndexAt(px, pz + off, this.borderGrid, count) != owner
+                || BiomeBorderField.biomeIndexAt(px, pz - off, this.borderGrid, count) != owner) {
+                return -1.0;
+            }
+        }
+        return maxR + 4.0;
     }
 
     /**
@@ -405,6 +569,15 @@ public final class LayeredPlateauField {
                 if (site == null) {
                     continue;
                 }
+                if (!Double.isNaN(site.anchorReach)) {
+                    double dx = Math.max(0.0, Math.max(minX - site.centerX, site.centerX - maxX));
+                    double dz = Math.max(0.0, Math.max(minZ - site.centerZ, site.centerZ - maxZ));
+                    double r = site.anchorReach + 2.0;
+                    if (dx * dx + dz * dz <= r * r) {
+                        return true;
+                    }
+                    continue;
+                }
                 for (Lobe lobe : site.lobes) {
                     double lobeReach = lobe.radius * Math.max(1.0, lobe.aspect) * 1.42 + WARP_AMPLITUDE + 4.0;
                     double dx = Math.max(0.0, Math.max(minX - lobe.centerX, lobe.centerX - maxX));
@@ -463,7 +636,7 @@ public final class LayeredPlateauField {
      * its own lateral/vertical wiggle and optional vertical slope, and is validated against the analytic terrain so
      * it has open inner air, a continuous roofed rock band across the rim and open outside air.
      */
-    private RimTunnel[] createRimTunnels(Lobe main, double radius, SiteRandom rng) {
+    private RimTunnel[] createRimTunnels(Lobe main, double radius, SiteRandom rng, boolean compact) {
         // Collect flat points on each real inner terrace floor (main level heights below the rim top).
         @SuppressWarnings("unchecked")
         java.util.List<double[]>[] floorPoints = new java.util.List[main.levels];
@@ -497,7 +670,7 @@ public final class LayeredPlateauField {
             boolean lowestPresent = found.isEmpty();
             int wanted = lowestPresent ? 2 : 1;
             for (int n = 0; n < wanted; n++) {
-                RimTunnel tunnel = createRimTunnelForFloor(main, radius, main.levelY[k], points, rng, found);
+                RimTunnel tunnel = createRimTunnelForFloor(main, radius, main.levelY[k], points, rng, found, compact);
                 if (tunnel != null) {
                     found.add(tunnel);
                 }
@@ -507,7 +680,7 @@ public final class LayeredPlateauField {
     }
 
     private RimTunnel createRimTunnelForFloor(Lobe main, double radius, int targetFloor, List<double[]> points,
-                                              SiteRandom rng, List<RimTunnel> existing) {
+                                              SiteRandom rng, List<RimTunnel> existing, boolean compact) {
         int count = points.size();
         int start = (int) Math.floor(rng.nextDouble() * count);
         int attempts = Math.min(count, 12);
@@ -541,7 +714,7 @@ public final class LayeredPlateauField {
             for (int jitter = 0; jitter < 2; jitter++) {
                 double angle = baseAngle + (jitter == 0 ? 0.0 : (rng.nextDouble() - 0.5) * 0.36);
                 RimTunnel tunnel = tryCreateWormTunnel(main, radius, ox, oz, targetFloor,
-                    Math.cos(angle), Math.sin(angle), rng);
+                    Math.cos(angle), Math.sin(angle), rng, compact);
                 if (tunnel != null) {
                     return tunnel;
                 }
@@ -551,10 +724,12 @@ public final class LayeredPlateauField {
     }
 
     private RimTunnel tryCreateWormTunnel(Lobe main, double radius, double originX, double originZ,
-                                          int targetFloor, double dirX, double dirZ, SiteRandom rng) {
+                                          int targetFloor, double dirX, double dirZ, SiteRandom rng, boolean compact) {
         double radiusV = 2.1 + rng.nextDouble() * 0.4;
         double radiusH = 2.2 + rng.nextDouble() * 0.5;
-        double maxLength = radius * 1.55 + 16.0;
+        // Anchor-world plateaus are compact removed landmarks: keep their rim tunnels short so the outer mouths
+        // emerge just outside the rim instead of carving long trenches across neighbouring biomes.
+        double maxLength = compact ? radius * 0.80 + 5.0 : radius * 1.55 + 16.0;
         double slope = (rng.nextDouble() * 2.0 - 1.0) * (0.06 + rng.nextDouble() * 0.14);
         double latAmp = 2.2 + rng.nextDouble() * 2.6;
         double latPeriod = 15.0 + rng.nextDouble() * 17.0;
@@ -1658,6 +1833,8 @@ public final class LayeredPlateauField {
         public final int topY;
         final Lobe[] lobes;
         final double reach;
+        /** Actual measured footprint radius for the fitted anchor-world landmark (NaN for natural plateaus). */
+        double anchorReach = Double.NaN;
 
         PlateauSite(long cellX, long cellZ, double centerX, double centerZ, double radius, double aspect, double yaw,
                     int levels, int step, int baseY, Lobe[] lobes, RimTunnel[] rimTunnels) {
