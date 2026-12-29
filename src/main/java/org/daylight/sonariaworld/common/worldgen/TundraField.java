@@ -692,11 +692,15 @@ public final class TundraField {
 
     private LayeredRidge computeRidge(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, RIDGE_SALT, cellX, cellZ), 0x51ED270BL, 0L, 0L));
-        if (rng.nextDouble() > RIDGE_CHANCE) {
+        AnchorLayout anchor = BiomeBorderField.anchorLayout();
+        double[] forced = anchor == null ? null : anchor.forcedTundra(RIDGE_CELL, cellX, cellZ);
+        if (forced == null && rng.nextDouble() > RIDGE_CHANCE) {
             return null;
         }
-        double centerX = cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
-        double centerZ = cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
+        double centerX = forced != null ? forced[0]
+            : cellX * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
+        double centerZ = forced != null ? forced[1]
+            : cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
         double halfLen = 110.0 + rng.nextDouble() * 45.0;
         if (this.borderGrid > 0) {
             int tundraIdx = BiomeBorderField.tundraIndex();

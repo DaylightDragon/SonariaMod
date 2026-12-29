@@ -136,6 +136,7 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 List<Holder<Biome>> found = new ArrayList<>();
                 lookup.listElements()
                     .filter(ref -> ref.key().identifier().getNamespace().equals(SonariaWorldCommon.MOD_ID))
+                    .filter(ref -> !ref.key().identifier().getPath().equals("sea"))
                     .sorted(Comparator.comparing(ref -> ref.key().identifier().toString()))
                     .forEach(found::add);
                 cached = List.copyOf(found);
@@ -182,6 +183,8 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 BiomeBorderField.setPlainsIndex(plainsIndex);
                 BiomeBorderField.setMountainsIndex(mountainsIndex);
                 BiomeBorderField.setFloatingIslandsIndex(floatingIslandsIndex);
+                BiomeBorderField.setSeaIndex(-1);
+                BiomeBorderField.setAnchorLayout(null);
             }
             return cached;
         }

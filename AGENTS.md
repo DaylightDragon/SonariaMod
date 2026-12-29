@@ -804,5 +804,38 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   combined terrain keep old strata/elevation palette. `CoastalStrataProbe` seed16 +/-2500: 13919/13919 dry coastal
   columns top SAND/RED_SAND (0 strata), inland strata-top 3640; `(-2464,65,1088)` now red_sand; combined smoke
   `border_arch_red_sand` passes. Full details docs/WORLDGEN.md 20.7.
+- **Anchored circular world (`sonariaworld:anchors` "Anchor World", listed after `all_biomes` in `normal.json`)
+  (latest):** separate preset `world_preset/anchors.json` with generator `sonariaworld:anchors`
+  (`AnchorSonariaChunkGenerator`, subclass of now non-final `CombinedSonariaChunkGenerator` sharing all machinery) and
+  biome source `sonariaworld:anchor_biomes` (`AnchorBiomeSource`, includes all mod biomes + new `sea`). Lang keys
+  `generator.sonariaworld.anchors`, `biome.sonariaworld.sea`. `AnchorLayout` (common, pure Java): fixed reference-map
+  anchors (Plains top + 3 Mountains patches; upper-left sea inlet; Swamp left; Volcano far-left; Redwoods large
+  lower-left/center + lower-right placeholder; Tundra bottom; Layered top-right; Floating center-right; Arch
+  center-right), per-seed +/-10 block jitter; 4 broad + 5 fine noise-layer query warp for ragged borders (low routing
+  uses 4 layers, full biome/surface uses all 9); 9-layer ragged outer coast `OUTER_COAST_BASE=968` clamp 900..1020,
+  `OUTER_COAST_WIDTH=45`; outside is infinite `sea`; radius constant 1000. `BiomeBorderField` anchor mode via
+  `setAnchorLayout/updateAnchorSeed/setSeaIndex`: `biomeIndexAt`, `lowBiomeIndexAt`, `lowSpecialWeights`, `lowGap`,
+  `lowRedwoodsWeight`, `lowNearestNonOceanIndex`, border distance/clearance all branch to `AnchorLayout`; sea and
+  floating both ocean group 6; climate layout untouched when anchor layout null (AllModBiomesBiomeSource resets
+  anchor layout + seaIndex=-1 and filters `sea` out so all_biomes stays 9 biomes). `sea` biome JSON copied from
+  floating ocean but only ores+glow_lichen; `FloatingIslandsField` reefs allow sea via
+  `centerInOceanBiome(..., allowSpecialSea=true)` while island clusters require strict floating biome (also forced
+  cluster at Floating anchor via `AnchorLayout.forcedFloating`). Guaranteed structures: forced massif at each
+  Mountains anchor (`MountainsField.forcedMountains`), only forced volcano cone at Volcano anchor
+  (`VolcanoField.forcedVolcano`), forced plateau complexes at each Layered anchor (`LayeredPlateauField.forcedLayered`),
+  forced ridge at each Tundra anchor (`TundraField.forcedTundra`); natural structures still appear elsewhere in their
+  biomes. `AnchorFeatureCarver` (after delegates/RiverCarver, before border surface override) carves 2 guaranteed
+  lakes (Arch oasis ~(470,70) r32x27, Layered east ~(700,-150) r34x29, seeded jitter) and central river (11 spline
+  waypoints from inner sea inlet via (45,-40) to outer ocean, seeded jitter, `AnchorWaterPlan` cached pure-Java path
+  with slope-capped water levels); protects sea columns and skips tall landmark rock (top > natural+5). Combined
+  generator binds anchor seed in createState/buildTerrain/getBaseColumn, handles routePath "sea" (float delegate,
+  surface override `case "sea"`/oceanSurface dry-coast quick reject + neighbor palette), createRiverField sea density
+  0, getOrigin (0,0). Probes: `AnchorFeatureProbe` seeds 16/12345/99 all 3 massifs/volcano/3 plateaus/cluster/3 ridges/
+  2 lakes present; `AnchorSpawnProbe` spawn (0,0) redwoods land, outer (1100,0) sea flooded, seaClusters=0,
+  floatingClusters=2, seaReefCells=65; `AnchorMapPreview` full borders ragged and seed-varied; anchor dedicated-server
+  smoke (`smoke_packs/anchor_smoke`, 19 checks: 3 massif tops, volcano, 3 plateaus, floating island (287,148,-416),
+  3 tundra ridges, lake1 (480,71,73), lake2 (690,68,-141), river (17,75,-67), outer sea (1100,62,0)/(-900,62,900),
+  inner sea (-407,62,-656), floating sea (288,62,-415)) all PROBE_OK; all_biomes combined smoke unchanged PROBE_OK.
+  Full details docs/WORLDGEN.md 20.8.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

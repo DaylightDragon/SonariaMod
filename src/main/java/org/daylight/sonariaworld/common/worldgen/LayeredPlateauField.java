@@ -239,11 +239,15 @@ public final class LayeredPlateauField {
 
     private PlateauSite computeSite(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, PLATEAU_SALT, cellX, cellZ), 0x9E3779B97F4A7C15L, 0L, 0L));
-        if (rng.nextDouble() > PLATEAU_CHANCE) {
+        AnchorLayout anchor = BiomeBorderField.anchorLayout();
+        double[] forced = anchor == null ? null : anchor.forcedLayered(PLATEAU_CELL, cellX, cellZ);
+        if (forced == null && rng.nextDouble() > PLATEAU_CHANCE) {
             return null;
         }
-        double centerX = cellX * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
-        double centerZ = cellZ * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        double centerX = forced != null ? forced[0]
+            : cellX * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        double centerZ = forced != null ? forced[1]
+            : cellZ * PLATEAU_CELL + PLATEAU_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
         if (this.borderGrid > 0) {
             int count = BiomeBorderField.biomeCount();
             int idx = BiomeBorderField.layeredIndex();

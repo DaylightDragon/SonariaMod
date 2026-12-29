@@ -18,5 +18,7 @@
   "generator.sonariaworld.mountains": "Mountains",
   "biome.sonariaworld.mountains": "Mountains",
   "generator.sonariaworld.floating_islands": "Floating Islands",
-  "biome.sonariaworld.floating_islands": "Floating Islands"
+  "biome.sonariaworld.floating_islands": "Floating Islands",
+  "generator.sonariaworld.anchors": "Anchor World",
+  "biome.sonariaworld.sea": "Sea"
 }

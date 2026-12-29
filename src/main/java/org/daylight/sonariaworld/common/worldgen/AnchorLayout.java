@@ -1,0 +1,508 @@
+package org.daylight.sonariaworld.common.worldgen;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Hand-anchored circular world layout: biome regions are grown around fixed target points roughly matching the
+ * reference world map, with a small per-seed positional jitter and seed-dependent smooth edge warp. The whole
+ * continent fits inside a 2000-block diameter circle; outside is infinite ocean.
+ */
+public final class AnchorLayout {
+    public enum Kind {
+        ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, SEA
+    }
+
+    /** Radius of the fixed circular world region (diameter 2000 blocks); coast noise wiggles around it. */
+    public static final double WORLD_RADIUS = 1000.0;
+    /** Smooth outer coast ramp width inside the ragged circular coast (blocks). */
+    public static final double OUTER_COAST_WIDTH = 45.0;
+    /** Ragged coast base radius before multi-octave noise (blocks). */
+    private static final double OUTER_COAST_BASE = 968.0;
+    /** Inner sea / floating sea coast ramp width (blocks). */
+    public static final double SEA_COAST_WIDTH = 45.0;
+    /** Land height blend width from a biome border (blocks). */
+    public static final double LAND_BLEND_WIDTH = 68.0;
+    /** Small per-site positional jitter from the target anchor point (blocks). */
+    private static final double SITE_JITTER = 10.0;
+    private static final long JITTER_SALT = 0x51A7C0DEL;
+    private static final long WARP_SALT = 0x2C9E4B71L;
+    private static final long FEATURE_SALT = 0x7E4A9D23L;
+
+    // Guaranteed water landmarks (base targets, small per-seed jitter): {x, z, rx, rz}.
+    private static final double[][] BASE_LAKES = {
+        {470.0, 70.0, 32.0, 27.0},    // Arch Desert oasis lake
+        {700.0, -150.0, 34.0, 29.0}   // Layered Plateau east lake ("Озеро")
+    };
+
+    // Central guaranteed river path from the inner sea inlet through the middle toward the outer ocean.
+    private static final double[][] BASE_RIVER = {
+        {-360.0, -500.0}, {-300.0, -410.0}, {-190.0, -300.0}, {-70.0, -170.0},
+        {45.0, -40.0}, {95.0, 120.0}, {85.0, 300.0}, {145.0, 480.0},
+        {190.0, 650.0}, {250.0, 830.0}, {330.0, 1000.0}
+    };
+
+    public record LakeAnchor(double x, double z, double rx, double rz) {
+    }
+
+    // Target anchors (x east, z south) matching the handwritten reference map (lands fit in radius ~850).
+    private static final Object[][] BASE_SITES = {
+        // Top: large Plains with two mountain anchor patches.
+        {Kind.PLAINS, -40.0, -790.0},
+        {Kind.PLAINS, -300.0, -700.0},
+        {Kind.PLAINS, 250.0, -690.0},
+        {Kind.MOUNTAINS, 90.0, -650.0},
+        {Kind.MOUNTAINS, -280.0, -560.0},
+        {Kind.MOUNTAINS, 470.0, -250.0},
+        // Upper-left sea inlet ("море как в floating islands" but sea-only with reefs).
+        {Kind.SEA, -400.0, -650.0},
+        {Kind.SEA, -590.0, -520.0},
+        {Kind.SEA, -370.0, -500.0},
+        // Left: Swamp and far-left Volcano.
+        {Kind.SWAMP, -540.0, -250.0},
+        {Kind.SWAMP, -390.0, -350.0},
+        {Kind.VOLCANO, -800.0, -40.0},
+        // Center / lower-left: Redwoods.
+        {Kind.REDWOODS, -240.0, 230.0},
+        {Kind.REDWOODS, -580.0, 140.0},
+        {Kind.REDWOODS, 40.0, 210.0},
+        {Kind.REDWOODS, -90.0, 500.0},
+        // Bottom: Tundra.
+        {Kind.TUNDRA, -330.0, 710.0},
+        {Kind.TUNDRA, -40.0, 780.0},
+        {Kind.TUNDRA, 260.0, 690.0},
+        // Top-right: Layered Plateau "Desert Plata / Dunes".
+        {Kind.LAYERED, 600.0, -580.0},
+        {Kind.LAYERED, 760.0, -330.0},
+        {Kind.LAYERED, 790.0, -140.0},
+        // Center-right: Floating Islands sea pocket.
+        {Kind.FLOATING, 290.0, -420.0},
+        // Center-right / lower-right: Arch Desert "Desert Oasis".
+        {Kind.ARCH, 380.0, -100.0},
+        {Kind.ARCH, 680.0, -20.0},
+        {Kind.ARCH, 390.0, 150.0},
+        // Lower-right placeholder for the not-yet-made biome (uses Redwoods palette for now).
+        {Kind.REDWOODS, 720.0, 270.0}
+    };
+
+    private final long seed;
+    private final int n;
+    private final double[] cx;
+    private final double[] cz;
+    private final int[] owner;
+    private final int[] group;
+    private final double[][] pairLen;
+    private final ArchDesertField.SeedNoise noise;
+    private final LakeAnchor[] lakes;
+    private final double[] riverX;
+    private final double[] riverZ;
+
+    private AnchorLayout(long seed, int n, double[] cx, double[] cz, int[] owner, int[] group,
+                         LakeAnchor[] lakes, double[] riverX, double[] riverZ) {
+        this.seed = seed;
+        this.n = n;
+        this.cx = cx;
+        this.cz = cz;
+        this.owner = owner;
+        this.group = group;
+        this.pairLen = new double[n][n];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                this.pairLen[i][j] = Math.hypot(cx[i] - cx[j], cz[i] - cz[j]);
+            }
+        }
+        this.noise = new ArchDesertField.SeedNoise(seed ^ WARP_SALT);
+        this.lakes = lakes;
+        this.riverX = riverX;
+        this.riverZ = riverZ;
+    }
+
+    public long seed() {
+        return this.seed;
+    }
+
+    public static AnchorLayout create(long seed) {
+        List<int[]> ownerList = new ArrayList<>();
+        List<double[]> centers = new ArrayList<>();
+        Random jitter = new Random(seed ^ JITTER_SALT);
+        for (Object[] def : BASE_SITES) {
+            Kind kind = (Kind) def[0];
+            int index = indexForKind(kind);
+            if (index < 0) {
+                // Still consume jitter randomness so other sites keep deterministic offsets per seed.
+                jitter.nextDouble();
+                jitter.nextDouble();
+                continue;
+            }
+            double x = (Double) def[1] + (jitter.nextDouble() * 2.0 - 1.0) * SITE_JITTER;
+            double z = (Double) def[2] + (jitter.nextDouble() * 2.0 - 1.0) * SITE_JITTER;
+            centers.add(new double[]{x, z});
+            int g = BiomeBorderField.groupForOwner(index);
+            ownerList.add(new int[]{index, g});
+        }
+        int n = centers.size();
+        double[] cx = new double[n];
+        double[] cz = new double[n];
+        int[] owner = new int[n];
+        int[] group = new int[n];
+        for (int i = 0; i < n; i++) {
+            cx[i] = centers.get(i)[0];
+            cz[i] = centers.get(i)[1];
+            owner[i] = ownerList.get(i)[0];
+            group[i] = ownerList.get(i)[1];
+        }
+        Random featureRng = new Random(seed ^ FEATURE_SALT);
+        LakeAnchor[] lakes = new LakeAnchor[BASE_LAKES.length];
+        for (int i = 0; i < lakes.length; i++) {
+            double[] b = BASE_LAKES[i];
+            double x = b[0] + (featureRng.nextDouble() * 2.0 - 1.0) * 12.0;
+            double z = b[1] + (featureRng.nextDouble() * 2.0 - 1.0) * 12.0;
+            lakes[i] = new LakeAnchor(x, z, b[2], b[3]);
+        }
+        double[] riverX = new double[BASE_RIVER.length];
+        double[] riverZ = new double[BASE_RIVER.length];
+        for (int i = 0; i < riverX.length; i++) {
+            double[] b = BASE_RIVER[i];
+            double j = i == 0 || i == riverX.length - 1 ? 30.0 : 16.0;
+            riverX[i] = b[0] + (featureRng.nextDouble() * 2.0 - 1.0) * j;
+            riverZ[i] = b[1] + (featureRng.nextDouble() * 2.0 - 1.0) * j;
+        }
+        return new AnchorLayout(seed, n, cx, cz, owner, group, lakes, riverX, riverZ);
+    }
+
+    public LakeAnchor[] lakes() {
+        return this.lakes;
+    }
+
+    public double[] riverX() {
+        return this.riverX;
+    }
+
+    public double[] riverZ() {
+        return this.riverZ;
+    }
+
+    private static int indexForKind(Kind kind) {
+        return switch (kind) {
+            case ARCH -> BiomeBorderField.archIndex();
+            case VOLCANO -> BiomeBorderField.volcanoIndex();
+            case FLOATING -> BiomeBorderField.floatingIslandsIndex();
+            case LAYERED -> BiomeBorderField.layeredIndex();
+            case MOUNTAINS -> BiomeBorderField.mountainsIndex();
+            case PLAINS -> BiomeBorderField.plainsIndex();
+            case REDWOODS -> BiomeBorderField.redwoodsIndex();
+            case SWAMP -> BiomeBorderField.swampIndex();
+            case TUNDRA -> BiomeBorderField.tundraIndex();
+            case SEA -> BiomeBorderField.seaIndex();
+        };
+    }
+
+    private void warp(double x, double z, boolean fine, double[] out) {
+        // Multi-octave domain warp: broad lobes plus progressively finer ragged hooks/notches on every biome border.
+        double wx = x
+            + 22.0 * this.noise.noise2(x * 0.0031 + 11.3, z * 0.0031 - 7.9)
+            + 15.0 * this.noise.noise2(x * 0.0071 - 4.2, z * 0.0071 + 6.1)
+            + 11.0 * this.noise.noise2(x * 0.016 + 9.2, z * 0.016 - 3.6)
+            + 8.0 * this.noise.noise2(x * 0.036 - 6.4, z * 0.036 + 4.7);
+        double wz = z
+            + 22.0 * this.noise.noise2(x * 0.0031 - 5.7, z * 0.0031 + 13.4)
+            + 15.0 * this.noise.noise2(x * 0.0071 + 9.2, z * 0.0071 - 3.6)
+            + 11.0 * this.noise.noise2(x * 0.016 - 7.1, z * 0.016 + 8.3)
+            + 8.0 * this.noise.noise2(x * 0.036 + 3.8, z * 0.036 - 5.2);
+        if (fine) {
+            // Extra fine ragged layers (all-biomes style): large notches/bays plus small jagged hooks on every border.
+            wx += 12.0 * this.noise.noise2(x * 0.055 + 2.8, z * 0.055 - 8.2)
+                + 9.0 * this.noise.noise2(x * 0.11 - 7.7, z * 0.11 + 1.9)
+                + 6.5 * this.noise.noise2(x * 0.24 + 4.4, z * 0.24 - 6.1)
+                + 4.5 * this.noise.noise2(x * 0.52 - 1.8, z * 0.52 + 8.3)
+                + 3.0 * this.noise.noise2(x * 1.10 + 9.6, z * 1.10 - 3.7);
+            wz += 12.0 * this.noise.noise2(x * 0.055 - 6.4, z * 0.055 + 4.7)
+                + 9.0 * this.noise.noise2(x * 0.11 + 5.1, z * 0.11 - 8.6)
+                + 6.5 * this.noise.noise2(x * 0.24 - 3.2, z * 0.24 + 7.5)
+                + 4.5 * this.noise.noise2(x * 0.52 + 6.9, z * 0.52 - 2.4)
+                + 3.0 * this.noise.noise2(x * 1.10 - 8.3, z * 1.10 + 5.4);
+        }
+        out[0] = wx;
+        out[1] = wz;
+    }
+
+    /** Multi-octave ragged outer coastline radius around the anchor: many noise layers, never a clean circle. */
+    private double outerCoastRadius(double x, double z) {
+        double n = 42.0 * this.noise.noise2(x * 0.0021 + 31.7, z * 0.0021 - 14.2)
+            + 28.0 * this.noise.noise2(x * 0.0046 - 7.3, z * 0.0046 + 19.8)
+            + 18.0 * this.noise.noise2(x * 0.0098 + 11.1, z * 0.0098 - 5.4)
+            + 12.0 * this.noise.noise2(x * 0.021 - 16.4, z * 0.021 + 8.7)
+            + 9.0 * this.noise.noise2(x * 0.044 + 3.2, z * 0.044 - 9.1)
+            + 6.5 * this.noise.noise2(x * 0.095 - 12.6, z * 0.095 + 4.3)
+            + 4.5 * this.noise.noise2(x * 0.20 + 8.3, z * 0.20 - 2.7)
+            + 3.0 * this.noise.noise2(x * 0.44 - 5.9, z * 0.44 + 7.2)
+            + 1.8 * this.noise.noise2(x * 0.95 + 2.4, z * 0.95 - 6.8);
+        return Math.max(900.0, Math.min(1020.0, OUTER_COAST_BASE + n));
+    }
+
+    private int nearest(double px, double pz, double[] d1sqOut) {
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < this.n; i++) {
+            double dx = px - this.cx[i];
+            double dz = pz - this.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        if (d1sqOut != null) {
+            d1sqOut[0] = bestD;
+        }
+        return best;
+    }
+
+    /** Approximate distance in blocks from the column to the nearest border with a different biome owner. */
+    private double ownerMargin(int first, double px, double pz, double d1sq) {
+        int owner0 = this.owner[first];
+        double best = Double.MAX_VALUE;
+        for (int j = 0; j < this.n; j++) {
+            if (this.owner[j] == owner0) {
+                continue;
+            }
+            double len = this.pairLen[first][j];
+            if (len < 1.0e-9) {
+                continue;
+            }
+            double dx = px - this.cx[j];
+            double dz = pz - this.cz[j];
+            double m = ((dx * dx + dz * dz) - d1sq) / (2.0 * len);
+            if (m < best) {
+                best = m;
+            }
+        }
+        return best == Double.MAX_VALUE ? 1.0e9 : best;
+    }
+
+    private double innerOceanWeight(double margin) {
+        if (margin <= 0.0) {
+            return 0.0;
+        }
+        if (margin >= SEA_COAST_WIDTH) {
+            return 1.0;
+        }
+        double t = margin / SEA_COAST_WIDTH;
+        double s = t * t * (3.0 - 2.0 * t);
+        return 1.0 - (1.0 - s) * (1.0 - s);
+    }
+
+    private double outerOceanWeight(double r, double coastRadius) {
+        double start = coastRadius - OUTER_COAST_WIDTH;
+        if (r <= start) {
+            return 0.0;
+        }
+        if (r >= coastRadius) {
+            return 1.0;
+        }
+        double t = (r - start) / OUTER_COAST_WIDTH;
+        double s = t * t * (3.0 - 2.0 * t);
+        return 1.0 - (1.0 - s) * (1.0 - s);
+    }
+
+    private double landWeight(double margin) {
+        if (margin <= 0.0) {
+            return 0.0;
+        }
+        if (margin >= LAND_BLEND_WIDTH) {
+            return 1.0;
+        }
+        double t = margin / LAND_BLEND_WIDTH;
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private int nearestNonOceanOwnerWarped(double px, double pz) {
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < this.n; i++) {
+            if (this.group[i] == 6) {
+                continue;
+            }
+            double dx = px - this.cx[i];
+            double dz = pz - this.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best < 0 ? -1 : this.owner[best];
+    }
+
+    /** Full/smooth (fine=true) or chunk-route low-frequency (fine=false) anchor biome at a world column. */
+    public int biomeIndexAt(double x, double z, boolean fine) {
+        if (this.n == 0) {
+            return 0;
+        }
+        double r = Math.hypot(x, z);
+        int sea = BiomeBorderField.seaIndex();
+        double coastR = outerCoastRadius(x, z);
+        if (r >= coastR) {
+            return sea >= 0 ? sea : this.owner[0];
+        }
+        double[] wp = new double[2];
+        warp(x, z, fine, wp);
+        double[] d1 = new double[1];
+        int first = nearest(wp[0], wp[1], d1);
+        if (first < 0) {
+            return 0;
+        }
+        double outerW = outerOceanWeight(r, coastR);
+        int group = this.group[first];
+        if (group == 6) {
+            double margin = ownerMargin(first, wp[0], wp[1], d1[0]);
+            double w = Math.max(innerOceanWeight(margin), outerW);
+            if (w >= BiomeBorderField.OCEAN_BIOME_MIN_WEIGHT) {
+                return this.owner[first];
+            }
+            int alt = nearestNonOceanOwnerWarped(wp[0], wp[1]);
+            if (alt >= 0) {
+                return alt;
+            }
+            return this.owner[first];
+        }
+        if (outerW >= BiomeBorderField.OCEAN_BIOME_MIN_WEIGHT && sea >= 0) {
+            return sea;
+        }
+        return this.owner[first];
+    }
+
+    /** Smooth combined-terrain blend weights; same contract as {@link BiomeBorderField#lowSpecialWeights}. */
+    public void fillWeights(double x, double z, double[] out) {
+        for (int i = 0; i < out.length; i++) {
+            out[i] = 0.0;
+        }
+        if (this.n == 0) {
+            return;
+        }
+        double r = Math.hypot(x, z);
+        double coastR = outerCoastRadius(x, z);
+        double outerW = outerOceanWeight(r, coastR);
+        if (r >= coastR) {
+            if (out.length > 6) {
+                out[6] = 1.0;
+            }
+            return;
+        }
+        double[] wp = new double[2];
+        warp(x, z, false, wp);
+        double[] d1 = new double[1];
+        int first = nearest(wp[0], wp[1], d1);
+        if (first < 0) {
+            return;
+        }
+        int group = this.group[first];
+        double margin = ownerMargin(first, wp[0], wp[1], d1[0]);
+        if (group == 6) {
+            double w = Math.max(innerOceanWeight(margin), outerW);
+            if (out.length > 6) {
+                out[6] = w;
+            }
+            return;
+        }
+        if (out.length > 6 && outerW > 0.0) {
+            out[6] = outerW;
+        }
+        if (group >= 0 && group < out.length) {
+            out[group] = landWeight(margin) * (1.0 - outerW);
+        }
+    }
+
+    public int nearestNonOceanOwner(double x, double z) {
+        double[] wp = new double[2];
+        warp(x, z, false, wp);
+        return nearestNonOceanOwnerWarped(wp[0], wp[1]);
+    }
+
+    public double borderDistance(double x, double z, boolean fine) {
+        if (this.n == 0) {
+            return 0.0;
+        }
+        double r = Math.hypot(x, z);
+        double outerDist = outerCoastRadius(x, z) - r;
+        if (outerDist <= 0.0) {
+            return 0.0;
+        }
+        double[] wp = new double[2];
+        warp(x, z, fine, wp);
+        double[] d1 = new double[1];
+        int first = nearest(wp[0], wp[1], d1);
+        if (first < 0) {
+            return 0.0;
+        }
+        double margin = ownerMargin(first, wp[0], wp[1], d1[0]);
+        return Math.max(0.0, Math.min(margin, outerDist));
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Feature anchor lookups (guaranteed landmarks)
+    // ------------------------------------------------------------------------------------------
+
+    public double[] forcedForCell(int kindMask, double cellSize, long cellX, long cellZ) {
+        for (int i = 0; i < this.n; i++) {
+            if ((kindMaskFor(this.owner[i]) & kindMask) == 0) {
+                continue;
+            }
+            long ix = Math.floorDiv((long) Math.floor(this.cx[i]), (long) cellSize);
+            long iz = Math.floorDiv((long) Math.floor(this.cz[i]), (long) cellSize);
+            if (ix == cellX && iz == cellZ) {
+                return new double[]{this.cx[i], this.cz[i]};
+            }
+        }
+        return null;
+    }
+
+    public static final int FORCE_MOUNTAINS = 1;
+    public static final int FORCE_VOLCANO = 2;
+    public static final int FORCE_LAYERED = 4;
+    public static final int FORCE_FLOATING = 8;
+    public static final int FORCE_TUNDRA = 16;
+
+    private int kindMaskFor(int biomeIndex) {
+        if (biomeIndex == BiomeBorderField.mountainsIndex()) return FORCE_MOUNTAINS;
+        if (biomeIndex == BiomeBorderField.volcanoIndex()) return FORCE_VOLCANO;
+        if (biomeIndex == BiomeBorderField.layeredIndex()) return FORCE_LAYERED;
+        if (biomeIndex == BiomeBorderField.floatingIslandsIndex()) return FORCE_FLOATING;
+        if (biomeIndex == BiomeBorderField.tundraIndex()) return FORCE_TUNDRA;
+        return 0;
+    }
+
+    /** Returns {x,z} of an anchored site for a feature grid cell, or null. */
+    public double[] forcedMountains(double cellSize, long cellX, long cellZ) {
+        return forcedForCell(FORCE_MOUNTAINS, cellSize, cellX, cellZ);
+    }
+
+    public double[] forcedVolcano(double cellSize, long cellX, long cellZ) {
+        return forcedForCell(FORCE_VOLCANO, cellSize, cellX, cellZ);
+    }
+
+    public double[] forcedLayered(double cellSize, long cellX, long cellZ) {
+        return forcedForCell(FORCE_LAYERED, cellSize, cellX, cellZ);
+    }
+
+    public double[] forcedFloating(long cellX, long cellZ) {
+        return forcedForCell(FORCE_FLOATING, FloatingIslandsField.ISLAND_CELL, cellX, cellZ);
+    }
+
+    public double[] forcedTundra(double cellSize, long cellX, long cellZ) {
+        return forcedForCell(FORCE_TUNDRA, cellSize, cellX, cellZ);
+    }
+
+    /** Jittered anchor centers of a given owner kind, for diagnostics and forced feature probes. */
+    public List<double[]> sitesOfKind(Kind kind) {
+        int idx = indexForKind(kind);
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i < this.n; i++) {
+            if (this.owner[i] == idx) {
+                out.add(new double[]{this.cx[i], this.cz[i]});
+            }
+        }
+        return out;
+    }
+}

@@ -31,7 +31,9 @@ public final class WorldgenRegistry {
         CHUNK_GENERATORS.register("mountains", () -> MountainsChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("floating_islands", () -> FloatingIslandsChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("all_biomes", () -> CombinedSonariaChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("anchors", () -> AnchorSonariaChunkGenerator.CODEC);
         BIOME_SOURCES.register("all_mod_biomes", () -> AllModBiomesBiomeSource.CODEC);
+        BIOME_SOURCES.register("anchor_biomes", () -> AnchorBiomeSource.CODEC);
         FEATURE_TYPES.register("palm_tree", () -> PalmTreeFeature.CODEC);
         FEATURE_TYPES.register("redwood_tree", () -> RedwoodTreeFeature.CODEC);
         FEATURE_TYPES.register("redwood_bush", () -> RedwoodBushFeature.CODEC);

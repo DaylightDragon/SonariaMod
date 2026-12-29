@@ -2,6 +2,7 @@
   "replace": true,
   "values": [
     "sonariaworld:all_biomes",
+    "sonariaworld:anchors",
     "sonariaworld:floating_islands",
     "sonariaworld:mountains",
     "sonariaworld:plains",

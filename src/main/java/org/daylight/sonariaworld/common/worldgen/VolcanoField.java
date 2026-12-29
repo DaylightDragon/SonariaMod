@@ -1997,11 +1997,23 @@ public final class VolcanoField {
         // Combined worlds spread volcanoes out more so each cone reads as a landmark instead of a continuous field;
         // the dedicated standalone Extinct Volcano preset keeps its dense showcase spacing.
         double chance = this.borderGrid > 0 ? 0.46 : 0.86;
-        if (rng.nextDouble() > chance) {
+        AnchorLayout anchor = BiomeBorderField.anchorLayout();
+        double[] forced = anchor == null ? null : anchor.forcedVolcano(VOLCANO_CELL, cellX, cellZ);
+        if (anchor != null && forced == null) {
+            return null; // anchored world places only its guaranteed landmark volcanoes
+        }
+        if (forced == null && rng.nextDouble() > chance) {
             return null;
         }
-        double centerX = cellX * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
-        double centerZ = cellZ * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+        double centerX;
+        double centerZ;
+        if (forced != null) {
+            centerX = forced[0];
+            centerZ = forced[1];
+        } else {
+            centerX = cellX * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+            centerZ = cellZ * VOLCANO_CELL + VOLCANO_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
+        }
         if (this.borderGrid > 0) {
             int count = BiomeBorderField.biomeCount();
             int idx = BiomeBorderField.volcanoIndex();

@@ -56,7 +56,7 @@ import java.util.stream.Stream;
  * two biome generators. Unknown future mod biomes fall back to the Arch Desert mountain-free/landscape generator until
  * a dedicated route is added here.
  */
-public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
+public class CombinedSonariaChunkGenerator extends ChunkGenerator {
     public static final MapCodec<CombinedSonariaChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
         instance -> instance.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(ChunkGenerator::getBiomeSource)
@@ -113,12 +113,22 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     @Override
     public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState,
                                                     long legacyLevelSeed) {
+        this.bindAnchorSeed(randomState.seed());
         return ChunkGeneratorStructureState.createForFlat(randomState, legacyLevelSeed, this.getOrigin(randomState),
             this.biomeSource, Stream.empty());
     }
 
+    private void bindAnchorSeed(long seed) {
+        if (this.biomeSource instanceof AnchorBiomeSource anchor) {
+            anchor.updateSeed(seed);
+        }
+    }
+
     @Override
     public ChunkPos getOrigin(RandomState randomState) {
+        if (this.biomeSource instanceof AnchorBiomeSource) {
+            return new ChunkPos(0, 0);
+        }
         // Spawn uses the first (alphabetically oldest/newest route) region: call the Arch calm-spawn search when that
         // biome occupies region (0,0), otherwise use the zero chunk inside that same region.
         String spawnBiome = biomePathAt(8, 8, randomState);
@@ -162,6 +172,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         Set<Holder<Biome>> possibleBiomes
     ) {
         long seed = randomState.seed();
+        this.bindAnchorSeed(seed);
         ChunkPos pos = chunk.getPos();
         int centerX = pos.getMinBlockX() + 8;
         int centerZ = pos.getMinBlockZ() + 8;
@@ -200,7 +211,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         } else if (mountainRoute) {
             routePath = "mountains";
         } else if (floatingRoute) {
-            routePath = "floating_islands";
+            routePath = biomePath.equals("sea") ? "sea" : "floating_islands";
         } else if (plainsRoute) {
             routePath = "plains";
         } else {
@@ -213,7 +224,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         final boolean useSwamp = routePath.equals("swamp");
         final boolean usePlains = routePath.equals("plains");
         final boolean useMountains = routePath.equals("mountains");
-        final boolean useFloating = routePath.equals("floating_islands");
+        final boolean useFloating = routePath.equals("floating_islands") || routePath.equals("sea");
         final boolean useArch = !(useTundra || useVolcano || useLayered || useRedwoods || useSwamp || usePlains
             || useMountains || useFloating);
         final String delegatePath = routePath;
@@ -267,6 +278,9 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                             : (useTundra ? RiverCarver.BankStyle.TUNDRA
                                 : (useSwamp ? RiverCarver.BankStyle.SWAMP : RiverCarver.BankStyle.DESERT)));
                 }
+                if (BiomeBorderField.isAnchorWorld()) {
+                    AnchorFeatureCarver.carveChunk(built, seed, minX, minZ);
+                }
                 boolean[][] volcanoHint = this.applyBorderSurfaceOverride(built, delegatePath, seed);
                 if (useVolcano) {
                     boolean[][] coreDecorMask = null;
@@ -303,6 +317,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int chunkMinX = Math.floorDiv(x, 16) * 16;
         int chunkMinZ = Math.floorDiv(z, 16) * 16;
         long seed = randomState.seed();
+        this.bindAnchorSeed(seed);
         String chunkBiomePath = biomePathAtLow(chunkMinX + 8, chunkMinZ + 8);
         String route;
         if (this.intersectsVolcanoSiteCoreCached(seed, chunkMinX, chunkMinZ)) {
@@ -338,7 +353,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (route.equals("mountains")) {
             return this.mountainsDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
-        if (route.equals("floating_islands")) {
+        if (route.equals("floating_islands") || route.equals("sea")) {
             return this.floatingDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         if (route.equals("redwoods")) {
@@ -489,12 +504,13 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                         continue;
                     }
                     boolean sameBiome = colPath.equals(chunkBiomePath);
-                    if (sameBiome && !colPath.equals("floating_islands")) {
+                    boolean oceanSurface = colPath.equals("floating_islands") || colPath.equals("sea");
+                    if (sameBiome && !oceanSurface) {
                         continue;
                     }
-                    if (sameBiome) {
-                        // Quick reject: floating ocean/underwater columns have water/air at sea level; only dry
-                        // coastal land (solid at WATER_Y) needs a neighbour-land palette repaint.
+                    if (oceanSurface) {
+                        // Quick reject: ocean/underwater columns have water/air at sea level; only dry coastal
+                        // land (solid at WATER_Y) needs a neighbour-land palette repaint.
                         BlockState seaLevel = getSectionState(chunk, sections, lx, FloatingIslandsField.WATER_Y, lz);
                         if (seaLevel.isAir() || seaLevel.is(Blocks.WATER)) {
                             continue;
@@ -520,18 +536,19 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     if (fields == null) {
                         fields = this.surfaceFields.computeIfAbsent(seed, this::createSurfaceFields);
                     }
-                    if (colPath.equals("floating_islands")) {
-                        // Floating-islands dry land next to a land biome takes that neighbour's exact surface
-                        // palette (desert/volcanic/forest/swamp/tundra/...); islands and sea floor keep their own.
+                    if (oceanSurface) {
+                        // Ocean dry land next to a land biome takes that neighbour's exact surface palette
+                        // (desert/volcanic/forest/swamp/tundra/...); islands and sea floor keep their own.
                         FloatingIslandsField.ColumnPlan fplan = fields.floating().planColumn(x, z);
                         if (fplan.waterLevel() == Integer.MIN_VALUE && fplan.groundTop() >= FloatingIslandsField.WATER_Y) {
                             String neighborPath = biomePathForOwner(
                                 BiomeBorderField.lowNearestNonOceanIndex(x + 0.5, z + 0.5));
-                            if (neighborPath != null && !neighborPath.equals("floating_islands")) {
+                            if (neighborPath != null && !neighborPath.equals("floating_islands")
+                                && !neighborPath.equals("sea")) {
                                 this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, neighborPath, fields);
                             }
                         } else if (!sameBiome) {
-                            this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, "floating_islands", fields);
+                            this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, colPath, fields);
                         }
                         continue;
                     }
@@ -553,7 +570,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     /** Bank material style for shared rivers carved through the dry ocean-region coast, matching the neighbour land. */
     private RiverCarver.BankStyle coastBankStyle(int blockX, int blockZ, String centerLowPath) {
         String neighbor = centerLowPath;
-        if (neighbor == null || neighbor.equals("floating_islands")) {
+        if (neighbor == null || neighbor.equals("floating_islands") || neighbor.equals("sea")) {
             neighbor = biomePathForOwner(BiomeBorderField.lowNearestNonOceanIndex(blockX + 0.5, blockZ + 0.5));
         }
         if (neighbor == null) {
@@ -574,6 +591,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         if (owner == BiomeBorderField.archIndex()) return "arch_desert";
         if (owner == BiomeBorderField.volcanoIndex()) return "extinct_volcano";
         if (owner == BiomeBorderField.floatingIslandsIndex()) return "floating_islands";
+        if (owner == BiomeBorderField.seaIndex()) return "sea";
         if (owner == BiomeBorderField.layeredIndex()) return "layered_plateau_desert";
         if (owner == BiomeBorderField.mountainsIndex()) return "mountains";
         if (owner == BiomeBorderField.plainsIndex()) return "plains";
@@ -622,7 +640,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 this.applySurfaceLayer(chunk, sections, lx, lz, top, y ->
                     MountainsChunkGenerator.blockState(fields.mountains().terrainMaterial(plan, x, y + shift, z)));
             }
-            case "floating_islands" -> {
+            case "floating_islands", "sea" -> {
                 FloatingIslandsField.ColumnPlan plan = fields.floating().planColumn(x, z);
                 int shift = plan.topSolid() - top;
                 if (Math.abs(shift) > 3) {
@@ -714,7 +732,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return path.equals("redwoods") || path.equals("layered_plateau_desert")
             || path.equals("arch_desert") || path.equals("tundra") || path.equals("swamp")
             || path.equals("extinct_volcano") || path.equals("plains")
-            || path.equals("mountains") || path.equals("floating_islands");
+            || path.equals("mountains") || path.equals("floating_islands") || path.equals("sea");
     }
 
     private static boolean isSurfaceBlock(BlockState state) {
@@ -820,7 +838,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             if (path.equals("mountains")) {
                 return mountains.baseHeight(x, z);
             }
-            if (path.equals("floating_islands")) {
+            if (path.equals("floating_islands") || path.equals("sea")) {
                 return islands.baseHeight(x, z);
             }
             if (path.equals("extinct_volcano")) {
@@ -848,7 +866,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             if (path.equals("mountains")) {
                 return 0.22;
             }
-            if (path.equals("floating_islands")) {
+            if (path.equals("floating_islands") || path.equals("sea")) {
                 return 0.0;
             }
             return 0.25;
@@ -861,11 +879,19 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             return all.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
                 .map(key -> key.identifier().getPath()).orElse("");
         }
+        if (this.biomeSource instanceof AnchorBiomeSource anchor) {
+            return anchor.biomeAtBlockSmooth(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse("");
+        }
         return "arch_desert";
     }
     private String biomePathAtBlock(int blockX, int blockZ) {
         if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
             return all.biomeAtBlock(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse("");
+        }
+        if (this.biomeSource instanceof AnchorBiomeSource anchor) {
+            return anchor.biomeAtBlock(blockX, blockZ).unwrapKey()
                 .map(key -> key.identifier().getPath()).orElse("");
         }
         return "arch_desert";
@@ -876,6 +902,10 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             return all.biomeAtBlockLow(blockX, blockZ).unwrapKey()
                 .map(key -> key.identifier().getPath()).orElse("");
         }
+        if (this.biomeSource instanceof AnchorBiomeSource anchor) {
+            return anchor.biomeAtBlockLow(blockX, blockZ).unwrapKey()
+                .map(key -> key.identifier().getPath()).orElse("");
+        }
         return "arch_desert";
     }
 
@@ -883,6 +913,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         Holder<Biome> biome;
         if (this.biomeSource instanceof AllModBiomesBiomeSource all) {
             biome = all.biomeAtBlock(blockX, blockZ);
+        } else if (this.biomeSource instanceof AnchorBiomeSource anchor) {
+            biome = anchor.biomeAtBlock(blockX, blockZ);
         } else {
             NoiseBiomeResolver resolver = this.biomeSource.createResolver(
                 randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED));

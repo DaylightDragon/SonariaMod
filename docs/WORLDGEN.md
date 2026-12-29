@@ -2078,6 +2078,75 @@ Follow-up after screenshots of a desert crater basin / coast with striped pale-r
   `border_arch_red_sand` at `(-2464,65,1088)` passes along with all previous PROBE_OK checks, no mod errors.
 - Temp probes: `CoastalStrataProbe`, `CoastCheck2`, updated `CombinedBorderMap`, `CoastSamples`.
 
+### 20.8 Anchored circular world (`sonariaworld:anchors`, listed right after `all_biomes`) (latest)
+
+New separate world preset/type implementing the hand-drawn reference map as a fixed 2k-diameter continent surrounded
+by infinite ocean:
+
+- **Preset / codecs**: `world_preset/anchors.json` ("Anchor World", generator `sonariaworld:anchors` =
+  `AnchorSonariaChunkGenerator` sharing `CombinedSonariaChunkGenerator` machinery, biome source
+  `sonariaworld:anchor_biomes` = `AnchorBiomeSource`). Inserted in `normal.json` right after `sonariaworld:all_biomes`;
+  lang keys `generator.sonariaworld.anchors` and `biome.sonariaworld.sea` added.
+- **`AnchorLayout` (pure Java)**:
+  - Fixed target anchor map matching the reference: Plains top with 3 Mountains patches inside/around it (3 forced
+    anchors), upper-left sea inlet (3 `sea` sites), Swamp left (2 sites), Volcano far-left, Redwoods large
+    lower-left/center (4 sites + lower-right placeholder site for the not-yet-made biome), Tundra bottom (3 sites),
+    Layered Plateau top-right (3 sites), Floating Islands center-right (1 site), Arch Desert/Oasis center-right
+    (3 sites). All sites are jittered by only +/-10 blocks per world seed.
+  - Every biome border is heavily ragged: 4 broad + 5 fine noise layers (wavelengths ~320/140/63/28/18/9/4.2/1.9/0.9
+    blocks) warp the query position before nearest-site lookup; low-frequency chunk routing uses the 4 broad layers,
+    full block-resolution surfaces/biomes use all 9, similar to `all_biomes`' low/full climate split. Different seeds
+    therefore produce slightly different borders and coastlines while keeping the same reference-like arrangement.
+  - Outer coastline is a 9-layer noise radius (`OUTER_COAST_BASE=968`, clamp 900..1020, `OUTER_COAST_WIDTH=45`), so
+    the circular 2k world edge is never a clean circle; outside it is `sea` forever. Biome area shares in the square
+    map (seed16): arch 6.3%, volcano 2.2%, floating 2.3%, layered 4.3%, mountains 4.3%, plains 4.5%, redwoods 15.9%,
+    sea 46.2% (outer ocean + inner inlet), swamp 4.7%, tundra 9.3%.
+- **`BiomeBorderField` anchor mode** (climate layout unchanged when no anchor layout is active): `setSeaIndex`,
+  `setAnchorLayout`, `updateAnchorSeed`; `biomeIndexAt`/`lowBiomeIndexAt`/`lowSpecialWeights`/`lowGap`/
+  `lowRedwoodsWeight`/`lowNearestNonOceanIndex`/border distances and clearance/box checks branch to `AnchorLayout`.
+  `sea` and `floating_islands` both belong to ocean group 6; outer radial ocean weight and inner sea Voronoi margin
+  weights use boosted smoothsteps; land weights blend over 68 blocks and fade by `(1 - outerOceanWeight)`, so the
+  same global `CombinedTerrainHeight` smoothly blends every land biome to sea floor.
+- **Special `sea` biome** (`biome/sea.json`): copy of Floating Islands ocean attributes/spawns but only ores +
+  glow_lichen features (no trees/flowers/land vegetation). Used for the upper-left inner sea inlet and the infinite
+  outer ocean. `FloatingIslandsField` now allows reefs in `sea` (`centerInOceanBiome(..., allowSpecialSea=true)`) but
+  floating island clusters require the actual `floating_islands` biome, so the sea has reefs and zero floating
+  islands. `AllModBiomesBiomeSource` filters out `sea`, keeping `all_biomes` exactly 9 biomes/16-slot layout.
+- **Guaranteed anchored structures** (hooks bypass chance when the anchor cell matches; natural structures still
+  generate elsewhere in their biomes):
+  - `MountainsField`: forced massif at every Mountains anchor cell (`forcedMountains`), type/scale still seeded.
+  - `VolcanoField`: anchor world generates exactly its forced landmark volcano cone (`forcedVolcano`) at the Volcano
+    anchor (random cone cells suppressed).
+  - `LayeredPlateauField`: forced plateau complex at every Layered anchor cell (`forcedLayered`) - 3 complexes.
+  - `TundraField`: forced ridge at every Tundra anchor cell (`forcedTundra`) - 3 snowy ridges.
+  - `FloatingIslandsField`: forced floating island cluster at the Floating anchor cell (`forcedFloating`); verified
+    with island tops/pond/waterfall and 4-5 islands + bridge.
+  - `AnchorFeatureCarver` (runs after delegates/RiverCarver, before border surface override): guaranteed 2 lakes
+    (Arch Desert oasis around `(470,70)` r~32x27; Layered east lake "Озеро" around `(700,-150)` r~34x29; both with
+    seeded +/-12 jitter) and a central guaranteed river (11 spline waypoints from the inner sea inlet through
+    center `(45,-40)` to the outer ocean, seeded waypoint jitter, pure-Java `AnchorWaterPlan` cached sampled path with
+    slope-capped water levels). Carves smooth water/bed/bank profiles with local palm/desert/lush/swamp/tundra/
+    mountain/volcano palettes, protects sea columns (`combinedWaterLevel != MIN`), and skips tall landmark rock
+    (top > natural + 5) so mountains/plateaus/formations are not cut.
+  - `CombinedSonariaChunkGenerator` binds the anchor layout seed in `createState`/`buildTerrain`/`getBaseColumn`
+    (`AnchorBiomeSource.updateSeed`), routes sea chunks through the floating delegate with `routePath = "sea"` when
+    the low biome is sea, handles `sea` in surface override/coast palette repaint/ocean quick-reject/bank style/path
+    lookup, and returns origin `(0,0)` for the anchor world.
+- **Probes/verification**:
+  - `AnchorFeatureProbe` seeds 16/12345/99: all 3 mountain massifs, forced volcano, 3 plateaus, floating cluster,
+    3 Tundra ridges, 2 lakes (biomes arch + layered) present on every seed.
+  - `AnchorSpawnProbe` seed16: spawn center `(0,0)` redwoods land H=75.2; outer `(1100,0)` sea H=48.1 flooded;
+    island clusters in sea cells = 0, floating island cells = 2; reef cells in sea = 65.
+  - `AnchorMapPreview` (full biome with fine warp) rendered seeds 16 and 12345: same reference-like arrangement with
+    visibly different ragged borders/coast per seed; shares nearly identical.
+  - Dedicated-server anchor smoke (seed16, `level-type=sonariaworld\:anchors`, 19 checks all `PROBE_OK`, no mod
+    errors): 3 mountain massif tops, volcano cone, 3 plateau terraces, floating island top (287,148,-416), 3 Tundra
+    ridges, lake1 water (480,71,73), lake2 water (690,68,-141), river water (17,75,-67), outer sea water
+    (1100,62,0)/(-900,62,900), inner sea water (-407,62,-656), floating sea water (288,62,-415).
+  - Regression combined `all_biomes` dedicated-server smoke (seed16) still all `PROBE_OK` unchanged.
+- Temp tools: `AnchorLayout`, `AnchorWaterPlan` (source in repo); probes `AnchorMapPreview`, `AnchorFeatureProbe`,
+  `AnchorSmokeFind`, `AnchorSpawnProbe`, smoke pack `anchor_smoke`.
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -2164,3 +2233,10 @@ Follow-up after screenshots of a desert crater basin / coast with striped pale-r
   raises `sandCapDepth` to >=6, and `paleSandMaterial` drops its elevation bias on the coast (noise-only pale/red
   selection); `CoastalStrataProbe` 13,919/13,919 dry coastal columns have smooth SAND/RED_SAND top with 0 strata
   (inland strata preserved); combined smoke `border_arch_red_sand` at `(-2464,65,1088)` passes. Details in 20.7.
+- Anchored circular world (`sonariaworld:anchors`, "Anchor World", ordered right after `all_biomes`): `AnchorLayout`
+  fixed reference-map anchors with +/-10 block seed jitter, 9-layer ragged biome-border warp (4 broad + 5 fine) and
+  9-layer ragged outer coast around 2k diameter; `AnchorBiomeSource`/`AnchorSonariaChunkGenerator`; new `sea` biome
+  (reefs only, no floating islands; excluded from `all_biomes`); guaranteed anchored mountains massifs (3), volcano
+  cone, layered plateaus (3), Tundra ridges (3), floating cluster, 2 lakes and central river (`AnchorWaterPlan` +
+  `AnchorFeatureCarver`). Anchor dedicated-server smoke all PROBE_OK; combined all_biomes smoke still all PROBE_OK.
+  Details in section 20.8.

@@ -97,6 +97,8 @@ public final class BiomeBorderField {
     private static volatile int plainsIndex = -1;
     private static volatile int mountainsIndex = -1;
     private static volatile int floatingIslandsIndex = -1;
+    private static volatile int seaIndex = -1;
+    private static volatile AnchorLayout anchorLayout;
 
     private static final Object LAYOUT_LOCK = new Object();
     private static volatile int layoutRevision = 0;
@@ -203,6 +205,42 @@ public final class BiomeBorderField {
         return floatingIslandsIndex;
     }
 
+    public static void setSeaIndex(int index) {
+        seaIndex = index;
+        invalidateLayout();
+    }
+
+    public static int seaIndex() {
+        return seaIndex;
+    }
+
+    /** Activates (or clears) the hand-anchored circular world layout instead of the climate Voronoi layout. */
+    public static void setAnchorLayout(AnchorLayout layout) {
+        anchorLayout = layout;
+        invalidateLayout();
+    }
+
+    public static AnchorLayout anchorLayout() {
+        return anchorLayout;
+    }
+
+    public static boolean isAnchorWorld() {
+        return anchorLayout != null;
+    }
+
+    /** Rebinds the active anchor layout to a world seed (jitter/edge noise are seed-dependent). */
+    public static void updateAnchorSeed(long seed) {
+        AnchorLayout current = anchorLayout;
+        if (current != null && current.seed() != seed) {
+            anchorLayout = AnchorLayout.create(seed);
+            invalidateLayout();
+        }
+    }
+
+    static boolean isOceanOwner(int owner) {
+        return owner == floatingIslandsIndex || (seaIndex >= 0 && owner == seaIndex);
+    }
+
     private static final class Layout {
         final int revision;
         final int n;
@@ -223,10 +261,11 @@ public final class BiomeBorderField {
 
     private static boolean isSpecialIndex(int i) {
         return i == redwoodsIndex || i == tundraIndex || i == swampIndex || i == volcanoIndex
-            || i == layeredIndex || i == plainsIndex || i == mountainsIndex || i == floatingIslandsIndex;
+            || i == layeredIndex || i == plainsIndex || i == mountainsIndex || i == floatingIslandsIndex
+            || (seaIndex >= 0 && i == seaIndex);
     }
 
-    private static int groupForOwner(int owner) {
+    static int groupForOwner(int owner) {
         if (owner < 0) return -1;
         if (owner == redwoodsIndex) return 0;
         if (owner == tundraIndex) return 1;
@@ -234,7 +273,7 @@ public final class BiomeBorderField {
         if (owner == volcanoIndex) return 3;
         if (owner == plainsIndex) return 4;
         if (owner == mountainsIndex) return 5;
-        if (owner == floatingIslandsIndex) return 6;
+        if (isOceanOwner(owner)) return 6;
         return -1;
     }
 
@@ -352,6 +391,10 @@ public final class BiomeBorderField {
         if (biomeCount <= 1) {
             return;
         }
+        if (anchorLayout != null) {
+            anchorLayout.fillWeights(x, z, out);
+            return;
+        }
         Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
@@ -465,6 +508,11 @@ public final class BiomeBorderField {
         if (biomeCount <= 1 || red < 0 || red >= biomeCount) {
             return 0.0;
         }
+        if (anchorLayout != null) {
+            double[] tmp = new double[7];
+            anchorLayout.fillWeights(x, z, tmp);
+            return tmp[0];
+        }
         Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
@@ -507,6 +555,9 @@ public final class BiomeBorderField {
         if (biomeCount <= 1) {
             return 1.0;
         }
+        if (anchorLayout != null) {
+            return anchorLayout.borderDistance(x, z, false) * 2.0;
+        }
         Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
@@ -539,6 +590,9 @@ public final class BiomeBorderField {
         if (biomeCount <= 1) {
             return -1;
         }
+        if (anchorLayout != null) {
+            return anchorLayout.nearestNonOceanOwner(x, z);
+        }
         Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
@@ -565,6 +619,9 @@ public final class BiomeBorderField {
     public static int biomeIndexAt(double x, double z, int regionBlocks, int count) {
         if (biomeCount <= 1) {
             return 0;
+        }
+        if (anchorLayout != null) {
+            return anchorLayout.biomeIndexAt(x, z, true);
         }
         Layout L = layout();
         double a = climateA(x, z);
@@ -611,6 +668,9 @@ public final class BiomeBorderField {
         if (biomeCount <= 1) {
             return 0;
         }
+        if (anchorLayout != null) {
+            return anchorLayout.biomeIndexAt(x, z, false);
+        }
         Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
         climateLowWithGradient(x, z, g);
@@ -652,6 +712,9 @@ public final class BiomeBorderField {
     public static double borderDistanceSmooth(double x, double z, int regionBlocks) {
         if (biomeCount <= 1) {
             return Double.MAX_VALUE;
+        }
+        if (anchorLayout != null) {
+            return anchorLayout.borderDistance(x, z, false);
         }
         Layout L = layout();
         double[] g = CLIMATE_SMOOTH_BUF.get();
@@ -719,6 +782,9 @@ public final class BiomeBorderField {
     public static double borderDistanceWarped(double x, double z, int regionBlocks) {
         if (biomeCount <= 1) {
             return Double.MAX_VALUE;
+        }
+        if (anchorLayout != null) {
+            return anchorLayout.borderDistance(x, z, true);
         }
         Layout L = layout();
         double[] g = CLIMATE_GRAD_BUF.get();

@@ -536,15 +536,19 @@ public final class FloatingIslandsField {
         double cellCz = cellZ * ISLAND_CELL + ISLAND_CELL * 0.5;
         boolean nearMountains = this.nearMountains(cellCx, cellCz);
         double chance = nearMountains ? 1.0 : ISLAND_CHANCE;
-        if (rng.nextDouble() > chance) {
+        AnchorLayout anchor = BiomeBorderField.anchorLayout();
+        double[] forced = anchor == null ? null : anchor.forcedFloating(cellX, cellZ);
+        if (forced == null && rng.nextDouble() > chance) {
             return null;
         }
         int attempts = nearMountains ? 26 : 14;
         for (int attempt = 0; attempt < attempts; attempt++) {
-            double cx = cellX * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
-            double cz = cellZ * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
+            double cx = forced != null ? forced[0]
+                : cellX * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
+            double cz = forced != null ? forced[1]
+                : cellZ * ISLAND_CELL + ISLAND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 14.0;
             if (this.borderGrid > 0) {
-                if (!this.centerInOceanBiome(cx, cz) || !this.isOverSeaColumn((int) Math.floor(cx),
+                if (!this.centerInOceanBiome(cx, cz, false) || !this.isOverSeaColumn((int) Math.floor(cx),
                     (int) Math.floor(cz))) {
                     continue;
                 }
@@ -948,14 +952,20 @@ public final class FloatingIslandsField {
         return false;
     }
 
-    private boolean centerInOceanBiome(double cx, double cz) {
+    private boolean centerInOceanBiome(double cx, double cz, boolean allowSpecialSea) {
         int count = BiomeBorderField.biomeCount();
         int idx = BiomeBorderField.floatingIslandsIndex();
         if (count <= 1 || idx < 0 || idx >= count) {
             return false;
         }
-        return BiomeBorderField.lowBiomeIndexAt(cx, cz, this.borderGrid, count) == idx
-            || BiomeBorderField.biomeIndexAt(cx, cz, this.borderGrid, count) == idx;
+        if (BiomeBorderField.lowBiomeIndexAt(cx, cz, this.borderGrid, count) == idx
+            || BiomeBorderField.biomeIndexAt(cx, cz, this.borderGrid, count) == idx) {
+            return true;
+        }
+        int sea = BiomeBorderField.seaIndex();
+        return allowSpecialSea && sea >= 0 && sea < count
+            && (BiomeBorderField.lowBiomeIndexAt(cx, cz, this.borderGrid, count) == sea
+                || BiomeBorderField.biomeIndexAt(cx, cz, this.borderGrid, count) == sea);
     }
 
     private boolean overlapsHigherPriorityRoute(int minX, int minZ, int maxX, int maxZ) {
@@ -986,7 +996,7 @@ public final class FloatingIslandsField {
         for (int attempt = 0; attempt < 8; attempt++) {
             double cx = cellX * REEF_CELL + REEF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
             double cz = cellZ * REEF_CELL + REEF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
-            if (this.borderGrid > 0 && (!this.centerInOceanBiome(cx, cz)
+            if (this.borderGrid > 0 && (!this.centerInOceanBiome(cx, cz, true)
                 || !this.isOverSeaColumn((int) Math.floor(cx), (int) Math.floor(cz)))) {
                 continue;
             }

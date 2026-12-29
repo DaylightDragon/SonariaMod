@@ -237,12 +237,16 @@ public final class MountainsField {
 
     private Site computeMassif(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, MASSIF_SALT, cellX, cellZ), 0x2A11F3L, 0L, 0L));
-        if (rng.nextDouble() > MASSIF_CHANCE) {
+        AnchorLayout anchor = BiomeBorderField.anchorLayout();
+        double[] forced = anchor == null ? null : anchor.forcedMountains(MASSIF_CELL, cellX, cellZ);
+        if (forced == null && rng.nextDouble() > MASSIF_CHANCE) {
             return null;
         }
         for (int attempt = 0; attempt < 10; attempt++) {
-            double cx = cellX * MASSIF_CELL + MASSIF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 52.0;
-            double cz = cellZ * MASSIF_CELL + MASSIF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 52.0;
+            double cx = forced != null ? forced[0]
+                : cellX * MASSIF_CELL + MASSIF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 52.0;
+            double cz = forced != null ? forced[1]
+                : cellZ * MASSIF_CELL + MASSIF_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 52.0;
             if (this.borderGrid > 0 && !this.centerInMountainsBiome(cx, cz)) {
                 continue;
             }
