@@ -88,7 +88,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int borderGrid = AllModBiomesBiomeSource.REGION_BLOCKS;
         this.archDelegate = new ArchDesertChunkGenerator(biomeSource, borderGrid);
         this.layeredDelegate = new LayeredPlateauChunkGenerator(biomeSource, borderGrid);
-        this.plainsDelegate = new PlainsChunkGenerator(biomeSource, borderGrid, false, false);
+        this.plainsDelegate = new PlainsChunkGenerator(biomeSource, borderGrid, false);
         this.redwoodsDelegate = new RedwoodsChunkGenerator(biomeSource, borderGrid, false);
         this.tundraDelegate = new TundraChunkGenerator(biomeSource, borderGrid, false);
         this.swampDelegate = new SwampChunkGenerator(biomeSource, borderGrid, false);
@@ -242,11 +242,6 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 } else if (volcanoHint != null) {
                     VolcanoChunkGenerator.decorateSurface(built, built.getSections(), seed, pos.getMinBlockX(),
                         pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15, true, volcanoHint, null);
-                }
-                if (usePlains) {
-                    PlainsChunkGenerator.decorateSurface(built, built.getSections(), seed,
-                        pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15,
-                        this.plainsDelegate.field(seed));
                 }
                 return built;
             },

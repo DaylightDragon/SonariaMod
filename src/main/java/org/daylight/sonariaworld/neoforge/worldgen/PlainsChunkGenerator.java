@@ -3,7 +3,6 @@ package org.daylight.sonariaworld.neoforge.worldgen;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
@@ -16,7 +15,6 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -54,13 +52,9 @@ public final class PlainsChunkGenerator extends ChunkGenerator {
 
     private static final BlockState[] STATES = createStates();
     private static final BlockState FALLBACK = Blocks.STONE.defaultBlockState();
-    private static final BlockState AIR = Blocks.AIR.defaultBlockState();
-    private static final BlockState BASALT_Y = Blocks.BASALT.defaultBlockState()
-        .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
 
     private final int borderGrid;
     private final boolean applyRivers;
-    private final boolean decorateOnBuild;
     private final ConcurrentHashMap<Long, RiverField> riverFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, PlainsField> fieldCache = new ConcurrentHashMap<>();
 
@@ -95,14 +89,13 @@ public final class PlainsChunkGenerator extends ChunkGenerator {
     }
 
     public PlainsChunkGenerator(BiomeSource biomeSource) {
-        this(biomeSource, 0, true, true);
+        this(biomeSource, 0, true);
     }
 
-    PlainsChunkGenerator(BiomeSource biomeSource, int borderGrid, boolean applyRivers, boolean decorateOnBuild) {
+    PlainsChunkGenerator(BiomeSource biomeSource, int borderGrid, boolean applyRivers) {
         super(biomeSource);
         this.borderGrid = borderGrid;
         this.applyRivers = applyRivers;
-        this.decorateOnBuild = decorateOnBuild;
     }
 
     @Override
@@ -164,7 +157,7 @@ public final class PlainsChunkGenerator extends ChunkGenerator {
 
     ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
         return buildChunk(chunk, seed, this.borderGrid, this.applyRivers ? this.riverField(seed) : null,
-            this.field(seed), this.decorateOnBuild);
+            this.field(seed));
     }
 
     PlainsField field(long seed) {
@@ -179,7 +172,7 @@ public final class PlainsChunkGenerator extends ChunkGenerator {
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, RiverField rivers,
-                                  PlainsField field, boolean decorateOnBuild) {
+                                  PlainsField field) {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -223,146 +216,7 @@ public final class PlainsChunkGenerator extends ChunkGenerator {
             RiverCarver.carveChunk(chunk, rivers, RiverCarver.BankStyle.FOREST,
                 (x, z) -> field.protectedColumn(x, z));
         }
-        if (decorateOnBuild) {
-            decorateSurface(chunk, chunk.getSections(), seed, minX, minZ, minX + 15, minZ + 15, field);
-        }
         return chunk;
-    }
-
-    /** Deterministic surface rocks/boulders and dark basalt stubs so the green plains stay visibly decorated. */
-    static void decorateSurface(ChunkAccess chunk, LevelChunkSection[] sections, long seed,
-                                int minX, int minZ, int maxX, int maxZ, @Nullable PlainsField field) {
-        for (LevelChunkSection section : sections) {
-            section.acquire();
-        }
-        try {
-            int scanTop = Math.min(chunk.getMaxY() - 1, 170);
-            int scanBottom = Math.max(chunk.getMinY() + 2, PlainsField.MIN_Y + 2);
-            for (int lx = 0; lx < 16; lx++) {
-                int x = minX + lx;
-                for (int lz = 0; lz < 16; lz++) {
-                    int z = minZ + lz;
-                    double roll = hash01(seed, x, z, 0x5A1A5L);
-                    if (roll >= 0.045) {
-                        continue;
-                    }
-                    int topY = -1;
-                    for (int y = scanTop; y >= scanBottom; y--) {
-                        BlockState state = getBlock(chunk, sections, lx, y, lz);
-                        if (!state.isAir()) {
-                            topY = y;
-                            break;
-                        }
-                    }
-                    if (topY < 0 || topY + 5 >= chunk.getMaxY()) {
-                        continue;
-                    }
-                    BlockState top = getBlock(chunk, sections, lx, topY, lz);
-                    if (!isDecorGround(top) || !getBlock(chunk, sections, lx, topY + 1, lz).isAir()) {
-                        continue;
-                    }
-                    if (field != null && field.planColumn(x, z).waterLevel() != Integer.MIN_VALUE
-                        && topY <= field.planColumn(x, z).waterLevel()) {
-                        continue;
-                    }
-                    if (roll < 0.013) {
-                        // thin dark basalt stub / pillar
-                        int hgt = 2 + (int) Math.floor(hash01(seed, x, z, 0xB45A17L) * 3.0);
-                        boolean fits = true;
-                        for (int i = 1; i <= hgt; i++) {
-                            if (!getBlock(chunk, sections, lx, topY + i, lz).isAir()) {
-                                fits = false;
-                                break;
-                            }
-                        }
-                        if (fits) {
-                            for (int i = 1; i <= hgt; i++) {
-                                setBlock(chunk, sections, lx, topY + i, lz, BASALT_Y);
-                            }
-                            if (hash01(seed, x, z, 0x51B5L) < 0.34 && lx + 1 < 16) {
-                                BlockState nTop = getBlock(chunk, sections, lx + 1, topY, lz);
-                                BlockState nAbove = getBlock(chunk, sections, lx + 1, topY + 1, lz);
-                                if (isDecorGround(nTop) && nAbove.isAir()) {
-                                    int h2 = 1 + (int) Math.floor(hash01(seed, x + 1, z, 0xB45A17L) * 3.0);
-                                    boolean ok2 = true;
-                                    for (int i = 1; i <= h2; i++) {
-                                        if (!getBlock(chunk, sections, lx + 1, topY + i, lz).isAir()) {
-                                            ok2 = false;
-                                            break;
-                                        }
-                                    }
-                                    if (ok2) {
-                                        for (int i = 1; i <= h2; i++) {
-                                            setBlock(chunk, sections, lx + 1, topY + i, lz, BASALT_Y);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // mossy boulder / rock pile 1-2 high
-                        BlockState mat = switch ((int) Math.floor(hash01(seed, x, z, 0x7B0C1L) * 6.0)) {
-                            case 0 -> Blocks.MOSSY_COBBLESTONE.defaultBlockState();
-                            case 1 -> Blocks.COBBLESTONE.defaultBlockState();
-                            case 2 -> Blocks.STONE.defaultBlockState();
-                            case 3 -> Blocks.ANDESITE.defaultBlockState();
-                            case 4 -> Blocks.TUFF.defaultBlockState();
-                            default -> Blocks.GRAVEL.defaultBlockState();
-                        };
-                        int hgt = mat.is(Blocks.GRAVEL) ? 1
-                            : (hash01(seed, x, z, 0xC0B1L) < 0.42 ? 2 : 1);
-                        boolean fits = true;
-                        for (int i = 1; i <= hgt; i++) {
-                            if (!getBlock(chunk, sections, lx, topY + i, lz).isAir()) {
-                                fits = false;
-                                break;
-                            }
-                        }
-                        if (fits) {
-                            for (int i = 1; i <= hgt; i++) {
-                                setBlock(chunk, sections, lx, topY + i, lz, mat);
-                            }
-                            if (hash01(seed, x, z, 0x9911L) < 0.26 && lx + 1 < 16) {
-                                BlockState nTop = getBlock(chunk, sections, lx + 1, topY, lz);
-                                if (isDecorGround(nTop) && getBlock(chunk, sections, lx + 1, topY + 1, lz).isAir()) {
-                                    setBlock(chunk, sections, lx + 1, topY + 1, lz, mat);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } finally {
-            for (LevelChunkSection section : sections) {
-                section.release();
-            }
-        }
-    }
-
-    private static boolean isDecorGround(BlockState state) {
-        return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.PODZOL)
-            || state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
-            || state.is(Blocks.GRAVEL) || state.is(Blocks.SAND) || state.is(Blocks.CLAY)
-            || state.is(Blocks.TUFF) || state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE)
-            || state.is(Blocks.ANDESITE) || state.is(Blocks.GRANITE) || state.is(Blocks.MOSSY_COBBLESTONE)
-            || state.is(Blocks.COBBLESTONE) || state.is(Blocks.BASALT) || state.is(Blocks.MUD);
-    }
-
-    private static double hash01(long seed, int x, int z, long salt) {
-        long h = seed ^ salt ^ (x * 0x9E3779B97F4A7C15L) ^ (z * 0xC2B2AE3D27D4EB4FL);
-        h ^= h >>> 30;
-        h *= 0xBF58476D1CE4E5B9L;
-        h ^= h >>> 27;
-        h *= 0x94D049BB133111EBL;
-        h ^= h >>> 31;
-        return (h >>> 11) * 0x1.0p-53;
-    }
-
-    private static BlockState getBlock(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz) {
-        if (chunk.isOutsideBuildHeight(y)) {
-            return AIR;
-        }
-        return sections[chunk.getSectionIndex(y)].getBlockState(lx, SectionPos.sectionRelative(y), lz);
     }
 
     private static void setBlock(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz,
