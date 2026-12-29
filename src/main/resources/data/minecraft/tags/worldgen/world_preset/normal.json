@@ -2,6 +2,8 @@
   "replace": true,
   "values": [
     "sonariaworld:all_biomes",
+    "sonariaworld:floating_islands",
+    "sonariaworld:mountains",
     "sonariaworld:plains",
     "sonariaworld:extinct_volcano",
     "sonariaworld:swamp",

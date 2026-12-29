@@ -192,7 +192,19 @@ public final class SonariaCommands {
                     .then(Commands.literal("plainsbig")
                         .executes(ctx -> gotoPlainsBig(ctx.getSource(), 10))
                         .then(Commands.argument("cellRadius", IntegerArgument.integer())
-                            .executes(ctx -> gotoPlainsBig(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
+                            .executes(ctx -> gotoPlainsBig(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("mountains")
+                        .executes(ctx -> gotoMountains(ctx.getSource(), 6))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoMountains(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("floating")
+                        .executes(ctx -> gotoFloating(ctx.getSource(), 8))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoFloating(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius")))))
+                    .then(Commands.literal("reef")
+                        .executes(ctx -> gotoReef(ctx.getSource(), 8))
+                        .then(Commands.argument("cellRadius", IntegerArgument.integer())
+                            .executes(ctx -> gotoReef(ctx.getSource(), IntegerArgument.getInteger(ctx, "cellRadius"))))))
         );
     }
 
@@ -201,7 +213,7 @@ public final class SonariaCommands {
     }
 
     private static int showHelp(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano|plains|plainsbig [cellRadius]"), false);
+        source.sendSuccess(() -> Component.literal("Sonaria commands: /sonaria help, species, morph <species> [variant], unmorph, attack, mode tank|hybrid|fallback|unchanged, anim [clip], debug hitboxes|runtime|selftest, profile species|variant|skin|stat|show, phase menu|playing, spawn save|return|mob <species>, worldgen arch|oasis|plateau|tunnel|waterfall|redwood|redwoodpond|tundra|swamp|volcano|plains|plainsbig|mountains|floating|reef [cellRadius]"), false);
         source.sendSuccess(() -> Component.literal("Species: " + String.join(", ", CreatureDefinitions.ids())), false);
         return 1;
     }
@@ -766,6 +778,101 @@ public final class SonariaCommands {
         source.sendSuccess(() -> Component.literal(String.format(
             "Nearest large Plains massif type=%d at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
             site.type, site.centerX, site.topEstimate, site.centerZ, site.reach, viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoMountains(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        org.daylight.sonariaworld.common.worldgen.MountainsField field =
+            new org.daylight.sonariaworld.common.worldgen.MountainsField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        org.daylight.sonariaworld.common.worldgen.MountainsField.Site site =
+            field.nearestMassif(player.getBlockX(), player.getBlockZ(), radius);
+        if (site == null) {
+            source.sendFailure(Component.literal("No mountain massif found within " + radius + " massif cells"));
+            return 0;
+        }
+        double angle = 0.60;
+        double distance = site.reach * 1.12 + 18.0;
+        double viewX = site.centerX + Math.cos(angle) * distance;
+        double viewZ = site.centerZ + Math.sin(angle) * distance;
+        int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yaw = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, Math.max(ground + 8, 96), viewZ, java.util.Set.of(), yaw, 10.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Mountains massif type=%d at (%.0f, top y~%d, %.0f), reach=%.0f. Teleported to (%.0f, %.0f).",
+            site.type, site.centerX, site.topEstimate, site.centerZ, site.reach, viewX, viewZ
+        )), false);
+        return 1;
+    }
+
+    private static int gotoFloating(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        org.daylight.sonariaworld.common.worldgen.FloatingIslandsField field =
+            new org.daylight.sonariaworld.common.worldgen.FloatingIslandsField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        org.daylight.sonariaworld.common.worldgen.FloatingIslandsField.Cluster cluster =
+            field.nearestCluster(player.getBlockX(), player.getBlockZ(), radius);
+        if (cluster == null) {
+            source.sendFailure(Component.literal("No floating island cluster found within " + radius + " island cells"));
+            return 0;
+        }
+        org.daylight.sonariaworld.common.worldgen.FloatingIslandsField.Island chosen = cluster.islands[0];
+        for (org.daylight.sonariaworld.common.worldgen.FloatingIslandsField.Island isl : cluster.islands) {
+            if (isl.main) {
+                chosen = isl;
+                break;
+            }
+        }
+        final org.daylight.sonariaworld.common.worldgen.FloatingIslandsField.Island main = chosen;
+        double angle = 0.72;
+        double distance = main.topRadius * 2.1 + 28.0;
+        double viewX = main.centerX + Math.cos(angle) * distance;
+        double viewZ = main.centerZ + Math.sin(angle) * distance;
+        float yaw = (float) Math.toDegrees(Math.atan2(main.centerZ - viewZ, main.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, main.topY + 14.0, viewZ, java.util.Set.of(), yaw, 12.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest Floating Islands cluster at (%.0f, %.0f): %d islands, %d bridges, main top y=%d. Teleported to view.",
+            cluster.centerX, cluster.centerZ, cluster.islands.length, cluster.bridges.length, main.topY
+        )), false);
+        return 1;
+    }
+
+    private static int gotoReef(CommandSourceStack source, int cellRadius)
+        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        ServerLevel level = player.level();
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        org.daylight.sonariaworld.common.worldgen.FloatingIslandsField field =
+            new org.daylight.sonariaworld.common.worldgen.FloatingIslandsField(level.getSeed(), borderGrid);
+        int radius = Math.max(0, cellRadius);
+        org.daylight.sonariaworld.common.worldgen.FloatingIslandsField.Reef reef =
+            field.nearestReef(player.getBlockX(), player.getBlockZ(), radius);
+        if (reef == null) {
+            source.sendFailure(Component.literal("No reef found within " + radius + " reef cells"));
+            return 0;
+        }
+        double angle = 0.65;
+        double distance = reef.reach + 12.0;
+        double viewX = reef.centerX + Math.cos(angle) * distance;
+        double viewZ = reef.centerZ + Math.sin(angle) * distance;
+        float yaw = (float) Math.toDegrees(Math.atan2(reef.centerZ - viewZ, reef.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, org.daylight.sonariaworld.common.worldgen.FloatingIslandsField.WATER_Y + 7.0,
+            viewZ, java.util.Set.of(), yaw, 22.0F, true);
+        source.sendSuccess(() -> Component.literal(String.format(
+            "Nearest reef at (%.0f, %.0f), top y~%d, reach=%.0f. Teleported above the water.",
+            reef.centerX, reef.centerZ, reef.topEstimate, reef.reach
         )), false);
         return 1;
     }

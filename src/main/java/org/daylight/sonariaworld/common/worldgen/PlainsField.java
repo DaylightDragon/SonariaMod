@@ -1101,6 +1101,12 @@ public final class PlainsField {
         if (LayeredPlateauField.combinedFootprintOverlaps(this.seed, minX, minZ, maxX, maxZ)) {
             return true;
         }
+        if (MountainsField.combinedFeatureIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (FloatingIslandsField.combinedFeatureIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
         return VolcanoField.combinedRidgeCoreIntersects(this.seed, minX, minZ, maxX, maxZ);
     }
 

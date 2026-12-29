@@ -14,5 +14,9 @@
   "biome.sonariaworld.extinct_volcano": "Extinct Volcano",
   "generator.sonariaworld.all_biomes": "All Sonaria Biomes",
   "generator.sonariaworld.plains": "Plains",
-  "biome.sonariaworld.plains": "Plains"
+  "biome.sonariaworld.plains": "Plains",
+  "generator.sonariaworld.mountains": "Mountains",
+  "biome.sonariaworld.mountains": "Mountains",
+  "generator.sonariaworld.floating_islands": "Floating Islands",
+  "biome.sonariaworld.floating_islands": "Floating Islands"
 }

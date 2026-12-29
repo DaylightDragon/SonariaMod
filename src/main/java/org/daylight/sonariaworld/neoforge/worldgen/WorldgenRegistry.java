@@ -28,6 +28,8 @@ public final class WorldgenRegistry {
         CHUNK_GENERATORS.register("swamp", () -> SwampChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("extinct_volcano", () -> VolcanoChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("plains", () -> PlainsChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("mountains", () -> MountainsChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("floating_islands", () -> FloatingIslandsChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("all_biomes", () -> CombinedSonariaChunkGenerator.CODEC);
         BIOME_SOURCES.register("all_mod_biomes", () -> AllModBiomesBiomeSource.CODEC);
         FEATURE_TYPES.register("palm_tree", () -> PalmTreeFeature.CODEC);

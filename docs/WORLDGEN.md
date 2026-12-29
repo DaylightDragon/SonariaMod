@@ -1773,6 +1773,117 @@ Latest visual/QA pass (supersedes counts/constants in the section above):
   `(102,70,71)`, ground palette same, tree `(120,71,40)`; combined normal top grass `(23,77,218)` / window air
   `(23,73,217)`, big cap grass `(112,107,138)` / overhang air `(117,93,134)`, pond/spring/tree same, volcano and
   plateau regression coords unchanged and all `PROBE_OK`.
+### 20.3 Mountains biome and Floating Islands ocean (9-biome combined layout)
+
+Two new independent biomes were added, each with its own preset and shell/biome data files:
+
+- **Mountains** (`sonariaworld:mountains`, `MountainsField`, `MountainsChunkGenerator`, preset/lang/biome JSON):
+  - Base alpine meadow foothills: `rawBaseHeight` around `74 + ruggedness` with rolling `fbm` relief; combined terrain
+    weight `out[5]` (linear blend from shared Arch height) and per-column `MountainsChunkGenerator`/`getBaseColumn`.
+  - Primitive-sculpted massifs on `MASSIF_CELL=300`, `MASSIF_CHANCE=0.74`, jitter +/-52, up to 8 centre attempts;
+    smaller crags on `CRAG_CELL=144`, `CRAG_CHANCE=0.52`, jitter +/-36, up to 4 attempts. `MAX_MASSIF_REACH=150`,
+    `MAX_CRAG_REACH=56` (observed maxima 137.0 / 36.7); max observed peak `topEstimate=222` (ground ~74), bounded by the
+    319 world height. Crags avoid massif footprints.
+  - Shared `PrimitiveSculpt` primitive model: leaning elliptical `cyl` (bevel/drop-rounded top + slanted/truncated top
+    plane up to +/-3.5 blocks), upward wide-base `cone` (frustum peaks and flank slopes), tilted lobed `disc` shelves and
+    lobed `blob` ellipsoids, smooth-union interval merging (2-block tolerance), low-frequency domain warp and lobed
+    negative `Cut` ellipsoids. Side metadata marks steep cone flanks / ellipsoid side surfaces / cut floors as rock side
+    so grass and snow only cover flat caps, shelves, ring loops and terraces instead of wrapping steep faces in sheets.
+  - 4 massif archetypes: `citadel` (5-8 beveled/leaning columns + cone core + side cores + base skirt + 3-5 table
+    shoulders + 2-4 arcs + 2-4 outward ring loops + stacked balcony facades + 6-10 balconies + oval windows + caves +
+    bites + climb spirals + outer pinnacles), `ridge` (6-9 columns along a curved arced spine + two cones cores + saddle
+    blobs + arches + rings + terraces + balconies/windows/caves/bites/ledges), `dome` (stacked lobed ellipsoid massif
+    tiers + central peak cone + secondary cones + base skirt + buttress boulders + terraces + rings/arches/balconies/
+    windows/caves/bites/ledges), `ringCrown` (4-6 columns + cone core + skirt + 3-4 large protruding ring loops +
+    arches/balconies/windows/caves/bites/ledges). 3 crag archetypes (cluster/spire/boulders) provide minor rock outcrops.
+  - Ring loops are torus-like blob chains placed on the outward azimuth of their supporting column; balconies are
+    horizontally protruding lobed discs (`outDist = columnRadius + lenRad*0.42`) with optional underside bracket blobs.
+  - Materials (19 ids -> vanilla only): stone/deepslate/tuff/andesite/granite/cobble/mossy cobble strata with moss bands,
+    grass/moss/podzol/coarse dirt alpine ground, `SNOW_BLOCK` caps above `snowLine ~ 122 + noise` with patchy snow
+    streaks/mixed rock-moss-snow tops, patchy snow on steep sides; no terracotta, no custom textures.
+  - Combined integration: borderGrid=512 sites require centre in Mountains low/full climate and reject sites whose
+    footprint touches ocean water (`overlapsOceanWater` samples rings for ocean weight / height below sea). Site
+    footprints route all intersecting chunks through a dedicated `mountainsRouteCache` (`mountainRoute` priority after
+    volcano ridge, before floating islands/plains); base terrain blends via `CombinedTerrainHeight` so land biome borders
+    stay continuous, and border surface override/applyColumnSurface handles `mountains`. Shared rivers are carved with
+    `MountainsField.protectedColumn` and density 0.22 in mountain lowlands. Standalone is river-free, spawn chunk is a
+    calm non-rock column near origin, getSpawnHeight=88.
+  - Decor/features: `mountains_tree` placed feature (`plains_tree`, count 1 + rarity 4) and the existing shared
+    flower/tall grass/fern/mushroom/firefly feature subset in cycle-safe relative order; biome colors cool alpine green.
+
+- **Floating Islands** (`sonariaworld:floating_islands`, `FloatingIslandsField`, `FloatingIslandsChunkGenerator`,
+  preset/lang/biome JSON): a real ocean biome with floating island clusters, bridges and rare reefs.
+  - Ocean base: `rawBaseHeight` sea floor ~`48.5 + 5.2*macro + 2.6*medium + 1.2*detail` clamped 37..59, flooded to
+    `WATER_Y=62` (SEA_LEVEL=63); `ColumnPlan` stores sorted spans with kinds (island, reef, bridge, bridge accent, water)
+    plus `waterLevel`, `topSolid`; 31 vanilla material ids (stone/deepslate/tuff/andesite/granite/cobble/mossy, dirt/grass/
+    moss/podzol, sand/gravel/clay/mud, prismarine, prismarine bricks, sea lantern, 5 coral block colors, spruce/dark oak
+    planks and stone bricks for bridge decks). Sea-floor material is sand/gravel/clay/mud with stone/tuff/deepslate below.
+  - Ocean weight in `BiomeBorderField`: the floating biome centre radius is `0.42` (9-biome sorted layout gives it
+    ~30.6% low-frequency share); group 6 uses a dedicated continuous `gap = d2-d1` normalization (`gap/0.86`,
+    `OCEAN_FLAT_MARGIN=0.012`, `OCEAN_BLEND_MARGIN=0.18`) so Voronoi-corner second-neighbour switches never jump the
+    height field. `CombinedTerrainHeight` adds `(rawOcean-arch)*w[6]` linearly (no boost). `combinedWaterLevel` returns 62
+    when combined height < 62 inside ocean weight; foreign delegate chunks in the coastal blend get
+    `FloatingIslandsChunkGenerator.applyCombinedOceanFill` after border override (floods air up to 62, recolors submerged
+    soil/rock top 3 layers into sand/gravel/clay/stone ocean floor while preserving prismarine/coral/planks). Water
+    coverage ~13.2% of all columns; coastal gradient probe: 71.5% of ocean-blend samples <0.5, 93.7% <1.0 blocks/block
+    (remaining steep spots are pre-existing Arch base terrain, not ocean weight jumps).
+  - Island clusters on `ISLAND_CELL=176`, `ISLAND_CHANCE=0.80`, jitter +/-14, up to 16 attempts, `MAX_CLUSTER_REACH=76`
+    (observed max 68.4). Main island top radius 12..23, top block Y 108..149, body depth 16..54; 58% chance satellite
+    radius 7.5..14 at distance 30..44 (clamped <=44); 1-2 tiny drifting rock islets; 78% chance plank bridge between main
+    and satellite when gap span 8..42 (arch 0.8..2.3, deck width ~2.4-3.2 blocks, spruce planks with dark oak accents,
+    oak fence + lantern lamp posts alternating edges). Island shapes: 1 main + 1-3 lobe top plateau discs, 1-3 low mossy
+    top mounds, 2-3 tapered inverted cone bodies (`bottomScale 0.10..0.26`), 1-3 side bulge blobs, 2-4 hanging
+    stalactite cones (bottom clamped >=70), 0-2 strata shelf discs, 1-2 rim boulders, 3-5 lobed cave/bite cuts (some
+    near edge for open cave mouths; kept clear of pond). Cuts create small internal cave pockets; material top blocks
+    are moss/grass/podzol, rock sides dark strata with mossy cobble patches.
+  - Ponds & waterfalls: 52% of main islands with topRadius >=14.5 get a shallow irregular pond (radius 2.4-4.8, water
+    at `topY-1`, basin 2-4 blocks deep, kept clear of boulders/mounds/cuts) and 1-2 waterfall column(s) inside the pond
+    whose spans are replaced by a vertical water shaft `[WATER_Y..pondWaterY]`, giving a visible waterfall pouring from
+    the island underside to the sea. 561/1334 accepted clusters in a 41x41 standalone scan have ponds+falls.
+  - Reefs on `REEF_CELL=192`, `REEF_CHANCE=0.25`, jitter +/-34, up to 6 attempts, `MAX_REEF_REACH=36` (observed 28.4):
+    1-3 cone/blob coral heads anchored to the sea floor; 42% peek above sea (`top = 64..68`, prismarine/coral blocks),
+    the rest shallow submerged reefs; small sea-lantern/cave cuts included. 79 accepted reefs in 61x61 combined cells
+    (rare but findable via `/sonaria worldgen reef`).
+  - Accept-all-over-sea rule: combined clusters require centre in ocean low/full climate plus `clusterOverSea` sampling
+    centre + 12 ring points at `min(reach*0.90, topRadius*1.35+2)` for every island and 5 points along every bridge:
+    all must have combined height <61 and ocean weight >0. Combined chunks intersecting any cluster/reef footprint route
+    to `floating_islands` delegate (priority after mountains, before plains). Foreign chunks near the ocean border flood
+    via the shared ocean fill pass. Floating delegate chunks skip RiverCarver; shared river density is 0 in ocean.
+  - Decor/features: `FloatingIslandsChunkGenerator.decorateChunk` places sparse hanging roots (8.5%) and embedded
+    shroomlights (4% ceiling rock, 2 deep solid check to avoid surface grass spots) under island overhangs/cave ceilings,
+    seagrass tufts on suitable sea-floor columns (4.5%), and bridge lamp posts (oak fence + lantern). Biome JSON adds
+    `floating_tree` (`plains_tree`, count 4) and `floating_bush` (`redwood_bush`, count 4 + rarity 2) placed features
+    plus cycle-ordered shared flowers/tall grass/grass taiga/large fern/mushrooms/firefly bush/berry bush features; ocean
+    fish/dolphin spawns, lush meadow music, tropical ocean colors. Spawn origin is the chunk of the nearest cluster
+    (standalone/combined when spawn biome is floating_islands); getSpawnHeight=112.
+  - Commands: `/sonaria worldgen mountains [cellRadius]` (default 6 massif cells) teleports to a side view of the
+    nearest massif; `/sonaria worldgen floating [cellRadius]` (default 8 island cells) teleports near the nearest cluster;
+    `/sonaria worldgen reef [cellRadius]` (default 8 reef cells) teleports above the nearest reef. Help string updated.
+
+- **9-biome combined layout & tests**: sorted mod biome list is now `arch_desert=0, extinct_volcano=1,
+  floating_islands=2, layered_plateau_desert=3, mountains=4, plains=5, redwoods=6, swamp=7, tundra=8`; every existing
+  combined-world biome share/centre changed accordingly (normal.json preset order: `all_biomes`, `floating_islands`,
+  `mountains`, `plains`, ...). Combined route priority: volcano site core > tundra ridge > plateau footprint > volcano
+  ridge core > mountains footprint > floating-islands footprint > plains footprint > low-biome delegate. Old combined
+  smoke coordinates for pre-9-biome layouts are stale; new smoke packs/coords below.
+  - Probes: `MountainsProbe`, `IslandsProbe`, `ReachProbe`, `OceanDiag`, `OceanDiag2`, `NewSmokeFind`, `CoastProbe`,
+    `MountainDiag`, `LayoutProbe`, `CoastDebug`; renderers `MountainsVoxelRender`, `IslandsVoxelRender` (multi-angle
+    orthographic voxel previews; inspected mountain types 0/1/2/3 and island cluster/pond/waterfall/bridge).
+  - Standalone dedicated-server smoke (`sonariaworld:mountains`, seed 16, all PROBE_OK):
+    `(-164,145,-101)` stone, `(-185,85,-104)` solid body, `(-187,92,-103)` cave air, `(-191,85,-95)` grass ledge,
+    `(-172,117,-104)` snow cap, `(-100,76,-42)` ground grass.
+  - Standalone `sonariaworld:floating_islands` smoke (seed 16, all PROBE_OK, includes forced tree/bush features):
+    grass `(-299,146,88)`, body `(-298,145,91)`, cave air `(-297,137,90)`, pond water `(-259,145,77)`, waterfall water
+    `(-258,104,77)`, bridge deck `(-280,150,87)` spruce planks, fence `(-277,150,84)`, lantern `(-277,151,84)`, sea
+    water `(-171,62,77)`, reef top `(107,68,97)` prismarine bricks; forced `plains_tree` -> oak log at `(100,181,100)`,
+    `redwood_bush` -> flowering azalea leaves at `(104,181,100)`.
+  - Combined `sonariaworld:all_biomes` smoke (seed 16, all PROBE_OK): mountains `(-164,150,-101)` cobble,
+    `(-185,89,-104)` solid body, cave air `(-187,97,-103)`, grass ledge `(-191,90,-95)`, snow cap `(-173,119,-103)`,
+    ground `(-100,83,-42)`; islands moss `(756,123,-771)`, body solid `(758,119,-762)`, cave air `(758,113,-759)`,
+    pond water `(785,118,-790)`, waterfall water `(785,90,-791)`, bridge deck `(774,124,-774)`, fence `(775,123,-778)`,
+    lantern `(775,124,-778)`, sea `(878,62,-788)`, water below island `(786,62,-788)`, reef top `(275,66,851)`
+    horn coral block. No server errors/warnings; feature-order cycle checks clean.
+
 ## 21. Change history highlights (worldgen)
 
 - `3c74027` initial Arch Desert biome/preset, analytic field, generator, palm feature, commands.
@@ -1816,3 +1927,17 @@ Latest visual/QA pass (supersedes counts/constants in the section above):
   multi-attempt centre placement, larger mega massifs, and `/sonaria worldgen plainsbig`. Documented in sections
   20, 20.1 and 20.2 above; verified by analytic probes, multi-angle `PlainsVoxelRender` checks and standalone +
   combined dedicated-server smoke tests.
+- Added the **Mountains** biome (`sonariaworld:mountains`) built from shared `PrimitiveSculpt` primitives: leaning
+  beveled/truncated cylinders, wide-base cones, lobed blobs, tilted shelf discs, outward ring loops, arches, balconies,
+  oval windows/caves/bites, climb spirals, base skirts/cones, 4 massif archetypes + 3 crag archetypes, slope-aware
+  snow/moss/rock top materials and 19 vanilla material ids. Combined integration adds `out[5]`, footprint chunk routing
+  (after volcano ridge, before floating/plains), ocean-avoidance checks, border surface override and river protection;
+  `/sonaria worldgen mountains`. Added the **Floating Islands** ocean biome (`sonariaworld:floating_islands`) with
+  `ISLAND_CELL=176` clusters, satellites, tiny islets, plank bridges with fence/lantern lamp posts, ponds with 1-2 column
+  waterfalls down to sea, hanging stalactites, cave pockets, 31 vanilla material ids, prismarine/coral reefs, ocean floor
+  and sea water; dedicated continuous ocean weight (`floating` centre radius 0.42, special flat/blend margins, no Voronoi
+  corner jumps), `CombinedTerrainHeight w[6]`, shared `applyCombinedOceanFill` for foreign coastal chunks, route priority
+  after mountains, `floating_tree`/`floating_bush` placed features, hanging roots/shroomlights/seagrass/bridge-post decor,
+  `/sonaria worldgen floating|reef`. Layout is now 9 sorted dynamic biomes (all previous combined shares/centres moved);
+  verified by probes/renders and standalone mountains, standalone floating_islands and combined all_biomes dedicated-server
+  smoke tests (all PROBE_OK); details in section 20.3 above.

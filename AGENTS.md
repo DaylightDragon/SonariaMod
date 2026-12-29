@@ -650,5 +650,55 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `(94,73,74)` / `(103,68,68)` / `(102,70,71)`, ground palette same, tree `(120,71,40)`; combined normal
   `(23,77,218)` grass / window `(23,73,217)` air, big cap `(112,107,138)` grass / overhang `(117,93,134)` air,
   pond/spring/tree same, volcano + plateau regression unchanged and all `PROBE_OK`. Details: docs/WORLDGEN.md 20.2.
+- **Mountains biome** (`sonariaworld:mountains`, `MountainsField` + `MountainsChunkGenerator`, preset/lang/biome JSON):
+  alpine meadow foothills (`rawBaseHeight` ~74 + ruggedness) with primitive-sculpted massifs/crags via shared
+  package-private `PrimitiveSculpt` (leaning beveled/truncated `cyl`, wide-base `cone`, tilted lobed `disc`, lobed
+  `blob`, smooth-union merging, domain warp, lobed negative `Cut`s; per-span `sideTop` flag marks steep cone flanks /
+  ellipsoid sides / cut floors so snow/grass only cover flat caps/ledges, not steep faces). `MASSIF_CELL=300` chance
+  .74, 8 attempts, jitter +/-52; `CRAG_CELL=144` chance .52, 4 attempts, jitter +/-36; `MAX_MASSIF_REACH=150` (observed
+  137), `MAX_CRAG_REACH=56` (observed 37). 4 massif archetypes: citadel (5-8 columns + cone core/side cores + skirt +
+  table shoulders + arches + outward ring loops + stacked balconies + windows/caves/bites + climb spirals), ridge (6-9
+  columns along curved spine + core cones + saddle blobs + arcs/rings/terraces), dome (stacked ellipsoid tiers + peak
+  cone + buttresses + terraces), ringCrown (4-6 columns + cone core + 3-4 big outward ring loops). 3 crag archetypes.
+  Material ids 19 (stone/deepslate/tuff/andesite/granite/cobble/mossy/gravel/clay/dirt/coarse/rooted/grass/moss/podzol/
+  snow/water); snowLine ~122 + noise with patchy snow/rock/moss; top block of rock spans selects snow/grass/moss/strata
+  using sideTop. Combined: weight `out[5]` added linearly in `CombinedTerrainHeight`; route priority volcano site >
+  tundra ridge > plateau footprint > volcano ridge > **mountains** > floating islands > plains > low-biome; sites need
+  centre in Mountains low/full biome and avoid ocean water (`overlapsOceanWater` ring samples) and higher-priority
+  routes; `maxObservedTop=222`. `protectedColumn` shields shared rivers (density .22); border surface override supports
+  `mountains`; `mountains_tree` placed feature (plains_tree count1 rarity4) + shared vegetation subset; standalone smoke
+  all PROBE_OK (e.g. top (-164,145,-101) stone, cave (-187,92,-103) air, snow (-172,117,-104)).
+- **Floating Islands ocean biome** (`sonariaworld:floating_islands`, `FloatingIslandsField` + generator, preset/lang/biome
+  JSON): real ocean (sea floor ~48.5 +/- noise clamped 37..59, flooded to `WATER_Y=62`, SEA_LEVEL=63) with primitive
+  floating island clusters, bridges, ponds/waterfalls, caves and rare prismarine/coral reefs. `ISLAND_CELL=176` chance
+  .80, 16 attempts, jitter +/-14; `MAX_CLUSTER_REACH=76` (observed 68.4). Main top radius 12..23, topY 108..149, depth
+  16..54; satellite 58% radius 7.5..14 at 30..44; 1-2 tiny islets; 78% plank bridge when gap 8..42 (spruce planks +
+  dark oak accents, oak fence + lantern lamp posts; `Bridge.appendSpans` extends deck 13% into plateau); top plateau
+  1 main + 1-3 lobe discs + top mounds + 2-3 inverted `cone` bodies + side blobs + 2-4 hanging spikes + 0-2 shelves +
+  cave/bite `Cut`s. 52% of main islands radius >=14.5 get lobed pond (`waterY=topY-1`, depth 2-4, kept clear of cuts/
+  mounds/boulders) + 1-2 waterfall columns (`SPAN_WATER` vertical shaft from `WATER_Y` to pond level). Reefs:
+  `REEF_CELL=192` chance .25, 6 attempts, jitter +/-34, 1-3 cone/blob coral heads, 42% peek (`top=64..68`), material ids
+  31 (vanilla: prismarine/bricks, sea_lantern, 5 coral blocks, spruce/dark oak planks, stone bricks). `ColumnPlan` spans
+  sorted with `spanLow/spanHigh/spanKind` (island/reef/bridge/accent/water); generator decor: hanging roots, shroomlight
+  under overhangs, sparse seagrass, bridge fence/ lantern posts; biome features `floating_tree` (plains_tree count4) +
+  `floating_bush` (redwood_bush count4 rarity2) + shared vegetation in cycle-safe order; fish/dolphin spawns.
+- **Ocean weight & fill**: `BiomeBorderField` floating centre radius `0.42`; group 6 uses continuous `gap=d2-d1`
+  normalization `gap/0.86` with `OCEAN_FLAT_MARGIN=.012`, `OCEAN_BLEND_MARGIN=.18` (avoids Voronoi-corner jumps);
+  `CombinedTerrainHeight` adds `(rawOcean-arch)*w[6]` linearly. `combinedWaterLevel` returns 62 when combined height<62
+  inside ocean weight. Combined foreign chunks near coast run `FloatingIslandsChunkGenerator.applyCombinedOceanFill`
+  after border override (floods air up to 62, recolors submerged top 3 soil/rock layers to sand/gravel/clay/stone,
+  preserves prismarine/coral/planks); floating delegate chunks skip RiverCarver; ocean density 0 in `createRiverField`.
+  Cluster acceptance in combined requires centre in ocean low/full + `clusterOverSea` ring checks (centre + 12 ring
+  points per island at `min(reach*.90, topRadius*1.35+2)`, 5 points along bridges all have combined height<61 and ocean
+  weight>0) + higher-route avoidance, so islands never appear over other biomes' land; footprint chunks route to
+  floating delegate via `floatingRouteCache`. 9-biome sorted indices: arch_desert=0, extinct_volcano=1,
+  floating_islands=2, layered_plateau_desert=3, mountains=4, plains=5, redwoods=6, swamp=7, tundra=8 (old combined
+  coordinates/share numbers are stale; ocean share ~30.6% low-biome cells, water ~13.2% of all columns). Normal preset
+  order: all_biomes, floating_islands, mountains, plains, extinct_volcano, swamp, tundra, redwoods,
+  layered_plateau_desert, arch_desert, vanilla. Commands `/sonaria worldgen mountains [n]`, `floating [n]`, `reef [n]`.
+  Temp probes/renderers: `MountainsProbe`, `IslandsProbe`, `ReachProbe`, `OceanDiag`, `OceanDiag2`, `NewSmokeFind`,
+  `CoastProbe`, `MountainsVoxelRender`, `IslandsVoxelRender`. Smoke (seed16): standalone mountains
+  (`smoke_packs/mountains_standalone`) and floating_islands (`islands_standalone`, includes forced tree/bush features)
+  and combined all_biomes (`combined_nine`) all PROBE_OK with no errors/warnings; combined smoke coords in docs 20.3.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

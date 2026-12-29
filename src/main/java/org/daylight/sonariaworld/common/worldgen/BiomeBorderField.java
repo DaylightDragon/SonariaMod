@@ -33,6 +33,11 @@ public final class BiomeBorderField {
     private static final double WEIGHT9 = 0.004;
     private static final double CENTER_RADIUS = 0.58;
     private static final double VOLCANO_CENTER_RADIUS = 0.66;
+    /** The Floating Islands ocean biome gets a larger share (closer to the climate-space origin). */
+    private static final double FLOATING_CENTER_RADIUS = 0.42;
+    /** Wider coastal blend margins for the ocean weight so sea floors slope gently into neighbouring land. */
+    private static final double OCEAN_FLAT_MARGIN = 0.012;
+    private static final double OCEAN_BLEND_MARGIN = 0.18;
     private static final double CENTER_ROTATION = 0.65;
 
     private static volatile int biomeCount = 1;
@@ -42,6 +47,8 @@ public final class BiomeBorderField {
     private static volatile int volcanoIndex = -1;
     private static volatile int layeredIndex = -1;
     private static volatile int plainsIndex = -1;
+    private static volatile int mountainsIndex = -1;
+    private static volatile int floatingIslandsIndex = -1;
 
     private static final ThreadLocal<double[]> CLIMATE_GRAD_BUF = ThreadLocal.withInitial(() -> new double[36]);
     private static final ThreadLocal<double[]> CLIMATE_SMOOTH_BUF = ThreadLocal.withInitial(() -> new double[20]);
@@ -108,10 +115,29 @@ public final class BiomeBorderField {
         return plainsIndex;
     }
 
+    /** Index of the Mountains biome in the sorted dynamic mod-biome list (-1 if not loaded). */
+    public static void setMountainsIndex(int index) {
+        mountainsIndex = index;
+    }
+
+    public static int mountainsIndex() {
+        return mountainsIndex;
+    }
+
+    /** Index of the Floating Islands (ocean) biome in the sorted dynamic mod-biome list (-1 if not loaded). */
+    public static void setFloatingIslandsIndex(int index) {
+        floatingIslandsIndex = index;
+    }
+
+    public static int floatingIslandsIndex() {
+        return floatingIslandsIndex;
+    }
+
     /**
      * Smooth 0..1 combined terrain blend weights in one low-frequency climate evaluation:
      * {@code out[0] = Redwoods weight}, {@code out[1] = Tundra weight}, {@code out[2] = Swamp weight},
-     * {@code out[3] = Volcano weight}, {@code out[4] = Plains weight (only when the array has length >= 5)}.
+     * {@code out[3] = Volcano weight}, {@code out[4] = Plains weight (only when the array has length >= 5)},
+     * {@code out[5] = Mountains weight (length >= 6)}, {@code out[6] = Floating Islands ocean weight (length >= 7)}.
      * At most one is nonzero (the low-frequency biome must be that biome and the point must be at least flatMargin
      * inside its smooth border); all are 0 near any smooth border (shared Arch desert base floor).
      */
@@ -126,6 +152,12 @@ public final class BiomeBorderField {
         }
         if (out.length > 4) {
             out[4] = 0.0;
+        }
+        if (out.length > 5) {
+            out[5] = 0.0;
+        }
+        if (out.length > 6) {
+            out[6] = 0.0;
         }
         int count = biomeCount;
         if (count <= 1) {
@@ -160,7 +192,10 @@ public final class BiomeBorderField {
             : (first == tundraIndex && tundraIndex >= 0 ? 1
                 : (first == swampIndex && swampIndex >= 0 && out.length > 2 ? 2
                     : (first == volcanoIndex && volcanoIndex >= 0 && out.length > 3 ? 3
-                        : (first == plainsIndex && plainsIndex >= 0 && out.length > 4 ? 4 : -1))));
+                        : (first == plainsIndex && plainsIndex >= 0 && out.length > 4 ? 4
+                            : (first == mountainsIndex && mountainsIndex >= 0 && out.length > 5 ? 5
+                                : (first == floatingIslandsIndex && floatingIslandsIndex >= 0 && out.length > 6
+                                    ? 6 : -1))))));
         if (group < 0) {
             return;
         }
@@ -170,7 +205,23 @@ public final class BiomeBorderField {
         if (len < 1.0e-9) {
             return;
         }
-        double margin = Math.max(0.0, (d2 - d1) / (2.0 * len));
+        double gap = Math.max(0.0, d2 - d1);
+        if (group == 6) {
+            // Dedicated continuous coastal blend for the ocean. The raw bisector gap is continuous even where the
+            // second-nearest biome changes at a Voronoi corner, so the sea-floor height field has no tiny cliffs.
+            double oceanMargin = gap / 0.86;
+            if (oceanMargin <= OCEAN_FLAT_MARGIN) {
+                return;
+            }
+            if (oceanMargin >= OCEAN_FLAT_MARGIN + OCEAN_BLEND_MARGIN) {
+                out[6] = 1.0;
+                return;
+            }
+            double ot = (oceanMargin - OCEAN_FLAT_MARGIN) / OCEAN_BLEND_MARGIN;
+            out[6] = ot * ot * (3.0 - 2.0 * ot);
+            return;
+        }
+        double margin = gap / (2.0 * len);
         if (margin <= flatMargin) {
             return;
         }
@@ -237,6 +288,9 @@ public final class BiomeBorderField {
 
     /** Climate-space centre radius; the volcano centre sits closer to the origin so its biome claims less territory. */
     private static double centerRadius(int index) {
+        if (index == floatingIslandsIndex && floatingIslandsIndex >= 0) {
+            return FLOATING_CENTER_RADIUS;
+        }
         return index == volcanoIndex && volcanoIndex >= 0 ? VOLCANO_CENTER_RADIUS : CENTER_RADIUS;
     }
 

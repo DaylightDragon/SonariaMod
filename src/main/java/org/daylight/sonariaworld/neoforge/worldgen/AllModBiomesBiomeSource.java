@@ -147,6 +147,8 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 int volcanoIndex = -1;
                 int layeredIndex = -1;
                 int plainsIndex = -1;
+                int mountainsIndex = -1;
+                int floatingIslandsIndex = -1;
                 for (int i = 0; i < cached.size(); i++) {
                     String path = cached.get(i).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
                     if (path.equals("redwoods")) {
@@ -161,6 +163,10 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                         layeredIndex = i;
                     } else if (path.equals("plains")) {
                         plainsIndex = i;
+                    } else if (path.equals("mountains")) {
+                        mountainsIndex = i;
+                    } else if (path.equals("floating_islands")) {
+                        floatingIslandsIndex = i;
                     }
                 }
                 BiomeBorderField.setBiomeCount(cached.size());
@@ -170,6 +176,8 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                 BiomeBorderField.setVolcanoIndex(volcanoIndex);
                 BiomeBorderField.setLayeredIndex(layeredIndex);
                 BiomeBorderField.setPlainsIndex(plainsIndex);
+                BiomeBorderField.setMountainsIndex(mountainsIndex);
+                BiomeBorderField.setFloatingIslandsIndex(floatingIslandsIndex);
             }
             return cached;
         }
