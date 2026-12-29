@@ -62,7 +62,18 @@ public final class FloatingIslandsField {
     public static final int STONE_BRICKS = 30;
     public static final int SANDSTONE = 31;
     public static final int DARK_PRISMARINE = 32;
-    public static final int MATERIAL_COUNT = 33;
+    public static final int RED_SAND = 33;
+    public static final int RED_SANDSTONE = 34;
+    public static final int SMOOTH_SANDSTONE = 35;
+    public static final int SMOOTH_RED_SANDSTONE = 36;
+    public static final int CUT_SANDSTONE = 37;
+    public static final int CUT_RED_SANDSTONE = 38;
+    public static final int MATERIAL_COUNT = 39;
+
+    /** Dry coastal land palette styles chosen by the neighbouring land biome at combined borders. */
+    public static final byte COAST_LUSH = 0;
+    public static final byte COAST_DESERT = 1;
+    public static final byte COAST_VOLCANIC = 2;
 
     // Span kinds stored in ColumnPlan.
     public static final byte SPAN_ISLAND = 0;
@@ -1093,7 +1104,8 @@ public final class FloatingIslandsField {
         int waterLevel,
         int[] spanLow,
         int[] spanHigh,
-        byte[] spanKind
+        byte[] spanKind,
+        byte coastStyle
     ) {
         public boolean hasSpans() {
             return this.spanLow.length > 0;
@@ -1165,6 +1177,17 @@ public final class FloatingIslandsField {
         double base = this.baseHeight(x, z);
         int groundTop = (int) Math.floor(base);
         int waterLevel = groundTop < WATER_Y ? WATER_Y : Integer.MIN_VALUE;
+        byte coastStyle = COAST_LUSH;
+        if (this.borderGrid > 0 && groundTop >= WATER_Y) {
+            int other = BiomeBorderField.lowNearestNonOceanIndex(x + 0.5, z + 0.5);
+            if (other >= 0) {
+                if (other == BiomeBorderField.archIndex() || other == BiomeBorderField.layeredIndex()) {
+                    coastStyle = COAST_DESERT;
+                } else if (other == BiomeBorderField.volcanoIndex()) {
+                    coastStyle = COAST_VOLCANIC;
+                }
+            }
+        }
         List<int[]> spans = new ArrayList<>();
 
         int ccx = Math.floorDiv(x, ISLAND_CELL);
@@ -1216,7 +1239,7 @@ public final class FloatingIslandsField {
         }
         if (spans.isEmpty()) {
             int topSolid = Math.max(groundTop, waterLevel == Integer.MIN_VALUE ? groundTop : waterLevel);
-            return new ColumnPlan(groundTop, topSolid, waterLevel, new int[0], new int[0], new byte[0]);
+            return new ColumnPlan(groundTop, topSolid, waterLevel, new int[0], new int[0], new byte[0], coastStyle);
         }
         spans.sort(Comparator.comparingInt(a -> a[0]));
         int n = spans.size();
@@ -1233,7 +1256,7 @@ public final class FloatingIslandsField {
                 topSolid = s[1];
             }
         }
-        return new ColumnPlan(groundTop, topSolid, waterLevel, lows, highs, kinds);
+        return new ColumnPlan(groundTop, topSolid, waterLevel, lows, highs, kinds, coastStyle);
     }
 
     private void appendIslandSpans(Island isl, int x, int z, int groundTop, List<int[]> out) {
@@ -1408,6 +1431,12 @@ public final class FloatingIslandsField {
     }
 
     private int coastalGroundMaterial(ColumnPlan plan, int x, int y, int z) {
+        if (plan.coastStyle() == COAST_DESERT) {
+            return this.desertCoastMaterial(plan, x, y, z);
+        }
+        if (plan.coastStyle() == COAST_VOLCANIC) {
+            return this.volcanicCoastMaterial(plan, x, y, z);
+        }
         int above = plan.groundTop - WATER_Y;
         int depth = plan.groundTop - y;
         double n = this.noise.noise2(x * 0.065 + 8.4, z * 0.065 - 3.1);
@@ -1463,6 +1492,74 @@ public final class FloatingIslandsField {
             return pick == 0 ? ROOTED_DIRT : (pick == 1 ? COARSE_DIRT : (pick == 2 ? GRAVEL : DIRT));
         }
         return this.oceanFloorMaterial(plan, x, y, z);
+    }
+
+    /** Dry coastal slope next to Arch Desert / Layered Plateau: same pale/red sand + sandstone strata families. */
+    private int desertCoastMaterial(ColumnPlan plan, int x, int y, int z) {
+        int depth = plan.groundTop - y;
+        int above = plan.groundTop - WATER_Y;
+        double broad = this.noise.noise2(x * 0.017 + 17.3, z * 0.017 - 6.8)
+            + 0.40 * this.noise.noise2(x * 0.0065 - 5.4, z * 0.0065 + 11.2);
+        boolean pale = broad > 0.10;
+        if (above <= 1 && depth <= 2) {
+            if (depth == 0) {
+                double beach = this.noise.noise2(x * 0.075 + 2.1, z * 0.075 - 5.4);
+                if (beach > 0.30) return GRAVEL;
+                return beach < -0.25 ? SANDSTONE : SAND;
+            }
+            return pale ? SANDSTONE : RED_SANDSTONE;
+        }
+        if (depth == 0) {
+            return pale ? SAND : RED_SAND;
+        }
+        if (depth == 1) {
+            double d = this.noise.noise2(x * 0.08 + 4.7, z * 0.08 - 7.2);
+            return (pale ? d > -0.35 : d > 0.35) ? (pale ? SAND : RED_SAND)
+                : (pale ? SANDSTONE : RED_SANDSTONE);
+        }
+        if (depth <= 3) {
+            return pale ? SANDSTONE : RED_SANDSTONE;
+        }
+        double band = y + 2.6 * this.noise.noise2(x * 0.021 + 8.3, z * 0.021 - 5.1)
+            + 0.9 * this.noise.noise2(x * 0.06 - 2.7, z * 0.06 + 6.4);
+        int bi = Math.floorMod((int) Math.floor(band), 14);
+        return switch (bi) {
+            case 0, 1 -> SANDSTONE;
+            case 2, 3 -> SMOOTH_SANDSTONE;
+            case 4 -> RED_SANDSTONE;
+            case 5, 6 -> SMOOTH_RED_SANDSTONE;
+            case 7 -> CUT_SANDSTONE;
+            case 8 -> CUT_RED_SANDSTONE;
+            case 9 -> SANDSTONE;
+            case 10 -> RED_SANDSTONE;
+            case 11 -> STONE;
+            case 12 -> TUFF;
+            default -> RED_SANDSTONE;
+        };
+    }
+
+    /** Dry coastal slope next to Extinct Volcano: dark stone/tuff/gravel with no soil. */
+    private int volcanicCoastMaterial(ColumnPlan plan, int x, int y, int z) {
+        int depth = plan.groundTop - y;
+        double n = this.noise.noise2(x * 0.07 + 5.1, z * 0.07 - 3.8)
+            + 0.4 * this.noise.noise2(x * 0.17 - 2.4, z * 0.17 + 8.9);
+        if (depth == 0) {
+            if (n > 0.34) return GRAVEL;
+            if (n > 0.05) return TUFF;
+            if (n > -0.24) return ANDESITE;
+            return STONE;
+        }
+        if (depth <= 2) return n > 0.1 ? TUFF : STONE;
+        double band = y + 2.4 * this.noise.noise2(x * 0.02 + 3.7, z * 0.02 - 6.2);
+        int bi = Math.floorMod((int) Math.floor(band), 9);
+        return switch (bi) {
+            case 0, 1 -> TUFF;
+            case 2, 3 -> ANDESITE;
+            case 4 -> STONE;
+            case 5 -> DEEPSLATE;
+            case 6, 7 -> STONE;
+            default -> COBBLE;
+        };
     }
 
     private int oceanFloorMaterial(ColumnPlan plan, int x, int y, int z) {

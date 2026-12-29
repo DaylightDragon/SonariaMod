@@ -228,7 +228,7 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                                         : (useFloating ? this.floatingDelegate.buildOwnChunk(chunk, seed)
                                             : (useLayered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                                                 : this.archDelegate.buildOwnChunk(chunk, seed))))))));
-                RiverField rivers = useFloating ? null : this.riverFields.computeIfAbsent(seed, this::createRiverField);
+                RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
                 if (useVolcano) {
                     // Shared lakes/rivers must continue smoothly across volcano-delegated chunk borders, but never
                     // carve into the cone/hollow/lava seal/entrance tunnels/ridges: protect every column with a
@@ -255,7 +255,13 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     MountainsField mf = this.mountainsDelegate.field(seed);
                     RiverCarver.carveChunk(built, rivers, RiverCarver.BankStyle.TUNDRA,
                         (x, z) -> mf.protectedColumn(x, z));
-                } else if (!useFloating) {
+                } else if (useFloating) {
+                    // Carve shared lakes/rivers continuously through the dry outer ocean-region coast (assigned to
+                    // neighbouring land biomes), while protecting actual sea/island columns so the ocean and floating
+                    // islands stay intact. Without this, rivers/lakes entering the ocean region stopped at chunk walls.
+                    RiverCarver.carveChunk(built, rivers, this.coastBankStyle(centerX, centerZ, biomePath),
+                        (x, z) -> FloatingIslandsField.combinedWaterLevel(seed, x, z) != Integer.MIN_VALUE);
+                } else {
                     RiverCarver.carveChunk(built, rivers,
                         useRedwoods ? RiverCarver.BankStyle.FOREST
                             : (useTundra ? RiverCarver.BankStyle.TUNDRA
@@ -461,11 +467,6 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
      * patch a real biome patch (the 4x4 feature/biome cells approximate the same contour around their centres).
      */
     private boolean[][] applyBorderSurfaceOverride(ChunkAccess chunk, String chunkBiomePath, long seed) {
-        if ("floating_islands".equals(chunkBiomePath)) {
-            // Ocean-biome chunks keep their own continuous coastal/beach/meadow palette; repainting jagged foreign
-            // biome patches here used to create striped coastal craters at the ocean border.
-            return null;
-        }
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();
@@ -484,8 +485,20 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     if (volcanoHint != null && colPath.equals("extinct_volcano")) {
                         volcanoHint[lx][lz] = true;
                     }
-                    if (colPath.equals(chunkBiomePath) || !isKnownBiomePath(colPath)) {
+                    if (!isKnownBiomePath(colPath)) {
                         continue;
+                    }
+                    boolean sameBiome = colPath.equals(chunkBiomePath);
+                    if (sameBiome && !colPath.equals("floating_islands")) {
+                        continue;
+                    }
+                    if (sameBiome) {
+                        // Quick reject: floating ocean/underwater columns have water/air at sea level; only dry
+                        // coastal land (solid at WATER_Y) needs a neighbour-land palette repaint.
+                        BlockState seaLevel = getSectionState(chunk, sections, lx, FloatingIslandsField.WATER_Y, lz);
+                        if (seaLevel.isAir() || seaLevel.is(Blocks.WATER)) {
+                            continue;
+                        }
                     }
                     if (VolcanoField.combinedCoreMask(seed, x, z) >= 0.99) {
                         continue; // keep dense volcano cone/hollow/core rock materials intact at biome borders
@@ -507,6 +520,21 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                     if (fields == null) {
                         fields = this.surfaceFields.computeIfAbsent(seed, this::createSurfaceFields);
                     }
+                    if (colPath.equals("floating_islands")) {
+                        // Floating-islands dry land next to a land biome takes that neighbour's exact surface
+                        // palette (desert/volcanic/forest/swamp/tundra/...); islands and sea floor keep their own.
+                        FloatingIslandsField.ColumnPlan fplan = fields.floating().planColumn(x, z);
+                        if (fplan.waterLevel() == Integer.MIN_VALUE && fplan.groundTop() >= FloatingIslandsField.WATER_Y) {
+                            String neighborPath = biomePathForOwner(
+                                BiomeBorderField.lowNearestNonOceanIndex(x + 0.5, z + 0.5));
+                            if (neighborPath != null && !neighborPath.equals("floating_islands")) {
+                                this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, neighborPath, fields);
+                            }
+                        } else if (!sameBiome) {
+                            this.applyColumnSurface(chunk, sections, lx, lz, x, z, top, "floating_islands", fields);
+                        }
+                        continue;
+                    }
                     if (chunkBiomePath.equals("layered_plateau_desert")
                         && fields.layered().planColumn(x, z).terrace()) {
                         continue; // keep plateau terraces intact where a jagged border crosses a straddling structure
@@ -520,6 +548,39 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
             }
         }
         return volcanoHint;
+    }
+
+    /** Bank material style for shared rivers carved through the dry ocean-region coast, matching the neighbour land. */
+    private RiverCarver.BankStyle coastBankStyle(int blockX, int blockZ, String centerLowPath) {
+        String neighbor = centerLowPath;
+        if (neighbor == null || neighbor.equals("floating_islands")) {
+            neighbor = biomePathForOwner(BiomeBorderField.lowNearestNonOceanIndex(blockX + 0.5, blockZ + 0.5));
+        }
+        if (neighbor == null) {
+            return RiverCarver.BankStyle.FOREST;
+        }
+        return switch (neighbor) {
+            case "arch_desert", "layered_plateau_desert", "extinct_volcano" -> RiverCarver.BankStyle.DESERT;
+            case "swamp" -> RiverCarver.BankStyle.SWAMP;
+            case "tundra", "mountains" -> RiverCarver.BankStyle.TUNDRA;
+            default -> RiverCarver.BankStyle.FOREST;
+        };
+    }
+
+    private static String biomePathForOwner(int owner) {
+        if (owner < 0) {
+            return null;
+        }
+        if (owner == BiomeBorderField.archIndex()) return "arch_desert";
+        if (owner == BiomeBorderField.volcanoIndex()) return "extinct_volcano";
+        if (owner == BiomeBorderField.floatingIslandsIndex()) return "floating_islands";
+        if (owner == BiomeBorderField.layeredIndex()) return "layered_plateau_desert";
+        if (owner == BiomeBorderField.mountainsIndex()) return "mountains";
+        if (owner == BiomeBorderField.plainsIndex()) return "plains";
+        if (owner == BiomeBorderField.redwoodsIndex()) return "redwoods";
+        if (owner == BiomeBorderField.swampIndex()) return "swamp";
+        if (owner == BiomeBorderField.tundraIndex()) return "tundra";
+        return null;
     }
 
     private void applyColumnSurface(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int lz,

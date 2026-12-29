@@ -767,5 +767,33 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   grass `(-690,69,200)`, sand `(-690,62,215)`, water `(-690,62,218)`, reef top `(61,67,58)` stone, dark prismarine
   `(60,56,60)`, sandstone `(61,58,57)`. Details docs/WORLDGEN.md 20.5. New probes: `LayoutTune`, `OceanMarginProbe`,
   `CoastStepProbe`, `CoastSmokeFind`.
+- **Floating-islands/land border fix, dry coast palette takeover, ocean-region river continuity (latest):**
+  `BiomeBorderField.OCEAN_BIOME_MIN_WEIGHT=0.35`: when nearest centre is a sea centre but low-frequency oceanWeight
+  is below 0.35, both `biomeIndexAt` and `lowBiomeIndexAt` fall back to the nearest non-ocean centre
+  (`nearestNonOceanOwner`); outer dry sea-cell band belongs to adjacent land biomes. Floating biome share drops to
+  9.3% (water coverage unchanged ~7%); land shares seed16: arch 11.5, volcano 10.4, layered 10.5, mountains 11.5,
+  plains 10.3, redwoods 11.6, swamp 13.0, tundra 12.0. `lowNearestNonOceanIndex` returns nearest land owner.
+  `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` MUST NOT skip floating chunks: dry floating-coast
+  columns (`floating` plan waterLevel==MIN && groundTop>=WATER_Y) are repainted with the exact `terrainMaterial`
+  formula of the nearest non-ocean land biome via `applyColumnSurface(neighborPath)`; islands/reefs/sea floor keep
+  floating palette (fast reject via block at `WATER_Y` air/water). Dry floating coast is ~1.5% global; probe
+  `CoastRepaintProbe` 2579/2579 repaint OK across arch/mountains/redwoods/swamp/tundra; `CoastRepaintProbe` also
+  confirms zero no-neighbour cells after using `lowNearestNonOceanIndex`. `FloatingIslandsField` adds fallback
+  coastal strata styles (`COAST_DESERT`/`COAST_VOLCANIC`/lush) and material ids 33-38 (`RED_SAND`, `RED_SANDSTONE`,
+  `SMOOTH_SANDSTONE`, `SMOOTH_RED_SANDSTONE`, `CUT_SANDSTONE`, `CUT_RED_SANDSTONE`, `MATERIAL_COUNT=39`; states in
+  `FloatingIslandsChunkGenerator`). Shared lakes/rivers: `CombinedSonariaChunkGenerator` now always builds
+  `RiverField` and carves floating-routed chunks too with `ColumnProtector` protecting `combinedWaterLevel != MIN`
+  (sea/islands/reefs), bank style from `coastBankStyle(centerX,centerZ,biomePath)` matching nearest land neighbour
+  (arch/layered/volcano DESERT, swamp SWAMP, tundra/mountains TUNDRA, redwoods/plains FOREST); `RiverOceanProbe`
+  had 76 dry channel + 188 dry bank ocean-region samples, smoke river water `(-1472,69,-1616)` PROBE_OK. Combined
+  Mountains acceptance changed with biome shrink: seed16 nearest massif center `(-122.7,711.4)` reach 54.0 top 181,
+  21x21 massifs=31, crags=100; smoke combined coords updated: Mountains top `(-130,174,718)` snow, body
+  `(-158,82,714)` solid, cave `(-159,92,721)` air, grass `(-162,90,714)`, snow `(-158,90,724)`, ground
+  `(-63,75,771)`; islands cluster `(-613,263)`/reef `(62,59)` unchanged; coast grass `(-690,69,200)`, swamp-repainted
+  coast moss `(-690,62,215)`, coast water `(-690,62,218)`; border smoke: screen patch `(483,79,-898)` sand,
+  `(500,71,-900)` sand, swamp repaint `(-2380,66,-628)` rooted dirt, arch repaint `(-2464,65,1088)` sandstone,
+  river water `(-1472,69,-1616)`. Standalone mountains/islands smoke unchanged and passing. New temp probes:
+  `CoastRepaintProbe`, `CoastSamples`, `CombinedBorderMap`, `BorderDiag`, `BorderPlanDiag`, `OceanBiomeTune`,
+  `RiverOceanProbe`, `RiverOceanProbe2`, `RouteDiag`, `RiverDiag2`. Full details: docs/WORLDGEN.md 20.6.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

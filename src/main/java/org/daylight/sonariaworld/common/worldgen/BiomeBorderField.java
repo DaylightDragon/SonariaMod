@@ -79,6 +79,13 @@ public final class BiomeBorderField {
     private static final double OCEAN_CLIMATE_MARGIN = 0.12;
     /** Fixed normalisation for non-ocean terrain blend margins (typical 2*centre distance in the 16-slot ring). */
     private static final double STANDARD_GAP_NORM = 0.58;
+    /**
+     * Minimum low-frequency ocean blend weight for a column to belong to the Floating Islands ocean biome. The outer
+     * dry part of each sea Voronoi cell (weight below this) is assigned to the neighbouring land biome instead, so
+     * narrow seas do not leave large isolated "floating islands" biome patches far inland inside desert/forest.
+     * The remaining floating biome covers the actual water plus a narrow dry beach/coast strip.
+     */
+    public static final double OCEAN_BIOME_MIN_WEIGHT = 0.35;
 
     private static volatile int biomeCount = 1;
     private static volatile int archIndex = -1;
@@ -376,42 +383,7 @@ public final class BiomeBorderField {
             return;
         }
         if (group == 6) {
-            // Minimum signed climate distance to every other centre's bisector. Each term and the minimum are
-            // continuous (no local-gradient division, which spiked to cliffs where the climate gradient cancelled).
-            double c1x = L.cx[first];
-            double c1z = L.cz[first];
-            double v1x = a - c1x;
-            double v1z = b - c1z;
-            double d1sq = v1x * v1x + v1z * v1z;
-            double bestMargin = Double.MAX_VALUE;
-            for (int j = 0; j < L.n; j++) {
-                if (j == first) {
-                    continue;
-                }
-                double cjx = L.cx[j];
-                double cjz = L.cz[j];
-                double len = Math.hypot(c1x - cjx, c1z - cjz);
-                if (len < 1.0e-9) {
-                    continue;
-                }
-                double vjx = a - cjx;
-                double vjz = b - cjz;
-                double djsq = vjx * vjx + vjz * vjz;
-                double m = (djsq - d1sq) / (2.0 * len);
-                if (m < bestMargin) {
-                    bestMargin = m;
-                }
-            }
-            if (bestMargin == Double.MAX_VALUE || bestMargin <= 0.0) {
-                return;
-            }
-            if (bestMargin >= OCEAN_CLIMATE_MARGIN) {
-                out[6] = 1.0;
-                return;
-            }
-            double ot = bestMargin / OCEAN_CLIMATE_MARGIN;
-            double os = ot * ot * (3.0 - 2.0 * ot);
-            out[6] = 1.0 - (1.0 - os) * (1.0 - os);
+            out[6] = oceanWeight(L, a, b, first, d1);
             return;
         }
         double gap = Math.max(0.0, d2 - d1);
@@ -425,6 +397,66 @@ public final class BiomeBorderField {
         }
         double t = (margin - flatMargin) / blendMargin;
         out[group] = t * t * (3.0 - 2.0 * t);
+    }
+
+    /**
+     * Ocean group weight at low-frequency climate (a,b) for nearest centre {@code first} at squared distance
+     * {@code d1sq}: continuous minimum of signed bisector margins over every other centre, smoothstepped over
+     * {@code OCEAN_CLIMATE_MARGIN} and boosted. No local-gradient division (which used to spike into coast cliffs).
+     */
+    private static double oceanWeight(Layout L, double a, double b, int first, double d1sq) {
+        if (first < 0) {
+            return 0.0;
+        }
+        double c1x = L.cx[first];
+        double c1z = L.cz[first];
+        double bestMargin = Double.MAX_VALUE;
+        for (int j = 0; j < L.n; j++) {
+            if (j == first) {
+                continue;
+            }
+            double cjx = L.cx[j];
+            double cjz = L.cz[j];
+            double len = Math.hypot(c1x - cjx, c1z - cjz);
+            if (len < 1.0e-9) {
+                continue;
+            }
+            double vjx = a - cjx;
+            double vjz = b - cjz;
+            double djsq = vjx * vjx + vjz * vjz;
+            double m = (djsq - d1sq) / (2.0 * len);
+            if (m < bestMargin) {
+                bestMargin = m;
+            }
+        }
+        if (bestMargin == Double.MAX_VALUE || bestMargin <= 0.0) {
+            return 0.0;
+        }
+        if (bestMargin >= OCEAN_CLIMATE_MARGIN) {
+            return 1.0;
+        }
+        double ot = bestMargin / OCEAN_CLIMATE_MARGIN;
+        double os = ot * ot * (3.0 - 2.0 * ot);
+        return 1.0 - (1.0 - os) * (1.0 - os);
+    }
+
+    /** Nearest centre owner that is not part of the ocean group, for the dry outer sea Voronoi zone. */
+    private static int nearestNonOceanOwner(Layout L, double a, double b) {
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (int i = 0; i < L.n; i++) {
+            if (L.group[i] == 6) {
+                continue;
+            }
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best < 0 ? -1 : L.owner[best];
     }
 
     /** Smooth 0..1 terrain blend weight for Redwoods in combined mode. */
@@ -499,6 +531,36 @@ public final class BiomeBorderField {
         return Math.max(0.0, d2 - d1);
     }
 
+    /**
+     * Nearest low-frequency biome owner that is not the Floating Islands ocean (the adjacent land biome for ocean
+     * coast columns), or -1 when no land owner exists.
+     */
+    public static int lowNearestNonOceanIndex(double x, double z) {
+        if (biomeCount <= 1) {
+            return -1;
+        }
+        Layout L = layout();
+        double[] g = CLIMATE_SMOOTH_BUF.get();
+        climateLowWithGradient(x, z, g);
+        double a = g[0];
+        double b = g[1];
+        int other = -1;
+        double otherD = Double.MAX_VALUE;
+        for (int i = 0; i < L.n; i++) {
+            if (floatingIslandsIndex >= 0 && L.owner[i] == floatingIslandsIndex) {
+                continue;
+            }
+            double dx = a - L.cx[i];
+            double dz = b - L.cz[i];
+            double d = dx * dx + dz * dz;
+            if (d < otherD) {
+                otherD = d;
+                other = i;
+            }
+        }
+        return other < 0 ? -1 : L.owner[other];
+    }
+
     /** Nearest biome owner for a block position (full climate); quantised consistently with biome source. */
     public static int biomeIndexAt(double x, double z, int regionBlocks, int count) {
         if (biomeCount <= 1) {
@@ -516,6 +578,29 @@ public final class BiomeBorderField {
             if (d < bestD) {
                 bestD = d;
                 best = i;
+            }
+        }
+        if (best >= 0 && L.group[best] == 6) {
+            double[] low = CLIMATE_SMOOTH_BUF.get();
+            climateLowWithGradient(x, z, low);
+            double la = low[0];
+            double lb = low[1];
+            int lowFirst = -1;
+            double lowD1 = Double.MAX_VALUE;
+            for (int i = 0; i < L.n; i++) {
+                double dx = la - L.cx[i];
+                double dz = lb - L.cz[i];
+                double d = dx * dx + dz * dz;
+                if (d < lowD1) {
+                    lowD1 = d;
+                    lowFirst = i;
+                }
+            }
+            if (lowFirst < 0 || oceanWeight(L, la, lb, lowFirst, lowD1) < OCEAN_BIOME_MIN_WEIGHT) {
+                int alt = nearestNonOceanOwner(L, a, b);
+                if (alt >= 0) {
+                    return alt;
+                }
             }
         }
         return best < 0 ? 0 : L.owner[best];
@@ -540,6 +625,13 @@ public final class BiomeBorderField {
             if (d < bestD) {
                 bestD = d;
                 best = i;
+            }
+        }
+        if (best >= 0 && L.group[best] == 6
+            && oceanWeight(L, a, b, best, bestD) < OCEAN_BIOME_MIN_WEIGHT) {
+            int alt = nearestNonOceanOwner(L, a, b);
+            if (alt >= 0) {
+                return alt;
             }
         }
         return best < 0 ? 0 : L.owner[best];

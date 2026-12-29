@@ -95,6 +95,12 @@ public final class FloatingIslandsChunkGenerator extends ChunkGenerator {
         states[FloatingIslandsField.STONE_BRICKS] = Blocks.STONE_BRICKS.defaultBlockState();
         states[FloatingIslandsField.SANDSTONE] = Blocks.SANDSTONE.defaultBlockState();
         states[FloatingIslandsField.DARK_PRISMARINE] = Blocks.DARK_PRISMARINE.defaultBlockState();
+        states[FloatingIslandsField.RED_SAND] = Blocks.RED_SAND.defaultBlockState();
+        states[FloatingIslandsField.RED_SANDSTONE] = Blocks.RED_SANDSTONE.defaultBlockState();
+        states[FloatingIslandsField.SMOOTH_SANDSTONE] = Blocks.SMOOTH_SANDSTONE.defaultBlockState();
+        states[FloatingIslandsField.SMOOTH_RED_SANDSTONE] = Blocks.SMOOTH_RED_SANDSTONE.defaultBlockState();
+        states[FloatingIslandsField.CUT_SANDSTONE] = Blocks.CUT_SANDSTONE.defaultBlockState();
+        states[FloatingIslandsField.CUT_RED_SANDSTONE] = Blocks.CUT_RED_SANDSTONE.defaultBlockState();
         return states;
     }
 
