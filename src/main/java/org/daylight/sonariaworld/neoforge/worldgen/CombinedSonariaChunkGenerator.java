@@ -70,7 +70,8 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
     private final ConcurrentHashMap<Long, TundraField> tundraFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, SurfaceFields> surfaceFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> tundraRouteCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Long, Boolean> volcanoRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> volcanoSiteRouteCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Boolean> volcanoRidgeRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Boolean> plateauRouteCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, LayeredPlateauField> layeredRouteFields = new ConcurrentHashMap<>();
 
@@ -141,20 +142,20 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int centerX = pos.getMinBlockX() + 8;
         int centerZ = pos.getMinBlockZ() + 8;
         String biomePath = biomePathAtLow(centerX, centerZ);
-        // Combined volcano cores (hollow, crater lava, entrance tunnels, flank spires) keep exact raw terrain height
-        // even where they cross into a neighbouring low-frequency biome chunk; those chunks must use the Volcano
-        // delegate so cores/tunnels are never sliced at biome borders.
-        boolean volcanoCore = this.intersectsVolcanoCore(seed, pos.getMinBlockX(), pos.getMinBlockZ(),
-            pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15);
-        // Tundra ridge mountains and accepted plateau complexes can legally straddle biome borders and are much
-        // larger than ordinary features: any chunk intersecting such a footprint MUST use that delegate regardless
-        // of its low-frequency biome, otherwise neighbouring chunks slice the structure along chunk walls.
-        // Priority: volcano core > tundra ridge > plateau footprint > low-frequency biome route.
-        boolean tundraRidge = !volcanoCore && this.intersectsTundraRidgeCached(seed, pos.getMinBlockX(), pos.getMinBlockZ());
-        boolean plateauRoute = !volcanoCore && !tundraRidge
-            && this.intersectsPlateauRouteCached(seed, pos.getMinBlockX(), pos.getMinBlockZ());
-        boolean tundra = !volcanoCore && !plateauRoute && (tundraRidge || biomePath.equals("tundra"));
-        boolean volcano = !tundra && !plateauRoute && (volcanoCore || biomePath.equals("extinct_volcano"));
+        // Combined volcano cone cores (hollow, crater lava, entrance tunnels, flank spires, site flows) keep exact
+        // raw terrain height even where they cross into a neighbouring low-frequency biome chunk; those chunks must
+        // use the Volcano delegate so cores/tunnels are never sliced at biome borders. Mini-ridge chunks are handled
+        // after plateau footprint routing (plateaus win over narrow ridges; volcano cones still win over plateaus).
+        // Priority: volcano site core > tundra ridge > plateau footprint > volcano ridge core > low-biome route.
+        int minX = pos.getMinBlockX();
+        int minZ = pos.getMinBlockZ();
+        boolean volcanoSite = this.intersectsVolcanoSiteCoreCached(seed, minX, minZ);
+        boolean tundraRidge = !volcanoSite && this.intersectsTundraRidgeCached(seed, minX, minZ);
+        boolean plateauRoute = !volcanoSite && !tundraRidge && this.intersectsPlateauRouteCached(seed, minX, minZ);
+        boolean volcanoRidge = !volcanoSite && !tundraRidge && !plateauRoute
+            && this.intersectsVolcanoRidgeCoreCached(seed, minX, minZ);
+        boolean tundra = !volcanoSite && !plateauRoute && !volcanoRidge && (tundraRidge || biomePath.equals("tundra"));
+        boolean volcano = !tundra && !plateauRoute && (volcanoSite || volcanoRidge || biomePath.equals("extinct_volcano"));
         boolean layered = !tundra && !volcano && !plateauRoute && biomePath.equals("layered_plateau_desert");
         boolean redwoods = !tundra && !volcano && !plateauRoute && biomePath.equals("redwoods");
         boolean swamp = !tundra && !volcano && !plateauRoute && biomePath.equals("swamp");
@@ -184,8 +185,20 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
                 }
                 boolean[][] volcanoHint = this.applyBorderSurfaceOverride(built, delegatePath, seed);
                 if (useVolcano) {
+                    boolean[][] coreDecorMask = null;
+                    if (!biomePath.equals("extinct_volcano")) {
+                        // Core-routed chunk in a foreign low-biome: scatter volcanic decor only over the actual
+                        // cone/ridge footprint (including its short fade), never over the neighbour's terrain.
+                        coreDecorMask = new boolean[16][16];
+                        for (int lx = 0; lx < 16; lx++) {
+                            for (int lz = 0; lz < 16; lz++) {
+                                coreDecorMask[lx][lz] = VolcanoField.combinedCoreMask(seed,
+                                    pos.getMinBlockX() + lx, pos.getMinBlockZ() + lz) > 0.02;
+                            }
+                        }
+                    }
                     VolcanoChunkGenerator.decorateSurface(built, built.getSections(), seed, pos.getMinBlockX(),
-                        pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15, false, null,
+                        pos.getMinBlockZ(), pos.getMinBlockX() + 15, pos.getMinBlockZ() + 15, false, coreDecorMask,
                         this.volcanoDelegate.field(seed));
                 } else if (volcanoHint != null) {
                     VolcanoChunkGenerator.decorateSurface(built, built.getSections(), seed, pos.getMinBlockX(),
@@ -204,15 +217,21 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int chunkMinZ = Math.floorDiv(z, 16) * 16;
         long seed = randomState.seed();
         String chunkBiomePath = biomePathAtLow(chunkMinX + 8, chunkMinZ + 8);
-        boolean volcanoCore = this.intersectsVolcanoCore(seed, chunkMinX, chunkMinZ, chunkMinX + 15, chunkMinZ + 15);
-        if (volcanoCore) {
+        boolean volcanoSite = this.intersectsVolcanoSiteCoreCached(seed, chunkMinX, chunkMinZ);
+        if (volcanoSite) {
             return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
-        if (this.intersectsTundraRidgeCached(seed, chunkMinX, chunkMinZ)) {
+        boolean tundraRidge = this.intersectsTundraRidgeCached(seed, chunkMinX, chunkMinZ);
+        if (tundraRidge) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
-        if (this.intersectsPlateauRouteCached(seed, chunkMinX, chunkMinZ)) {
+        boolean plateauRoute = this.intersectsPlateauRouteCached(seed, chunkMinX, chunkMinZ);
+        if (plateauRoute) {
             return this.layeredDelegate.getBaseColumn(x, z, heightAccessor, randomState);
+        }
+        boolean volcanoRidge = this.intersectsVolcanoRidgeCoreCached(seed, chunkMinX, chunkMinZ);
+        if (volcanoRidge) {
+            return this.volcanoDelegate.getBaseColumn(x, z, heightAccessor, randomState);
         }
         if (chunkBiomePath.equals("tundra")) {
             return this.tundraDelegate.getBaseColumn(x, z, heightAccessor, randomState);
@@ -232,15 +251,29 @@ public final class CombinedSonariaChunkGenerator extends ChunkGenerator {
         return this.archDelegate.getBaseColumn(x, z, heightAccessor, randomState);
     }
 
-    /** Cached chunk-level test for accepted combined volcano cores overlapping this chunk. */
-    private boolean intersectsVolcanoCore(long seed, int minX, int minZ, int maxX, int maxZ) {
-        long key = (((long) (minX >> 4)) << 32) ^ ((minZ >> 4) & 0xFFFFFFFFL);
-        Boolean cached = this.volcanoRouteCache.get(key);
+    /** Cached chunk-level test for accepted combined volcano cone/site features touching this chunk. */
+    private boolean intersectsVolcanoSiteCoreCached(long seed, int chunkMinX, int chunkMinZ) {
+        long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.volcanoSiteRouteCache.get(key);
         if (cached != null) {
             return cached;
         }
-        boolean result = VolcanoField.combinedCoreIntersects(seed, minX, minZ, maxX, maxZ);
-        this.volcanoRouteCache.put(key, result);
+        boolean result = VolcanoField.combinedSiteCoreIntersects(seed, chunkMinX, chunkMinZ,
+            chunkMinX + 15, chunkMinZ + 15);
+        this.volcanoSiteRouteCache.put(key, result);
+        return result;
+    }
+
+    /** Cached chunk-level test for accepted combined volcano mini-ridges touching this chunk. */
+    private boolean intersectsVolcanoRidgeCoreCached(long seed, int chunkMinX, int chunkMinZ) {
+        long key = (((long) (chunkMinX >> 4)) << 32) ^ ((chunkMinZ >> 4) & 0xFFFFFFFFL);
+        Boolean cached = this.volcanoRidgeRouteCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        boolean result = VolcanoField.combinedRidgeCoreIntersects(seed, chunkMinX, chunkMinZ,
+            chunkMinX + 15, chunkMinZ + 15);
+        this.volcanoRidgeRouteCache.put(key, result);
         return result;
     }
 

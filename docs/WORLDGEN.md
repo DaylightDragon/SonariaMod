@@ -648,19 +648,23 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   512x512 aligned region grid was replaced; `REGION_BLOCKS = 512` remains only as the legacy `borderGrid` argument
   passed to combined delegates).
 - `CombinedSonariaChunkGenerator` (codec `sonariaworld:all_biomes`, registration in `WorldgenRegistry`) shares the
-  `biome_source` codec field and routes each chunk and each `getBaseColumn` column. Route priority is: accepted volcano
-  core (`combinedCoreIntersects`) > Tundra ridge bbox/weight > accepted Layered Plateau footprint/tunnels
-  (`LayeredPlateauField.intersectsFootprint`) > low-frequency biome (`tundra`/`extinct_volcano`/
-  `layered_plateau_desert`/`redwoods`/`swamp`); `arch_desert` and any future/unknown mod biome fall back to
-  `ArchDesertChunkGenerator`. Features are never sliced at biome borders: volcano cores, ridge mountains and plateaus
-  all route whole chunks to their delegate. Vanilla structures/carvers stay disabled via the same empty flat structure
-  state. Spawn origin uses the biome-specific delegate `getOrigin` for the chunk-8,8 low biome.
+  `biome_source` codec field and routes each chunk and each `getBaseColumn` column. Route priority is: accepted
+  volcano cone/site core (`combinedSiteCoreIntersects`: actual cone, tunnels, flows, flank spires) > Tundra ridge
+  bbox/weight > accepted Layered Plateau footprint/tunnels (`LayeredPlateauField.intersectsFootprint`) > volcano
+  mini-ridge core (`combinedRidgeCoreIntersects`: actual rotated ridge rectangle) > low-frequency biome
+  (`tundra`/`extinct_volcano`/`layered_plateau_desert`/`redwoods`/`swamp`); `arch_desert` and any future/unknown mod
+  biome fall back to `ArchDesertChunkGenerator`. Features are never sliced at biome borders: volcano cones, ridge
+  mountains and plateaus all route whole chunks to their delegate. Vanilla structures/carvers stay disabled via the
+  same empty flat structure state. Spawn origin uses the biome-specific delegate `getOrigin` for chunk-8,8 low biome.
 - **Organic biome layout and seamless borders:** `BiomeBorderField` replaces the old grid entirely with a
   vanilla-like climate-space layout: nine climate-noise octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`,
   `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`, `FREQ8=1/2.2`, `FREQ9=1/1.3`; weights
-  0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006 + 0.0024/0.0010) map every column to 2D climate space; the
-  64/34-block octaves form broad ragged lobes while 17/8/4/2.2/1.3-block octaves add multi-scale fine jagged
-  notches/hooks/tendrils along the border (low-frequency blend weights still use only the first four octaves).
+  0.5962176/0.2318624/0.11292/0.028 + **0.030/0.024/0.018/0.010/0.004** for the fine octaves; boosted from
+  .016/.009/.006/.0024/.0010) map every column to 2D climate space; the 64/34-block octaves form broad ragged lobes
+  while 17/8/4/2.2/1.3-block octaves add strong visible multi-scale jagged notches/hooks/tendrils along the border
+  (low-frequency blend weights still use only the first four octaves). Seed16 `BorderNoise6Preview` now reports
+  smooth-vs-quart mismatch ~1.40% (was ~0.67%) and a visibly ragged border map with bays/fingers; global biome shares
+  remain ~unchanged (arch 21.98%, volcano 10.22%, plateau 18.04%, redwoods 16.65%, swamp 15.48%, tundra 17.63%).
 
   Deterministic biome centres are placed around a circle (radius 0.58) for
   each currently loaded mod biome and the nearest centre wins. This gives irregular organic regions/islands with no
@@ -678,15 +682,20 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   plateau when its centre is in the low-frequency OR full jagged Layered Plateau biome
   (`BiomeBorderField.layeredIndex`, detected by `AllModBiomesBiomeSource`), and `CombinedSonariaChunkGenerator` routes
   every chunk intersecting an accepted site's lobe footprint circles or rim-tunnel bounds
-  (`LayeredPlateauField.intersectsFootprint`) to the layered delegate (priority before low-biome routing, below
-  volcano core/tundra ridge) with `delegatePath = "layered_plateau_desert"`. Chunks cut by the jagged border keep
-  their plateau thanks to routing; `applyBorderSurfaceOverride` skips repainting columns where
-  `fields.layered().planColumn(...).terrace()` is true so mesa caps remain sandstone while lowland parts follow the
-  smooth local palette. Seed16 now accepts 155/738 raw sites (±16 cells; nearest `(83,248)` r56; ~21% of raw sites,
-  full standalone density inside the biome) and the combined smoke test asserts a `red_sandstone` terrace cap at
-  `(51,114,249)` plus a `sandstone` terrace block inside the foreign low-biome (redwoods) route chunk `(-1,24)` at
-  `(-1,80,399)`. Commands `plateau`/`tunnel`/`waterfall` build `LayeredPlateauField(seed, borderGrid)` using
-  `borderGrid=512` in combined worlds. **Terrain height** no longer follows the jagged
+  (`LayeredPlateauField.intersectsFootprint`) to the layered delegate (priority after volcano site core/Tundra ridge,
+  before volcano ridge core and low-biome routing) with `delegatePath = "layered_plateau_desert"`. To prevent the
+  remaining rare overlaps from slicing a plateau, `LayeredPlateauField.computeSite` rejects a site when its own
+  footprint chunks touch a higher-priority volcano site core or Tundra ridge (`overlapsCombinedStructures`, cheap
+  bbox prefilter then exact footprint-chunk check); ridges no longer steal plateau chunks because plateau footprint
+  has priority over volcano ridge core. `LayeredPlateauChunkGenerator` now caches its field per seed instead of
+  rebuilding it each chunk. Chunks cut by the jagged border keep their plateau thanks to routing;
+  `applyBorderSurfaceOverride` skips repainting columns where `fields.layered().planColumn(...).terrace()` is true so
+  mesa caps remain sandstone while lowland parts follow the smooth local palette. Seed16 accepts 144/738 raw sites
+  (±16 cells; nearest `(83,248)` r56 unchanged; `PlateauConflictProbe` reports 0 remaining site/ridge/tundra chunk
+  conflicts for accepted sites). The combined smoke test asserts a `red_sandstone` terrace cap at `(51,114,249)` plus
+  a `sandstone` terrace block inside the foreign low-biome (redwoods) route chunk `(-1,24)` at `(-1,80,399)`.
+  Commands `plateau`/`tunnel`/`waterfall` build `LayeredPlateauField(seed, borderGrid)` using `borderGrid=512` in
+  combined worlds. **Terrain height** no longer follows the jagged
   distance: `BiomeBorderField.lowSpecialWeights` uses only the low-frequency climate margin (octaves 680/230/64/34;
   flat climate margin `BORDER_WARP_FLAT = 0.045`, blend margin `BORDER_BLEND = 0.12`; flat band safely covers fine
   jitter amplitude) and returns weights for Redwoods, Tundra, Swamp and Volcano groups (`out[0..3]`).
@@ -758,23 +767,37 @@ Overworld, automatically picking up future mod biomes without editing preset JSO
   Voronoi wedge size shrinks as the centre moves outward, volcano share falls from 15.85% (~20.5% near origin ±3k) to
   10.2% globally (~14.7% near origin) on every seed (climate layout is seed-independent), while Layered Plateau grows
   to 18.0% globally (~20.0% near origin) and Arch to 22.0%. `VolcanoField.computeVolcano` also uses chance 0.86
-  standalone vs **0.46 in combined worlds**, so in the ±16-cell seed16 sample only 60 combined sites remain (5.5% of
-  cells; previous 180 / 16.5%) and the nearest combined site to origin is `(-929,-917)` (r98, rimTop 152) instead of
-  the old `(589,-219)`. Combined volcano height uses `eff = max(wv, coreMask)` with `wv = 1-(1-w[3])^6`,
-  `VolcanoField.combinedCoreMask(seed,x,z)` (1 inside accepted site circle `radius*1.30 + 8` with fade over
-  `+ radius*0.35 + 8`, plus ridge masks over extended ridge ellipses `halfLen+6`/`halfWid+7` fading to `q=1.45`) and
-  `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only; no phantom rejected-site mounds).
-  Combined sites are accepted when the cell centre is in the low-frequency or full jagged `extinct_volcano` biome.
-  Chunks intersecting a site/ridge core (`combinedCoreIntersects`, checked before Tundra ridge, plateau footprint and
-  low-biome routes) route to the Volcano delegate; `applyBorderSurfaceOverride` skips columns with
-  `combinedCoreMask >= 0.99` so cones/ridges keep dark rock at borders, while surrounding columns follow the smooth
-  contour. Combined lowland features are not full-weight gated: spires are un-gated, ridges are accepted by
-  low/full biome and masked/routed, flows/ponds require only the volcano low-biome centre (ponds sample combined
-  heights for water levels), and volcano-site flank spires/site flows stay in the routed core. Extra fine border
-  noise octaves (FREQ8/9 above) roughen biome contours (smooth-vs-quart mismatch ~0.67% on a 1200x1200 origin map),
-  and `VolcanoChunkGenerator.decorateSurface` scatters dark boulders, basalt stubs, magma/obsidian outcrops and dead
-  bushes over volcano chunks and (borderMode, `volcanoHint` 2-block dilation) over ragged foreign border patches
-  that carry volcano surface colors. Current seed16 verification: combined site `(-929,-917)` `VolcanoHollowProbe`
+  standalone vs **0.46 in combined worlds**, so in the ±16-cell seed16 sample 64 combined sites remain (5.9% of cells;
+  previous 180 / 16.5%; stronger jagged full-biome noise shifts a few border cell centres into the low/full union) and
+  the nearest combined site to origin is `(-929,-917)` (r98, rimTop 152) instead of the old `(589,-219)`.
+  **Smaller smarter core mask (no forced circular biome ring):** combined volcano height uses
+  `eff = max(wv, coreMask)` with `wv = 1-(1-w[3])^6`; `VolcanoField.combinedCoreMask(seed,x,z)` is now 1 only inside
+  the actual organic polar cone footprint `site.localD(x,z) <= 1.0` plus narrow entrance-tunnel mouth strips, then
+  fades to 0 over only `CORE_FADE_BLOCKS = 14` real blocks outside that outline (the old full circle
+  `radius*1.30 + 8` with a `radius*0.35 + 8` outer fade ring is gone). Seed16 site `(-929,-917)` r98:
+  `VolcanoCoreShapeProbe` full-mask columns 37202 vs old circle 57311 (0.65x) and any-mask columns 49408 vs old outer
+  98645 (0.50x); every cone column (`profileHeight>0`) has full mask. `RidgeSite.maskAt` was also tightened to ellipse
+  `halfLen+3`/`halfWid+3` fading to `q=1.35` (was +6/+7, q=1.45). `VolcanoField.combinedRawHeight` still uses
+  combined-accepted sites + ridges only. Combined sites are accepted when the cell centre is in the low-frequency or
+  full jagged `extinct_volcano` biome. **Chunk routing now tests real features, not inflated circles:**
+  `siteCoreIntersects` samples the cone outline (coarse 5x5 then exact 16x16 refine near the edge), actual entrance
+  tunnel `floorAir` cells, flow path grids and flank-spire footprint circles; `ridgeCoreIntersects` tests the actual
+  squashed rotated ridge rectangle (`ridgeAt`). Public static helpers `combinedSiteCoreIntersects`,
+  `combinedRidgeCoreIntersects`, `combinedCoreIntersects` (OR). Priority:
+  volcano site core > Tundra ridge > plateau footprint > volcano ridge core > low-biome route. `applyBorderSurfaceOverride`
+  skips columns with `combinedCoreMask >= 0.99` so cones/ridges keep dark rock, while surrounding columns follow the
+  smooth contour. On core-routed foreign low-biome chunks `VolcanoChunkGenerator.decorateSurface(... borderMode=false,
+  volcanoHint=coreMask>0.02)` scatters volcanic decor only inside the actual cone/ridge footprint so boulders no
+  longer pepper the neighbor biome terrain around a cone. Combined lowland features are not full-weight gated: spires
+  are un-gated, ridges are accepted by low/full biome and masked/routed, flows/ponds require only the volcano
+  low-biome centre (ponds sample combined heights for water levels), and volcano-site flank spires/site flows stay in
+  the routed core. **Stronger border noise:** full-climate octaves 5..9 now use weights .030/.024/.018/.010/.004 for
+  FREQ 1/17,1/8,1/4,1/2.2,1/1.3 (low 4-octave blend weights unchanged), raising smooth-vs-quart mismatch from ~0.67%
+  to ~1.40% and making the biome contour visibly ragged with bays/fingers; `BiomeBorderField` keeps the same ~1.0
+  weights for octaves 1..4 and zero-mean noise so biome shares stay ~unchanged. `VolcanoChunkGenerator.decorateSurface`
+  scatters dark boulders, basalt stubs, magma/obsidian outcrops and dead bushes over volcano chunks and (borderMode,
+  `volcanoHint` 2-block dilation) over ragged foreign border patches that carry volcano surface colors. Current
+  seed16 verification: combined site `(-929,-917)` `VolcanoHollowProbe`
   all hull samples intact missing=0, `VolcanoEntranceProbe` 1/1 open blocked=0 maxStep 0.5, `VolcanoProbe
   16 -929 -917 170 512`: lava=258 (0.22%), water=1219 (interior=1113), hollow=11.2%, spires=1.0%, all leak counters
   0, extras slabs=167 stalactites=40 glowSpots=42. Standalone site `(176,176)` `VolcanoProbe 16 176 176 170 0`:
@@ -1355,10 +1378,11 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   (`0.25`/`0.55` frequencies) — reference-style connected high jagged ridge instead of isolated peaks. Rejected on
   volcano slopes. In combined worlds ridges are accepted when the cell centre lies in the low-frequency or full
   `extinct_volcano` biome, their height is multiplied by the global `max(wv, coreMask)` field, and
-  `RidgeSite.maskAt` (extended ellipse `halfLen+6`, `halfWid+7`, fade to `q=1.45`) is included in
-  `combinedCoreMask`/`combinedCoreIntersects`: chunks around ridges route to the Volcano delegate, ridges keep full
-  height/dark rock near borders, and surface override skips their core. `VolcanoFeatureStats` standalone maxRidge
-  ~31-38; combined maxRidge 31.6 at the near-origin probe.
+  `RidgeSite.maskAt` (ellipse `halfLen+3`, `halfWid+3`, fade to `q=1.35`, tightened from +6/+7 q=1.45) is included in
+  `combinedCoreMask`; chunk routing uses the actual rotated ridge rectangle (`combinedRidgeCoreIntersects` /
+  `ridgeAt`, priority below plateau footprint and Tundra ridges). Ridges keep full height/dark rock inside their core,
+  and surface override skips `coreMask >= 0.99`. `VolcanoFeatureStats` standalone maxRidge ~31-38; combined maxRidge
+  31.6 at the near-origin probe.
 - **Cooled flow ridges:** lowland `FlowSite` on `FLOW_CELL = 96` (chance 0.42, jitter ±24, length 32..68, 17
   samples, half-width 1.7..2.9, height 1.3..2.6) plus 3..5 outward flows per volcano site (15 samples, starts at
   `0.30..0.50 * radius`, ends at `0.95..1.13 * radius`, half-width 1.8..3.0, height 1.8..3.4, curved; built for all
@@ -1401,37 +1425,43 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   `BiomeBorderField.volcanoIndex`; `VolcanoField.baseHeight` returns the combined height when `borderGrid>0`;
   `CombinedSonariaChunkGenerator` routes `extinct_volcano` chunks (terrain, `getBaseColumn`, `getOrigin`), includes
   `VolcanoField` in surface override, skips the shared `RiverCarver` and sets `RiverField` density 0 (arch base as
-  river terrain callback) in the volcano biome. **Core-mask design:** combined sites are accepted when the cell
-  centre is in either the low-frequency or the full jagged `extinct_volcano` biome; `CombinedTerrainHeight` computes
-  `wv = 1-(1-w[3])^6`, `coreMask = VolcanoField.combinedCoreMask(seed,x,z)` and uses `eff = max(wv, coreMask)` with
-  `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only). `coreMask` is the maximum of accepted
-  site cores (`radius*1.30 + 8` full, smooth fade over `+ radius*0.35 + 8`) and ridge masks
-  (`RidgeSite.maskAt`: extended ellipse `halfLen+6`, `halfWid+7`, fade to `q=1.45`); `combinedCoreIntersects`
-  includes both, and chunks overlapping either route to the Volcano delegate (cached; priority before Tundra ridge /
-  other delegates in `buildTerrain` and `getBaseColumn`); `applyBorderSurfaceOverride` skips columns with
-  `combinedCoreMask >= 0.99` so cones and ridges keep dark volcanic rock at biome borders. Combined lowland features
-  no longer require full weight: spires are un-gated, ridges are accepted by low/full biome and use the masks above,
-  flows/ponds require only the volcano low-biome centre (pond heights from combined terrain), site flank spires/site
-  flows stay in the routed core. `VolcanoChunkGenerator.getOrigin` uses the same `borderGrid`.
-  **Border noise + feature scatter:** `BiomeBorderField.climateA/climateB/climateWithGradient` gain two extra fine
-  octaves (`FREQ8 = 1/2.2`, `WEIGHT8 = 0.0024`; `FREQ9 = 1/1.3`, `WEIGHT9 = 0.0010`) while the 4-octave low-frequency
-  blend weights stay unchanged, roughening biome contours (smooth-vs-quart mismatch ~0.67% on a 1200x1200 origin map);
-  combined volcano chunks are decorated after surface override (`decorateSurface(... borderMode=false)`), and foreign
-  chunks whose smooth columns include volcano surface patches get a borderMode scatter pass using `volcanoHint`
-  (2-block dilation around those columns; 5.5% column chance) so ragged border patches also carry dark boulders,
-  basalt stubs, magma outcrops, obsidian shards and occasional dead bushes instead of looking bare.
-  **Density tuning + verification (seed 16):** `BiomeBorderField` uses `VOLCANO_CENTER_RADIUS=0.66` (others 0.58),
-  shrinking the volcano climate wedge to 10.2% global share (~14.7% in the ±3k origin window; Layered Plateau grows
-  to 18.0% global / ~20.0% near origin, Arch 22.0%), and `VolcanoField.computeVolcano` chance is 0.86 standalone vs
-  0.46 combined: 60 accepted combined sites in ±16 cells (5.5%) vs 180 before, nearest at `(-929,-917)` (r98,
-  rimTop=152). Combined site `(-929,-917)` `VolcanoHollowProbe` all hull samples intact (missing=0),
-  `VolcanoEntranceProbe` 1/1 open blocked=0 maxStep=0.5, `VolcanoProbe 16 -929 -917 170 512`: lava=258, water=1219
-  (interior=1113), hollow=11.2%, spires=1.0%, all leak counters 0, extras slabs=167 stalactites=40 glowSpots=42;
-  standalone site `(176,176)` `VolcanoProbe 16 176 176 170 0`: lava=311, water=1413 (interior=1089), hollow=11.7%,
-  spires=1.1%, leaks 0, extras slabs=24 stalactites=38 glowSpots=42. `VolcanoRampWalkProbe 0/512` 0 bad pairs
-  maxStep=0.50; `VolcanoWalkReachProbe` 99.9%+ elevated terrace columns reachable; `CombinedSwampProbe 16 -180 600
-  320` reports 0 leaks, swampChunks=299, water 13.1%. Combined nearest plateau `(83,248)` (r56, top 114) and
-  foreign-route chunk `(-1,24)` produce the expected sandstone/red_sandstone blocks in the combined smoke below.
+  river terrain callback) in the volcano biome. **Smaller smarter core mask + split routing:** combined sites are
+  accepted when the cell centre is in either the low-frequency or the full jagged `extinct_volcano` biome;
+  `CombinedTerrainHeight` computes `wv = 1-(1-w[3])^6`, `coreMask = VolcanoField.combinedCoreMask(seed,x,z)` and
+  uses `eff = max(wv, coreMask)` with `VolcanoField.combinedRawHeight` (combined-accepted sites + ridges only).
+  `coreMask` is now 1 only inside the actual organic cone footprint (`site.localD<=1.0`) plus narrow entrance-tunnel
+  mouth strips, fading to 0 over `CORE_FADE_BLOCKS = 14` blocks outside (no old `radius*1.30+8` circle / `+0.35r+8`
+  ring); `RidgeSite.maskAt` is ellipse `halfLen+3`/`halfWid+3` fade to `q=1.35`. Seed16 site `(-929,-917)` r98
+  `VolcanoCoreShapeProbe`: fullMask 37202 cols vs old 57311 (0.65x), anyMask 49408 vs old outer 98645 (0.50x),
+  every cone column has full mask and `missingCone=0`. **Routing** uses actual features via cached
+  `combinedSiteCoreIntersects` (cone outline sampling + exact edge refine, entrance `floorAir` cells, flow path
+  grids, flank-spire footprint circles) and `combinedRidgeCoreIntersects` (actual rotated ridge rectangle `ridgeAt`);
+  priority in `buildTerrain`/`getBaseColumn`: volcano site core > Tundra ridge > plateau footprint > volcano ridge core
+  > low-biome route. `applyBorderSurfaceOverride` skips columns with `combinedCoreMask >= 0.99`; core-routed foreign
+  low-biome chunks call `decorateSurface(... borderMode=false, volcanoHint=coreMask>0.02)` so volcanic boulders only
+  cover the actual cone/ridge core, not neighbor terrain. Combined lowland features no longer require full weight:
+  spires are un-gated, ridges are accepted by low/full biome and use the masks above, flows/ponds require only the
+  volcano low-biome centre (pond heights from combined terrain), site flank spires/site flows stay in the routed core.
+  `VolcanoChunkGenerator.getOrigin` uses the same `borderGrid`.
+  **Stronger border noise + feature scatter:** full-climate octaves 5..9 weights were raised from
+  `.016/.009/.006/.0024/.0010` to `.030/.024/.018/.010/.004` (`FREQ5..9 = 1/17,1/8,1/4,1/2.2,1/1.3`) while the
+  4-octave low-frequency blend weights stay unchanged; smooth-vs-quart mismatch rises from ~0.67% to ~1.40% on a
+  1200x1200 origin map and `BorderNoise6Preview` shows visibly ragged borders with bays/fingers. Combined volcano
+  chunks are decorated after surface override (`decorateSurface(... borderMode=false)`), and foreign chunks whose
+  smooth columns include volcano surface patches get a borderMode scatter pass using `volcanoHint` (2-block dilation
+  around those columns; 5.5% column chance). **Density tuning + verification (seed 16):** `BiomeBorderField` uses
+  `VOLCANO_CENTER_RADIUS=0.66` (others 0.58), shrinking the volcano climate wedge to 10.2% global share (~14.7% in
+  the ±3k origin window; Layered Plateau grows to 18.0% global / ~20.0% near origin, Arch 22.0%), and
+  `VolcanoField.computeVolcano` chance is 0.86 standalone vs 0.46 combined: 64 accepted combined sites in ±16 cells
+  (5.9%) vs 180 before, nearest at `(-929,-917)` (r98, rimTop=152). Combined site `(-929,-917)` `VolcanoHollowProbe`
+  all hull samples intact (missing=0), `VolcanoEntranceProbe` 1/1 open blocked=0 maxStep=0.5, `VolcanoProbe
+  16 -929 -917 170 512`: lava=258, water=1219 (interior=1113), hollow=11.2%, spires=1.0%, all leak counters 0, extras
+  slabs=167 stalactites=40 glowSpots=42; standalone site `(176,176)` `VolcanoProbe 16 176 176 170 0`: lava=311,
+  water=1413 (interior=1089), hollow=11.7%, spires=1.1%, leaks 0, extras slabs=24 stalactites=38 glowSpots=42.
+  `VolcanoRampWalkProbe 0/512` 0 bad pairs maxStep=0.50; `VolcanoWalkReachProbe` 99.9%+ elevated terrace columns
+  reachable; `CombinedSwampProbe 16 -180 600 320` reports 0 leaks, swampChunks=299, water 13.1%. Combined nearest
+  plateau `(83,248)` (r56, top 114) and foreign-route chunk `(-1,24)` produce the expected
+  sandstone/red_sandstone blocks in the combined smoke below (re-run after core/noise changes: all `PROBE_OK`).
 
 - **Command:** `/sonaria worldgen volcano [cellRadius]` (default 8 volcano cells, 380-block cells) uses
   `VolcanoField(seed, borderGrid)` where `borderGrid` is 512 only for `CombinedSonariaChunkGenerator` and 0 for
@@ -1451,12 +1481,15 @@ terrace-desert silhouette and a Tundra-like massif; vanilla blocks only, no terr
   (feature density and biome/weight coverage), `VolcanoRouteProbe` (foreign-low-biome core chunk samples),
   `VolcanoBlockSamples` (sample coordinates for server block assertions), `VolcanoRampWalkProbe` (exact interior
   ramp corridor adjacent-column step check incl. arc ramps), `VolcanoWalkReachProbe <borderGrid>` (step <=0.5
-  flood-fill from base floor to every elevated terrace/mound/arc), `VolcanoArcWalkProbe`, `VolcanoRampAccessProbe`,
+  flood-fill from base floor to every elevated terrace/mound/arc), `VolcanoCoreShapeProbe <seed>` (organic core mask
+  area/coverage + route-only chunk stats), `VolcanoArcWalkProbe`, `VolcanoRampAccessProbe`,
   `VolcanoDecorSampleProbe` (surface decor/ramp-slab coordinates for smoke assertions), `VolcanoTreeProbe` and
   `TreeSmokeFind <borderGrid> <cx> <cz> <half>` (actual trunk-cell air incl. bend), `SpireVarietyProbe <borderGrid>`
   (family/kind/width stats), `BorderNoise6Preview` (9-octave biome contour map, smooth-vs-quart mismatch),
   `BiomeDistributionProbe <seed> <half>` (biome share + plateau/volcano acceptance counts),
   `CombinedPlateauProbe <seed>` / `PlateauSmokeInfo <seed>` (accepted plateau nearest/high point/foreign route chunk),
+  `PlateauRouteCoverageProbe <seed>` (every actual terrace chunk is routed to layered), `PlateauConflictProbe <seed>`
+  (no accepted plateau chunks conflict with higher-priority routes), `PlateauRejectProbe <seed>` (overlap filter stats),
   `VolcanoTunnelWeights`, `FindVolcano`, `VolcanoRegionMap`, `VolcanoCellProbe`, `VolcanoSpotProbe`,
   `VolcanoHollowDetail`, `VolcanoCoreProbe`.
   Remember to set all six indices in these tools:

@@ -26,11 +26,11 @@ public final class BiomeBorderField {
     private static final double WEIGHT2 = 0.2318624;
     private static final double WEIGHT3 = 0.11292;
     private static final double WEIGHT4 = 0.028;
-    private static final double WEIGHT5 = 0.016;
-    private static final double WEIGHT6 = 0.009;
-    private static final double WEIGHT7 = 0.006;
-    private static final double WEIGHT8 = 0.0024;
-    private static final double WEIGHT9 = 0.0010;
+    private static final double WEIGHT5 = 0.030;
+    private static final double WEIGHT6 = 0.024;
+    private static final double WEIGHT7 = 0.018;
+    private static final double WEIGHT8 = 0.010;
+    private static final double WEIGHT9 = 0.004;
     private static final double CENTER_RADIUS = 0.58;
     private static final double VOLCANO_CENTER_RADIUS = 0.66;
     private static final double CENTER_ROTATION = 0.65;

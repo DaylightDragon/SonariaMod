@@ -106,18 +106,24 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (`OASIS_NOISE_SPUR_CHANCE=0.33`) one-sided curved anchor rib plus flattened anisotropic 3D noise sheets (two
   crossing families, y frequency 1.9..2.6x, broad horizontal/vertically thin plates, tapering over the water).
   Remaining ~12% plain. `/sonaria worldgen oasis` views across rockwork when present and reports arch vs spur.
-- Biome borders in combined `all_biomes` world are seamless: delegates get `borderGrid=512`; Arch drops
+- Biome borders in combined `all_biomes` world are seamless: delegates get `borderGrid=512`; low-frequency terrain
+  blend uses 4 octaves while full biome/surface contour adds stronger 17/8/4/2.2/1.3-block octaves (weights
+  0.030/0.024/0.018/0.010/0.004; see boundaries below). Arch drops
   `!Formation.ordinaryRelief` within 12 blocks of a region border. Layered Plateau combined acceptance no longer
   rejects bbox border overlaps (that left only 3 of 738 raw plateau cells in ±16 cells): `computeSite` accepts a site
   when its centre is in the low-frequency OR full jagged Layered Plateau biome (`BiomeBorderField.layeredIndex`), and
   `CombinedSonariaChunkGenerator` routes every chunk intersecting an accepted site's lobe footprint circles or rim
   tunnel bounds (`LayeredPlateauField.intersectsFootprint`) to the layered delegate so plateaus/tunnels are never cut
-  at chunk walls (priority volcano core > tundra ridge > plateau footprint > low-biome route; `delegatePath` is
-  `layered_plateau_desert` for routed chunks). Border surface override skips repainting columns that are plateau
+  at chunk walls (priority volcano site core > tundra ridge > plateau footprint > volcano ridge core > low-biome
+  route; `delegatePath` is `layered_plateau_desert` for routed chunks). Plateau acceptance also rejects a site when
+  its own footprint chunks touch a higher-priority volcano site core or Tundra ridge (`overlapsCombinedStructures`),
+  so those rare overlaps never slice a plateau; seed16 ±16 cells then accepts 144/738 raw sites (19.5%; nearest
+  `(83,248)` r56 unchanged). Border surface override skips repainting columns that are plateau
   terraces (`fields.layered().planColumn(...).terrace()`) so straddling mesas keep sandstone; other lowland columns
-  still follow the smooth local palette. `LayeredPlateauField(seed,512)` seed16 ±16 cells accepts 155/738 raw sites
-  (nearest `(83,248)` r56); `SonariaCommands` plateau/tunnel/waterfall commands build the field with borderGrid 512
-  in combined worlds so they teleport to real accepted sites. Standalone presets use `borderGrid=0` (all raw sites).
+  still follow the smooth local palette. `LayeredPlateauChunkGenerator` caches its `LayeredPlateauField` per seed
+  (also in `getBaseColumn`) instead of rebuilding all site caches per chunk; `SonariaCommands` plateau/tunnel/
+  waterfall commands build the field with borderGrid 512 in combined worlds so they teleport to real accepted sites.
+  Standalone presets use `borderGrid=0` (all raw sites).
   Tall thin formations were verified not to be chunk-border clipping (`FormationBoundsProbe` margins ample 58<132 etc.).
 - `neoforge/worldgen/LayeredPlateauChunkGenerator.java` (codec `sonariaworld:layered_plateau_desert`), biome
   `layered_plateau_desert.json`, preset `layered_plateau_desert.json`, lang entries, normal preset tag, and commands
@@ -129,9 +135,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   so resolving in the constructor breaks integrated-server world creation). Biome layout is the climate-space
   `BiomeBorderField` layout (see below); `AllModBiomesBiomeSource` also stores indices for redwoods/tundra/swamp/
   volcano/layered. `CombinedSonariaChunkGenerator` (`sonariaworld:all_biomes`) routes each chunk / `getBaseColumn`:
-  accepted volcano core > tundra ridge > accepted plateau footprint > low-frequency biome
-  (`tundra`/`extinct_volcano`/`layered_plateau_desert`/`redwoods`/`swamp`), with `arch_desert` and unknown future
-  biomes falling back to Arch generator; `WorldgenRegistry` registers `BIOME_SOURCES`; both existing generators expose
+  accepted volcano cone/site core > tundra ridge > accepted plateau footprint > volcano mini-ridge core >
+  low-frequency biome (`tundra`/`extinct_volcano`/`layered_plateau_desert`/`redwoods`/`swamp`), with `arch_desert` and
+  unknown future biomes falling back to Arch generator; `WorldgenRegistry` registers `BIOME_SOURCES`; both existing generators expose
   package-private static `buildChunk`.
   `normal.json` replaces the tag with order `all_biomes`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
   `layered_plateau_desert`, `arch_desert`,
@@ -366,16 +372,26 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   and teleports to entrance mouth. Combined: 4th weight `out[3]`, 6 sorted indices (volcano=1, layered=2), and
   `BiomeBorderField` places the volcano climate centre at radius `0.66` (others 0.58) so its biome share drops to
   ~10.2% globally (~14.7% near origin; plateau gains to ~18-20%) instead of 15.85% (~20.5% near origin). In 33x33
-  volcano cells around origin seed16: 60 accepted combined sites (5.5%) vs 180 before (old 0.86 chance / old biome
-  share). `CombinedTerrainHeight` uses `eff=max(wv, coreMask)` with `wv=1-(1-w[3])^6`, `coreMask =
-  VolcanoField.combinedCoreMask(seed,x,z)` combining accepted site circles (`radius*1.30+8`, fade `+radius*0.35+8`)
-  and ridge masks (`RidgeSite.maskAt`: ellipse `halfLen+6`/`halfWid+7`, fade q=1.45), plus
-  `VolcanoField.combinedRawHeight` (combined-accepted sites/ridges only); sites accepted when centre is in
-  low-frequency OR full jagged `extinct_volcano`; chunks intersecting site/ridge cores route to Volcano delegate via
-  cached `combinedCoreIntersects` (priority before Tundra ridge / plateau footprint / low-biome routes); surface
-  override skips core columns (mask>=.99) and non-volcano mixed chunks near volcano patches get `volcanoHint`
-  borderMode decor. `BiomeBorderField` full climate has 9 octaves (FREQ8=1/2.2 w=.0024, FREQ9=1/1.3 w=.0010; low
-  4-octave blend weights unchanged; smooth-vs-quart mismatch ~0.67%). Lowland spires un-gated; ridges accepted by
+  volcano cells around origin seed16: 64 accepted combined sites (5.9%) vs 180 before (old 0.86 chance / old biome
+  share; stronger jagged full-biome noise shifts a few border cell centres into the union). `CombinedTerrainHeight`
+  uses `eff=max(wv, coreMask)` with `wv=1-(1-w[3])^6`; **smaller organic core mask** (2026-12-29): `coreMaskAt` is 1
+  only inside the actual polar cone footprint `localD<=1.0` plus narrow entrance-tunnel strips, then fades over only
+  `CORE_FADE_BLOCKS=14` real blocks outside the outline (no 1.30r+8 full circle / 1.65r+16 ring). Seed16 site
+  `(-929,-917)` r98: fullMask columns 37202 vs old circle 57311 (0.65x), any-mask 49408 vs old outer 98645 (0.50x).
+  `RidgeSite.maskAt` shrunk to ellipse `halfLen+3`/`halfWid+3` fade to q=1.35 (was +6/+7, q=1.45). Chunk routing
+  uses real features: `siteCoreIntersects` checks cone outline (coarse 5x5 + exact refine near edge), actual tunnel
+  floorAir cells, flow grids and flank-spire footprint circles; `ridgeCoreIntersects` tests actual rotated ridge
+  rectangle (`ridgeAt`) with coarse/exact refine. Public static helpers: `combinedSiteCoreIntersects`,
+  `combinedRidgeCoreIntersects`, `combinedCoreIntersects` (OR). Chunk priority: volcano site core > Tundra ridge >
+  plateau footprint > volcano ridge core > low-biome. Sites accepted when centre in low-frequency OR full jagged
+  `extinct_volcano`; `VolcanoChunkGenerator.decorateSurface` on core-routed foreign low-biome chunks restricts decor
+  to `coreMask>0.02` columns (`volcanoHint` mask in non-border mode) so no volcanic boulders scatter across neighbor
+  terrain. Surface override skips core columns (mask>=.99) and non-volcano mixed chunks near volcano patches get
+  `volcanoHint` borderMode decor. **Stronger border noise:** `BiomeBorderField` full-climate octaves 5..9 weights
+  raised from .016/.009/.006/.0024/.0010 to **.030/.024/.018/.010/.004** (FREQ 1/17,1/8,1/4,1/2.2,1/1.3; low
+  4-octave weights and `lowSpecialWeights` terrain blending unchanged); seed16 smooth-vs-quart mismatch rises from
+  ~0.67% to **1.40%**, biome shares stay ~same (arch 21.98, volcano 10.22, plateau 18.04, redwoods 16.65, swamp
+  15.48, tundra 17.63%); border map visibly ragged with bays/fingers. Lowland spires un-gated; ridges accepted by
   low/full biome and masked/routed; flows/ponds need volcano low-biome centre; site flank spires/flows stay in routed
   core. Seed16 combined nearest site `(-929,-917)` (r98): `VolcanoHollowProbe` all hull samples intact missing=0,
   `VolcanoEntranceProbe` 1/1 open blocked=0 maxStep 0.5, `VolcanoProbe` centered there half170: lava=258, water=1219
@@ -386,7 +402,8 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `VolcanoHollowProbe`, `VolcanoRampWalkProbe`, `VolcanoWalkReachProbe`, `VolcanoArcWalkProbe`, `VolcanoCombinedSites`,
   `VolcanoWeightStats`, `VolcanoFeatureStats`, `VolcanoCoverageStats`, `VolcanoRouteProbe`, `VolcanoBlockSamples`,
   `VolcanoTreeProbe`, `TreeSmokeFind`, `SpireVarietyProbe`, `VolcanoDecorSampleProbe`, `VolcanoInspect`,
-  `CombinedPlateauProbe`, `BiomeDistributionProbe`, `PlateauSmokeInfo`. Smoke-tested dedicated server standalone
+  `VolcanoCoreShapeProbe`, `CombinedPlateauProbe`, `PlateauRouteCoverageProbe`, `PlateauConflictProbe`,
+  `PlateauRejectProbe`, `BiomeDistributionProbe`, `PlateauSmokeInfo`. Smoke-tested dedicated server standalone
   `sonariaworld\:extinct_volcano` and combined `sonariaworld\:all_biomes` (seed16): combined forceloaded site
   `(-929,-917)` assertions all `PROBE_OK` for lava `(-939,145,-919)`, hollow air `(-1003,96,-925)`, interior water
   `(-1003,79,-916)`, calcite `(-895,145,-902)` / dripstone `(-895,144,-902)`, glowstone `(-933,135,-921)`, mangrove log
@@ -442,7 +459,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   solid roof blocks, only replaces ceiling rock under air).
 - Combined biome layout is vanilla-like climate-space, not a grid: `BiomeBorderField` uses nine climate-noise
   octaves (`FREQ1=1/680`, `FREQ2=1/230`, `FREQ3=1/64`, `FREQ4=1/34`, `FREQ5=1/17`, `FREQ6=1/8`, `FREQ7=1/4`,
-  `FREQ8=1/2.2`, `FREQ9=1/1.3`, weights 0.5962176/0.2318624/0.11292/0.028/0.016/0.009/0.006 + 0.0024/0.0010;
+  `FREQ8=1/2.2`, `FREQ9=1/1.3`, weights 0.5962176/0.2318624/0.11292/0.028 + boosted fine octaves 0.030/0.024/0.018/0.010/0.004;
   broad 230/680 regions, 64/34-block ragged lobes and multi-scale 17/8/4/2.2/1.3-block fine
   notches/hooks/tendrils along the edge; low-frequency blend weights still use only the first four octaves);
   each loaded mod biome gets a centre on a radius-0.58 circle and the nearest
@@ -490,8 +507,8 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `SwampChunkGenerator(..., borderGrid=512, applyRivers=false)`, and `extinct_volcano` ->
   `VolcanoChunkGenerator(..., borderGrid=512)` with shared `RiverCarver` skipped and volcano river density 0;
   Layered Plateau chunks (including chunks routed by `LayeredPlateauField.intersectsFootprint` because they
-  intersect accepted plateau lobes/tunnels) use `LayeredPlateauChunkGenerator(..., borderGrid=512)`, with priority
-  volcano core > tundra ridge > plateau footprint > low-biome route;
+  intersect accepted plateau lobes/tunnels) use `LayeredPlateauChunkGenerator(..., borderGrid=512, cached field per
+  seed)`, with priority volcano site core > tundra ridge > plateau footprint > volcano ridge core > low-biome route;
   `normal.json` preset order: `all_biomes`, `extinct_volcano`, `swamp`, `tundra`, `redwoods`,
   `layered_plateau_desert`, `arch_desert`, then vanilla.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile

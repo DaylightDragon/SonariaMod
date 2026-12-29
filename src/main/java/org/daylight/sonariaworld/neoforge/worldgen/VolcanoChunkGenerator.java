@@ -382,6 +382,21 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
             if (!any) {
                 return;
             }
+        } else if (volcanoHint != null) {
+            // Core-routed volcano chunk inside a foreign low-biome: decorate only the actual cone/ridge footprint.
+            nearVolcano = volcanoHint;
+            boolean any = false;
+            for (int lx = 0; lx < 16 && !any; lx++) {
+                for (int lz = 0; lz < 16; lz++) {
+                    if (volcanoHint[lx][lz]) {
+                        any = true;
+                        break;
+                    }
+                }
+            }
+            if (!any) {
+                return;
+            }
         }
         for (LevelChunkSection section : sections) {
             section.acquire();
@@ -392,7 +407,7 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
             int scanBottom = Math.max(chunk.getMinY() + 2, VolcanoField.MIN_Y + 2);
             for (int lx = 0; lx < 16; lx++) {
                 for (int lz = 0; lz < 16; lz++) {
-                    if (borderMode && !nearVolcano[lx][lz]) {
+                    if (nearVolcano != null && !nearVolcano[lx][lz]) {
                         continue;
                     }
                     int wx = minX + lx;
@@ -457,7 +472,8 @@ public final class VolcanoChunkGenerator extends ChunkGenerator {
                                 int dx = hash01(seed, wx, wz, 0x4411L) < 0.5 ? 1 : 0;
                                 int dz = dx == 0 ? 1 : 0;
                                 int nlx = lx + dx, nlz = lz + dz;
-                                if (nlx < 16 && nlz < 16 && !occupied[nlx * 16 + nlz]) {
+                                if (nlx < 16 && nlz < 16 && !occupied[nlx * 16 + nlz]
+                                    && (nearVolcano == null || nearVolcano[nlx][nlz])) {
                                     int nwx = minX + nlx, nwz = minZ + nlz;
                                     int ntopY = -1;
                                     for (int y = scanTop; y >= scanBottom; y--) {

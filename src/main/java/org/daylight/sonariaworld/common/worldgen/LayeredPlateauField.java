@@ -299,7 +299,76 @@ public final class LayeredPlateauField {
         Lobe[] used = new Lobe[1 + satCount];
         System.arraycopy(lobes, 0, used, 0, used.length);
         RimTunnel[] tunnels = createRimTunnels(lobes[0], radius, rng);
-        return new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
+        PlateauSite site = new PlateauSite(cellX, cellZ, centerX, centerZ, radius, aspect, yaw, levels, step, baseY, used, tunnels);
+        if (this.borderGrid > 0 && this.overlapsCombinedStructures(site)) {
+            return null; // never place a plateau where a higher-priority volcano core or Tundra ridge would slice it
+        }
+        return site;
+    }
+
+    /**
+     * Keeps accepted plateaus clear of higher-priority combined-world structures (volcano cones/ridges/flows and
+     * Tundra ridge mountains) whose chunks route to their own delegates before the plateau footprint route; otherwise
+     * those chunks would cut the plateau along its border.
+     */
+    private boolean overlapsCombinedStructures(PlateauSite site) {
+        double minX = site.centerX - site.reach;
+        double maxX = site.centerX + site.reach;
+        double minZ = site.centerZ - site.reach;
+        double maxZ = site.centerZ + site.reach;
+        for (RimTunnel tunnel : site.rimTunnels) {
+            minX = Math.min(minX, tunnel.minX());
+            maxX = Math.max(maxX, tunnel.maxX());
+            minZ = Math.min(minZ, tunnel.minZ());
+            maxZ = Math.max(maxZ, tunnel.maxZ());
+        }
+        int x0 = (int) Math.floor(minX) - 2;
+        int z0 = (int) Math.floor(minZ) - 2;
+        int x1 = (int) Math.ceil(maxX) + 2;
+        int z1 = (int) Math.ceil(maxZ) + 2;
+        // Cheap prefilter over the whole footprint: most plateaus never touch a higher-priority structure.
+        if (!VolcanoField.combinedSiteCoreIntersects(this.seed, x0, z0, x1, z1)
+            && !TundraField.combinedRidgeZoneNear(this.seed, x0, z0, x1, z1)) {
+            return false;
+        }
+        int chx0 = Math.floorDiv(x0, 16);
+        int chx1 = Math.floorDiv(x1, 16);
+        int chz0 = Math.floorDiv(z0, 16);
+        int chz1 = Math.floorDiv(z1, 16);
+        for (int chx = chx0; chx <= chx1; chx++) {
+            for (int chz = chz0; chz <= chz1; chz++) {
+                int cx0 = chx * 16;
+                int cz0 = chz * 16;
+                int cx1 = cx0 + 15;
+                int cz1 = cz0 + 15;
+                if (!siteFootprintTouchesChunk(site, cx0, cz0, cx1, cz1)) {
+                    continue;
+                }
+                if (VolcanoField.combinedSiteCoreIntersects(this.seed, cx0, cz0, cx1, cz1)
+                    || TundraField.combinedRidgeBlocks(this.seed, cx0, cz0, cx1, cz1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean siteFootprintTouchesChunk(PlateauSite site, int minX, int minZ, int maxX, int maxZ) {
+        for (Lobe lobe : site.lobes) {
+            double lobeReach = lobe.radius * Math.max(1.0, lobe.aspect) * 1.42 + WARP_AMPLITUDE + 4.0;
+            double dx = Math.max(0.0, Math.max(minX - lobe.centerX, lobe.centerX - (maxX + 1.0)));
+            double dz = Math.max(0.0, Math.max(minZ - lobe.centerZ, lobe.centerZ - (maxZ + 1.0)));
+            if (dx * dx + dz * dz <= lobeReach * lobeReach) {
+                return true;
+            }
+        }
+        for (RimTunnel tunnel : site.rimTunnels) {
+            if (tunnel.maxX() >= minX && tunnel.minX() <= maxX + 1.0
+                && tunnel.maxZ() >= minZ && tunnel.minZ() <= maxZ + 1.0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

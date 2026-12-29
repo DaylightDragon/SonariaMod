@@ -74,9 +74,10 @@ public final class VolcanoField {
     /** Matches AllModBiomesBiomeSource.REGION_BLOCKS used by the combined world generator. */
     private static final int COMBINED_REGION_BLOCKS = 512;
     /** Core raw-weight footprint around a volcano site (hollow, roof, entrances, flank spires): 1 inside, fades out. */
-    private static final double CORE_FULL_RADIUS_FACTOR = 1.30;
-    private static final double CORE_FADE_EXTRA_FACTOR = 0.35;
-    private static final double CORE_MARGIN = 8.0;
+    /** Horizontal distance outside the organic cone footprint over which the forced raw core fades to global terrain. */
+    private static final double CORE_FADE_BLOCKS = 14.0;
+    /** Small safety margin used when testing whether a chunk touches the analytic cone footprint. */
+    private static final double CORE_ROUTE_MARGIN = 0.015;
 
     private final long seed;
     private final int borderGrid;
@@ -116,17 +117,28 @@ public final class VolcanoField {
     }
 
     /**
-     * 1.0 across the whole dense volcano core (hollow, roof seal, crater, entrance tunnels and flank spires) and a
-     * smooth fade to 0 outside it. Combined terrain height uses max(smooth blend weight, core mask) so accepted
-     * combined volcano cores always keep exact raw analytic heights even near the smooth biome border.
+     * 1.0 across the actual organic volcano cone footprint (plus its narrow entrance tunnel strips) and a short
+     * smooth fade to 0 just outside it (CORE_FADE_BLOCKS). Combined terrain height uses max(smooth blend weight, core
+     * mask) so accepted combined volcano cones keep exact raw analytic heights near a biome border without forcing a
+     * wide circular volcanic ring into the neighbouring biome.
      */
     public static double combinedCoreMask(long seed, int x, int z) {
         return combinedSampler(seed).coreMaskAt(x, z);
     }
 
-    /** True if any accepted combined volcano core overlaps the given inclusive block box. */
+    /** True if any accepted combined volcano core (site cones and mini-ridges) overlaps the given block box. */
     public static boolean combinedCoreIntersects(long seed, int minX, int minZ, int maxX, int maxZ) {
         return combinedSampler(seed).coreIntersects(minX, minZ, maxX, maxZ);
+    }
+
+    /** True if an accepted combined volcano cone (incl. hollow, tunnels, flank spires, site flows) touches the box. */
+    public static boolean combinedSiteCoreIntersects(long seed, int minX, int minZ, int maxX, int maxZ) {
+        return combinedSampler(seed).siteCoreIntersects(minX, minZ, maxX, maxZ);
+    }
+
+    /** True if an accepted combined volcano mini-ridge footprint touches the box. */
+    public static boolean combinedRidgeCoreIntersects(long seed, int minX, int minZ, int maxX, int maxZ) {
+        return combinedSampler(seed).ridgeCoreIntersects(minX, minZ, maxX, maxZ);
     }
 
     private double coreMaskAt(int x, int z) {
@@ -144,20 +156,33 @@ public final class VolcanoField {
                 if (s == null) {
                     continue;
                 }
-                double full = s.radius * CORE_FULL_RADIUS_FACTOR + CORE_MARGIN;
-                double outer = full + s.radius * CORE_FADE_EXTRA_FACTOR + CORE_MARGIN;
                 double dx = px - s.centerX;
                 double dz = pz - s.centerZ;
-                double dist2 = dx * dx + dz * dz;
-                if (dist2 >= outer * outer) {
+                double quickR = s.radius * 1.22 + CORE_FADE_BLOCKS + 4.0;
+                if (dx * dx + dz * dz > quickR * quickR) {
                     continue;
                 }
-                double dist = Math.sqrt(dist2);
-                double mask = dist <= full ? 1.0 : 1.0 - smoothstep(full, outer, dist);
-                if (mask > best) {
-                    best = mask;
-                    if (best >= 1.0) {
+                double d = s.localD(x, z);
+                if (d <= 1.0) {
+                    return 1.0;
+                }
+                // keep only the narrow entrance-tunnel mouth strip on exact raw lowland level; no broad circle
+                for (EntranceTunnel en : s.entrances) {
+                    if (en == null) {
+                        continue;
+                    }
+                    int ix = x - en.gridMinX;
+                    int iz = z - en.gridMinZ;
+                    if (ix >= 0 && iz >= 0 && ix < en.gridW && iz < en.gridH
+                        && en.floorAir[ix * en.gridH + iz] >= 0) {
                         return 1.0;
+                    }
+                }
+                double outer = 1.0 + CORE_FADE_BLOCKS / s.radius;
+                if (d < outer) {
+                    double mask = 1.0 - smoothstep(1.0, outer, d);
+                    if (mask > best) {
+                        best = mask;
                     }
                 }
             }
@@ -182,11 +207,72 @@ public final class VolcanoField {
         return best;
     }
 
+    /** True if any real feature of the site touches the inclusive chunk box (no broad circular safe radius). */
+    private boolean siteFeaturesTouchChunk(VolcanoSite s, int minX, int minZ, int maxX, int maxZ) {
+        // (note: localD works on block coordinates and internally adds the 0.5 centre offset)
+        // organic cone footprint (sample coarse first, refine near the outline so no sliver is missed)
+        double minD = Double.MAX_VALUE;
+        for (int i = 0; i <= 4; i++) {
+            int x = minX + (int) Math.round(i * 15.0 / 4.0);
+            for (int j = 0; j <= 4; j++) {
+                int z = minZ + (int) Math.round(j * 15.0 / 4.0);
+                minD = Math.min(minD, s.localD(x, z));
+            }
+        }
+        if (minD <= 1.0 + CORE_ROUTE_MARGIN) {
+            return true;
+        }
+        if (minD <= 1.20) {
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (s.localD(x, z) <= 1.0 + CORE_ROUTE_MARGIN) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (EntranceTunnel en : s.entrances) {
+            if (en == null) {
+                continue;
+            }
+            int x0 = Math.max(minX, en.gridMinX);
+            int x1 = Math.min(maxX, en.gridMinX + en.gridW - 1);
+            int z0 = Math.max(minZ, en.gridMinZ);
+            int z1 = Math.min(maxZ, en.gridMinZ + en.gridH - 1);
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) {
+                    if (en.floorAir[(x - en.gridMinX) * en.gridH + (z - en.gridMinZ)] >= 0) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (FlowPath flow : s.flows) {
+            if (flow.touches(minX, minZ, maxX, maxZ)) {
+                return true;
+            }
+        }
+        for (SpireSite sp : s.flankSpires) {
+            double r = Math.max(sp.radiusX, sp.radiusZ) * 1.26 + 1.0;
+            double dx = Math.max(0.0, Math.max(minX + 0.5 - sp.centerX, sp.centerX - (maxX + 0.5)));
+            double dz = Math.max(0.0, Math.max(minZ + 0.5 - sp.centerZ, sp.centerZ - (maxZ + 0.5)));
+            if (dx * dx + dz * dz <= r * r) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean coreIntersects(int minX, int minZ, int maxX, int maxZ) {
+        return this.siteCoreIntersects(minX, minZ, maxX, maxZ)
+            || this.ridgeCoreIntersects(minX, minZ, maxX, maxZ);
+    }
+
+    private boolean siteCoreIntersects(int minX, int minZ, int maxX, int maxZ) {
         if (this.borderGrid <= 0) {
             return false;
         }
-        double maxPad = 110.0 * CORE_FULL_RADIUS_FACTOR + CORE_MARGIN + 4.0;
+        double maxPad = 110.0 * 1.24 + 8.0;
         long cx0 = Math.floorDiv((long) Math.floor(minX - maxPad), VOLCANO_CELL);
         long cx1 = Math.floorDiv((long) Math.ceil(maxX + maxPad), VOLCANO_CELL);
         long cz0 = Math.floorDiv((long) Math.floor(minZ - maxPad), VOLCANO_CELL);
@@ -197,17 +283,27 @@ public final class VolcanoField {
                 if (s == null) {
                     continue;
                 }
-                double full = s.radius * CORE_FULL_RADIUS_FACTOR + CORE_MARGIN;
-                double nx = clamp(s.centerX, minX, maxX + 1.0);
-                double nz = clamp(s.centerZ, minZ, maxZ + 1.0);
+                double bound = s.radius * 1.24 + 8.0;
+                double nx = clamp(s.centerX, minX + 0.5, maxX + 0.5);
+                double nz = clamp(s.centerZ, minZ + 0.5, maxZ + 0.5);
                 double dx = nx - s.centerX;
                 double dz = nz - s.centerZ;
-                if (dx * dx + dz * dz < full * full) {
+                if (dx * dx + dz * dz > bound * bound) {
+                    continue;
+                }
+                if (this.siteFeaturesTouchChunk(s, minX, minZ, maxX, maxZ)) {
                     return true;
                 }
             }
         }
-        double ridgePad = 46.0 + 12.0 + 4.0;
+        return false;
+    }
+
+    private boolean ridgeCoreIntersects(int minX, int minZ, int maxX, int maxZ) {
+        if (this.borderGrid <= 0) {
+            return false;
+        }
+        double ridgePad = 46.0 + 4.0 + 4.0;
         long rx0 = Math.floorDiv((long) Math.floor(minX - ridgePad), RIDGE_CELL);
         long rx1 = Math.floorDiv((long) Math.ceil(maxX + ridgePad), RIDGE_CELL);
         long rz0 = Math.floorDiv((long) Math.floor(minZ - ridgePad), RIDGE_CELL);
@@ -218,17 +314,55 @@ public final class VolcanoField {
                 if (r == null) {
                     continue;
                 }
-                double radius = r.halfLen + 12.0;
-                double nx = clamp(r.centerX, minX, maxX + 1.0);
-                double nz = clamp(r.centerZ, minZ, maxZ + 1.0);
+                double bound = r.halfLen + 6.0;
+                double nx = clamp(r.centerX, minX + 0.5, maxX + 0.5);
+                double nz = clamp(r.centerZ, minZ + 0.5, maxZ + 0.5);
                 double dx = nx - r.centerX;
                 double dz = nz - r.centerZ;
-                if (dx * dx + dz * dz < radius * radius) {
+                if (dx * dx + dz * dz > bound * bound) {
+                    continue;
+                }
+                if (ridgeTouchesChunk(r, minX, minZ, maxX, maxZ)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** True if the actual narrow rotated ridge footprint intersects the chunk box. */
+    private static boolean ridgeTouchesChunk(RidgeSite r, int minX, int minZ, int maxX, int maxZ) {
+        double minD = Double.MAX_VALUE;
+        for (int i = 0; i <= 4; i++) {
+            int x = minX + (int) Math.round(i * 15.0 / 4.0);
+            for (int j = 0; j <= 4; j++) {
+                int z = minZ + (int) Math.round(j * 15.0 / 4.0);
+                if (ridgeAt(r, x, z)) {
+                    return true;
+                }
+            }
+        }
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (ridgeAt(r, x, z)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean ridgeAt(RidgeSite r, int x, int z) {
+        double dx = x + 0.5 - r.centerX;
+        double dz = z + 0.5 - r.centerZ;
+        double u = (dx * r.dirX + dz * r.dirZ) / (r.halfLen + 1.0);
+        if (u <= -1.0 || u >= 1.0) {
+            return false;
+        }
+        double vWorld = -dx * r.dirZ + dz * r.dirX;
+        double spine = r.bend * (1.0 - u * u);
+        double v = (vWorld - spine) / (r.halfWid + 1.0);
+        return v > -1.0 && v < 1.0;
     }
 
     public double baseHeight(int x, int z) {
@@ -2011,13 +2145,13 @@ public final class VolcanoField {
         double maskAt(int x, int z) {
             double dx = x + 0.5 - this.centerX;
             double dz = z + 0.5 - this.centerZ;
-            double u = (dx * this.dirX + dz * this.dirZ) / (this.halfLen + 6.0);
-            double v = (-dx * this.dirZ + dz * this.dirX) / (this.halfWid + 7.0);
+            double u = (dx * this.dirX + dz * this.dirZ) / (this.halfLen + 3.0);
+            double v = (-dx * this.dirZ + dz * this.dirX) / (this.halfWid + 3.0);
             double q = Math.sqrt(u * u + v * v);
-            if (q >= 1.45) {
+            if (q >= 1.35) {
                 return 0.0;
             }
-            return q <= 1.0 ? 1.0 : 1.0 - smoothstep(1.0, 1.45, q);
+            return q <= 1.0 ? 1.0 : 1.0 - smoothstep(1.0, 1.35, q);
         }
     }
 

@@ -36,6 +36,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
@@ -60,6 +61,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
     private static final BlockState GLOWSTONE = Blocks.GLOWSTONE.defaultBlockState();
     private final int borderGrid;
+    private final ConcurrentHashMap<Long, LayeredPlateauField> fieldCache = new ConcurrentHashMap<>();
 
     public LayeredPlateauChunkGenerator(BiomeSource biomeSource) {
         this(biomeSource, 0);
@@ -133,7 +135,11 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     }
 
     ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, this.borderGrid);
+        return buildChunk(chunk, seed, this.borderGrid, this.field(seed));
+    }
+
+    LayeredPlateauField field(long seed) {
+        return this.fieldCache.computeIfAbsent(seed, s -> new LayeredPlateauField(s, this.borderGrid));
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
@@ -141,7 +147,10 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid) {
-        LayeredPlateauField field = new LayeredPlateauField(seed, borderGrid);
+        return buildChunk(chunk, seed, borderGrid, new LayeredPlateauField(seed, borderGrid));
+    }
+
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, LayeredPlateauField field) {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -495,7 +504,7 @@ public final class LayeredPlateauChunkGenerator extends ChunkGenerator {
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
         int minY = heightAccessor.getMinY();
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
-        LayeredPlateauField field = new LayeredPlateauField(randomState.seed(), this.borderGrid);
+        LayeredPlateauField field = this.field(randomState.seed());
         LayeredPlateauField.ColumnPlan plan = field.planColumn(x, z);
         List<ArchDesertField.OasisArch> arches = plan.archPlan() != null
             ? field.oasisArchesNear(x, z, x, z) : List.of();

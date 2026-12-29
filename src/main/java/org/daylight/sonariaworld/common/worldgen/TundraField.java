@@ -49,6 +49,7 @@ public final class TundraField {
     private static final long RIDGE_SALT = 0x3B1E9A71L;
     private static final long POND_SALT = 0x6C2D8E53L;
     private static final ConcurrentHashMap<Long, TundraField> RAW_SAMPLERS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, TundraField> COMBINED_ROUTE_FIELDS = new ConcurrentHashMap<>();
 
     private final long seed;
     private final int borderGrid;
@@ -73,6 +74,42 @@ public final class TundraField {
     public static double rawCombinedHeight(long seed, int x, int z) {
         TundraField field = RAW_SAMPLERS.computeIfAbsent(seed, s -> new TundraField(s, 0));
         return field.rawBaseHeight(x, z);
+    }
+
+    /** Cheap combined-world prefilter: true if any accepted Tundra ridge bounding box overlaps the given box. */
+    public static boolean combinedRidgeZoneNear(long seed, int minX, int minZ, int maxX, int maxZ) {
+        TundraField field = COMBINED_ROUTE_FIELDS.computeIfAbsent(seed, s -> new TundraField(s, 512));
+        return !field.ridgesNear(minX, minZ, maxX, maxZ).isEmpty();
+    }
+
+    /**
+     * True if a Tundra ridge would claim the given block box in the combined chunk routing rule (ridge bbox overlap
+     * AND any sample of the 5x5 grid has a positive smooth Tundra weight). Used by Layered Plateau acceptance so
+     * plateaus are not placed underneath higher-priority ridge chunks and sliced.
+     */
+    public static boolean combinedRidgeBlocks(long seed, int minX, int minZ, int maxX, int maxZ) {
+        TundraField field = COMBINED_ROUTE_FIELDS.computeIfAbsent(seed, s -> new TundraField(s, 512));
+        if (field.ridgesNear(minX, minZ, maxX, maxZ).isEmpty()) {
+            return false;
+        }
+        int count = BiomeBorderField.biomeCount();
+        int tundraIdx = BiomeBorderField.tundraIndex();
+        if (count <= 1 || tundraIdx < 0 || tundraIdx >= count) {
+            return true;
+        }
+        double[] weights = new double[4];
+        for (int ix = 0; ix < 5; ix++) {
+            double px = minX + 0.5 + ix * (maxX - minX) / 4.0;
+            for (int iz = 0; iz < 5; iz++) {
+                double pz = minZ + 0.5 + iz * (maxZ - minZ) / 4.0;
+                BiomeBorderField.lowSpecialWeights(px, pz, RedwoodsField.BORDER_WARP_FLAT,
+                    RedwoodsField.BORDER_BLEND, weights);
+                if (weights[1] > 0.0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public double baseHeight(int x, int z) {
