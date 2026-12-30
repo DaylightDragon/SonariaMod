@@ -84,7 +84,7 @@ public final class SonariaCommands {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(
             Commands.literal("sonaria")
-                .requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                // Open to all players for now (no op permission gate).
                 .executes(ctx -> showHelp(ctx.getSource()))
                 .then(Commands.literal("help").executes(ctx -> showHelp(ctx.getSource())))
                 .then(Commands.literal("species")
