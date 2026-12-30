@@ -94,13 +94,11 @@ public final class AnchorBiomeSource extends BiomeSource {
             return index;
         }
         long seed = layout.seed();
-        if (this.plainsHighlandsIndex >= 0 && PlainsSubBiomes.isHighlands(seed, x, z)) {
-            return this.plainsHighlandsIndex;
-        }
-        if (this.plainsGroveIndex >= 0 && PlainsSubBiomes.isGrove(seed, x, z)) {
-            return this.plainsGroveIndex;
-        }
-        return index;
+        return switch (PlainsSubBiomes.subtypeAt(seed, x, z)) {
+            case HIGHLANDS -> this.plainsHighlandsIndex >= 0 ? this.plainsHighlandsIndex : index;
+            case GROVE -> this.plainsGroveIndex >= 0 ? this.plainsGroveIndex : index;
+            default -> index;
+        };
     }
 
     /** Called by the chunk generator as soon as the world seed is known, rebinding the layout jitter/edge warp. */

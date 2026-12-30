@@ -939,7 +939,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `FlowerCheck 16 400` ring 752 cols/752 reachable/106 stair states; regenerated anchor smoke 20+18 = 38/38
   PROBE_OK, 0 errors. Temp probes `ChannelProbe2`, `ChannelWaterProbe`, `ChannelWidthStats`, `AnchorLandmarkProbe`,
   `VolcanoFitScan`, `FloatingAnchorProbe`, `LakeDiag`.
-- **No central sea anchor, compact floating pocket, revived rivers (latest, docs 20.15):**
+- **No central sea anchor, compact floating pocket, revived rivers (docs 20.15):**
   Removed `{Kind.SEA, 150,-260}` (former central gulf left/below Floating now land: Plains/Arch/Mountains);
   retuned `BIAS_FLOATING 9000 -> -3000`, `BIAS_MOUNTAINS 24000 -> 16000` to keep the compact Floating pocket and
   avoid Mountains swallowing it at r200. Seed16 r400 shares: sea 20.75% (inner clean sea ~7.0%, 6.8-7.6% over 8
@@ -954,5 +954,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (one dry point was inside protected forced Plains mega rock). Regenerated anchor smoke 20+18 = 38/38 PROBE_OK,
   0 errors; `FlowerCheck 16 400` ring 816/816 reachable, 106 stair states. Temp probes `RiverPointGen`, `RiverProbe`,
   `DryNaturalProbe`, `FloatingAnchorProbe2`. Existing worlds keep old dry chunks; create a new world.
+- **Plains subtypes share profile code (latest, docs 20.16):** `PlainsSubBiomes` defines `Subtype
+  {MAIN,CALM,GROVE,HIGHLANDS}`, `subtypeAt(seed,x,z)` and `StructureProfile(formationChance, megaChance,
+  formationScale, highlandClusters)`; `AnchorBiomeSource.resolvePlainsSubBiome` and `PlainsField` both consume it,
+  reusing the same terrain/formation/highland builders. Profiles: `NORMAL(.55,.55,1.0)`,
+  `ANCHOR_CALM(.28,0,.60)`, `ANCHOR_HIGHLANDS(.55,.92,1.0, clusters=true)`. Normal worlds only generate base `plains`
+  (unchanged normal profile); Anchor World highlands (yellow zone, ~47% of Plains) gets dense 5-7 giant clusters per
+  cell + 92% natural megas, while other Plains (`plains`/`plains_grove`) are calm: 28% sparse small outcrops
+  (max reach ~10-15 vs ~70-90), no natural megas, only the two forced Plains rock complexes remain (both inside
+  highlands). Multi-seed probe: 4/8 seeds have 1-2 calm outcrops; highland clusters 1-2 cells/seed; forced megas 2/seed.
+  Default anchor smoke 38/38 PROBE_OK; `AnchorRadiusProbe` seed16/12345 15/15. Temp probes `PlainsCalmProbe3`,
+  `PlainsCalmMulti`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

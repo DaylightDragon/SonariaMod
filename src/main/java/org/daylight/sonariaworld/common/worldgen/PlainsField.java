@@ -961,10 +961,11 @@ public final class PlainsField {
         if (this.cellTouchesHighlands(cellCenterX, cellCenterZ, FORMATION_CELL)) {
             return this.computeHighlandCluster(cellX, cellZ, rng);
         }
-        if (rng.nextDouble() > FORMATION_CHANCE) {
+        PlainsSubBiomes.StructureProfile profile = PlainsSubBiomes.structureProfile(this.anchorWorld(), false);
+        if (rng.nextDouble() > profile.formationChance()) {
             return null;
         }
-        double featureScale = AnchorLayout.featureScale();
+        double featureScale = AnchorLayout.featureScale() * profile.formationScale();
         for (int attempt = 0; attempt < 4; attempt++) {
             double cx = cellX * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
             double cz = cellZ * FORMATION_CELL + FORMATION_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 40.0;
@@ -1014,15 +1015,19 @@ public final class PlainsField {
         return null;
     }
 
+    /** True when this field runs inside the anchored circular world. */
+    private boolean anchorWorld() {
+        return this.borderGrid > 0 && BiomeBorderField.anchorLayout() != null;
+    }
+
     /** True when a point lies in the anchored Plains highlands sub-biome (reference yellow zone). */
     private boolean highlandsAt(double x, double z) {
-        return this.borderGrid > 0 && BiomeBorderField.anchorLayout() != null
-            && PlainsSubBiomes.isHighlands(this.seed, x, z);
+        return this.anchorWorld() && PlainsSubBiomes.isHighlands(this.seed, x, z);
     }
 
     /** True when any interior sample of the square cell (half-size cell/2) overlaps the highlands ellipse. */
     private boolean cellTouchesHighlands(double centerX, double centerZ, double cellSize) {
-        if (!(this.borderGrid > 0 && BiomeBorderField.anchorLayout() != null)) {
+        if (!this.anchorWorld()) {
             return false;
         }
         double d = cellSize * 0.4;
@@ -1109,7 +1114,9 @@ public final class PlainsField {
         double[] forced = anchor == null ? null : anchor.forcedPlains(MEGA_CELL, cellX, cellZ);
         boolean highlandMega = this.cellTouchesHighlands(cellX * MEGA_CELL + MEGA_CELL * 0.5,
             cellZ * MEGA_CELL + MEGA_CELL * 0.5, MEGA_CELL);
-        if (forced == null && rng.nextDouble() > (highlandMega ? 0.92 : MEGA_CHANCE)) {
+        PlainsSubBiomes.StructureProfile profile =
+            PlainsSubBiomes.structureProfile(this.anchorWorld(), highlandMega);
+        if (forced == null && rng.nextDouble() > profile.megaChance()) {
             return null;
         }
         int attempts = forced == null ? 14 : 1;

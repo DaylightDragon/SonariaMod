@@ -2505,7 +2505,7 @@ Supersedes the radius/feature-size notes in 20.8:
   `LakeDiag`. (`AnchorRadiusProbe` floating match distance updated 30 -> 40 because `forcedAnchorCenter` shifts the
   seed16 cluster 32 blocks to a wider sea spot.)
 
-### 20.15 Remove central clean-sea anchor, compact floating pocket and revive dried rivers (latest)
+### 20.15 Remove central clean-sea anchor, compact floating pocket and revive dried rivers
 
 - **Central clean-sea anchor removed:** deleted `{Kind.SEA, 150.0, -260.0}` (the gulf left/below Floating Islands in
   the reference sketch); the former central bay is now land (Plains/Arch/Mountains depending on seed) and `sea` is
@@ -2533,6 +2533,29 @@ Supersedes the radius/feature-size notes in 20.8:
   `FlowerCheck 16 400` second ring 816 cols / 816 reachable / 106 stair states. Temp probes: `RiverPointGen`,
   `RiverProbe`, `DryNaturalProbe`, `FloatingAnchorProbe2`, `ChannelProbe2/ChannelWaterProbe`.
   Existing worlds keep already-generated dry chunks; a new world (or ungenerated regions) is required to see the fix.
+
+### 20.16 Plains subtypes with shared structure profile (latest)
+
+- **Single subtype/profile source of truth:** `PlainsSubBiomes` now defines `Subtype { MAIN, CALM, GROVE, HIGHLANDS }`,
+  `subtypeAt(seed,x,z)` and a shared `StructureProfile(formationChance, megaChance, formationScale,
+  highlandClusters)`. `AnchorBiomeSource.resolvePlainsSubBiome` uses `subtypeAt` for biome lookup, and `PlainsField`
+  uses `structureProfile(anchorWorld, highlands)` for structure density/size, so all Plains subtypes reuse the same
+  terrain, pond/spring, formation builders and highland cluster code (no duplicated generation paths or constants).
+  `NORMAL` profile = `(.55, .55, 1.0)`; `ANCHOR_CALM` = `(.28, 0.0, .60)`; `ANCHOR_HIGHLANDS` = `(.55, .92, 1.0,
+  highlandClusters=true)`.
+- **Behavior:** ordinary combined/standalone worlds have no anchor layout, so they generate only base `plains` with
+  the unchanged `NORMAL` profile (`AllModBiomesBiomeSource` still filters out `plains_grove`/`plains_highlands`).
+  In Anchor World the Plains region resolves to `plains_highlands` in the yellow reference-map zone (dense 5-7 giant
+  highland-cluster formations per cell + natural megas at 92%) and to base `plains`/`plains_grove` calm pieces
+  elsewhere (28% small scaled outcrops per formation cell, no natural megas, only the two guaranteed Plains rock
+  complexes remain forced inside the highlands). Trees/surface/special features still come only from the subtype
+  biome JSON; everything else is shared code.
+- **Verification:** seed16 r400 probe `PlainsCalmProbe3`: Plains grid highland 47.2% / calm 52.8%; highland formation
+  cells contain 2 giant-cluster sites (reach 89.2 / 70.6) + 2 forced megas (`(63,-279)` and `(-51,-189)`, both in
+  highlands), calm profile shows no natural megas. Multi-seed `PlainsCalmMulti` (8 seeds): highland has 1-2 cluster
+  cells + 2 forced megas every seed; calm pieces have 0-2 small outcrops (max reach ~9.8-14.8, vs highland ~70-90)
+  in seeds 99/7/42/504, none in the others (outside-lowlands stay calm). `AnchorRadiusProbe` seed16/12345 r400 15/15,
+  default anchor smoke regenerated 38/38 `PROBE_OK`. Temp probes: `PlainsCalmProbe3`, `PlainsCalmMulti`.
 
 ## 21. Change history highlights (worldgen)
 
