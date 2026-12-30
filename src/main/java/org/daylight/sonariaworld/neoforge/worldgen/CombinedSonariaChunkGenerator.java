@@ -568,6 +568,9 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
         ChunkPos pos = chunk.getPos();
         int minX = pos.getMinBlockX();
         int minZ = pos.getMinBlockZ();
+        if ("oasis".equals(chunkBiomePath)) {
+            return null; // Oasis chunks keep their own natural dry surfaces all the way to the border (no grass)
+        }
         LevelChunkSection[] sections = chunk.getSections();
         boolean[][] volcanoHint = "extinct_volcano".equals(chunkBiomePath) ? null : new boolean[16][16];
         SurfaceFields fields = null;

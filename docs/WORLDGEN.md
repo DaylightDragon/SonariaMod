@@ -2962,3 +2962,37 @@ Supersedes the radius/feature-size notes in 20.8:
   `oasis` 7/7, combined `all_biomes` 7/7, Anchor `anchors` 20/20 PROBE_OK, 0 errors/warnings (refreshed deck coords
   standalone (36,87,-21), anchor (166,78,36), combined (-7827,86,-241)). Renders `oasis_v11_top.png`,
   `oasis_v11_close_y35.png`, `oasis_v11_anchor_close.png`, `oasis_v11_low.png`.
+
+### 20.27 Oasis smooth SDF geometry, terraced ground, +30% vertical scale, no checkerboard/grass
+
+- Added `OasisSdf` (pure Java smooth signed-distance field: `ELLIPSOID`/`CAPSULE`/`FRUSTUM` shapes,
+  polynomial `smin`/`smax`, domain warp, low 3D noise `noiseAmp=0.22`, per-column Y scan into vertical spans).
+  `SiteBuilder` converts every tower/root/arch/support/spring/outer-spire `PrimitiveSculpt` primitive and every
+  `Cut` plus the canopy `Canopy.Dome`/`Saddle`/`Hole` shapes into one shared SDF (`site.canopy=null`; no separate
+  planar shell roof layer or checkerboard). Pads/ramp `Shell`s fuse after SDF; headroom is carved above the active
+  walk/stair pad top while tower/support `structuralCore` stays solid, and descending ramp corridors win over
+  overhanging deck pad slices. SDF rock blends towers, arches, bridges, domes and saddles into organic continuous
+  masses instead of stacked primitives.
+- Vertical scale `V_SCALE=1.30`: canonical deck levels `LV1=18`, `LV2=36`, `LV3=55`; tower heights, decks, outer
+  pillars, sky deck, bridges, canopies, spring pillar/waterfall shelf, outer spires and arch thickness all scale up
+  ~30%, removing cramped gaps. Per-tower `deckShift {0,3,1,4,-1,2}` and inclined/arched `bridgeTopAt`
+  (`smoothstep(u) + archH*sin^2(pi*u)`) make tower-to-tower/outer spans sloped instead of level; endpoint holds
+  (`bridgeHold = trunkRadius*1.10+2.2*scale`, outer cap 0.32, combined cap 0.54) keep bridge exits flat at deck
+  level inside the trunk, and outer-pillar bridges land on the ring-rim point facing the tower (`ringCovers`
+  guaranteed) instead of the pillar axis.
+- Ground is no longer a flat disc: `localGroundTop` creates broad smooth undulating terraces/shelves out from the
+  flat/damp pond basin (noise lift, tapered at plaza edge), ramp wings end at local ground height. Materials are
+  natural sandstone strata/paving only: **no checkerboard anywhere** (removed from decks/ramps/roofs); no grass,
+  podzol, coarse/rooted dirt or grass_block in plaza/basin/path (`GRASS`/`PODZOL`/`COARSE_DIRT`/`ROOTED_DIRT` removed
+  from placement), `OasisChunkGenerator` no longer places grass/ferns/flowers (`groundPlant` removed), and
+  `CombinedSonariaChunkGenerator.applyBorderSurfaceOverride` returns null for `oasis` chunks so border columns keep
+  Oasis dry surfaces. Moss only in the wet pond rim, palms around pond/decks, sugar cane only on the shoreline.
+- Verified `OasisProbe`: 8 anchor seeds (16/12345/99/7/1/42/777/5045795882071027972) all 16/16 decks, ramps 7-8/8
+  sampled (all present visited), 16/16 standalone cell(-2,-1) and combined cell(-13,-1); floating fragments 0 in
+  standalone/combined, anchors 0-5 blocks max size 4 (most seeds 0). `OasisAnchorCheck` purity 1.000 all seeds/radii;
+  `OasisBoundaryProbe` 256 samples 1 height step >1 max 2. Dedicated-server smokes seed16 standalone `oasis` 7/7,
+  combined `all_biomes` 7/7, Anchor `anchors` 19/19 PROBE_OK, 0 errors/warnings: standalone pond (7,73,7), moss
+  (-6,73,-7), tower (31,75,32), deck (38,91,-19), fall (10,92/82,14); combined pond (-7876,71,-211), moss
+  (-7896,71,-212), tower (-7858,73,-179), deck (-7826,91,-240), fall (-7875,92/82,-204); anchor pond (142,71,48),
+  moss (150,71,52), tower (149,73,63), deck (164,80,35), fall (143,80/76,52). Renders `oasis_v14_anchor_close.png`,
+  `oasis_v14_close_y35.png`, `oasis_v14_top.png`, `oasis_v14_low.png`.

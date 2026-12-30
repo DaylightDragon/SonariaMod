@@ -64,13 +64,6 @@ public final class OasisChunkGenerator extends ChunkGenerator {
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     private static final BlockState[] STATES = createStates();
     private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
-    private static final BlockState SHORT_GRASS = Blocks.SHORT_GRASS.defaultBlockState();
-    private static final BlockState FERN = Blocks.FERN.defaultBlockState();
-    private static final BlockState[] FLOWERS = {
-        Blocks.DANDELION.defaultBlockState(), Blocks.POPPY.defaultBlockState(),
-        Blocks.AZURE_BLUET.defaultBlockState(), Blocks.OXEYE_DAISY.defaultBlockState(),
-        Blocks.BLUE_ORCHID.defaultBlockState()
-    };
     private static final BlockState SUGAR_CANE = Blocks.SUGAR_CANE.defaultBlockState();
     private static final BlockState LILY_PAD = Blocks.LILY_PAD.defaultBlockState();
     private static final BlockState HANGING_ROOTS = Blocks.HANGING_ROOTS.defaultBlockState();
@@ -90,11 +83,8 @@ public final class OasisChunkGenerator extends ChunkGenerator {
         for (int i = 0; i < ArchDesertField.MATERIAL_COUNT; i++) {
             states[i] = ArchDesertChunkGenerator.blockState(i);
         }
-        states[OasisField.GRASS] = Blocks.GRASS_BLOCK.defaultBlockState();
+        // Dry desert oasis palette: moss only in damp spots around the pond, never grass blocks.
         states[OasisField.MOSS] = Blocks.MOSS_BLOCK.defaultBlockState();
-        states[OasisField.PODZOL] = Blocks.PODZOL.defaultBlockState();
-        states[OasisField.COARSE_DIRT] = Blocks.COARSE_DIRT.defaultBlockState();
-        states[OasisField.ROOTED_DIRT] = Blocks.ROOTED_DIRT.defaultBlockState();
         states[OasisField.DIRT] = Blocks.DIRT.defaultBlockState();
         return states;
     }
@@ -308,17 +298,12 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                         && getBlock(chunk, sections, lx, top + 2, lz).isAir();
                     if (openAbove) {
                         int m = plan.surfaceMaterial;
-                        boolean soil = m == OasisField.GRASS || m == OasisField.MOSS || m == OasisField.PODZOL;
                         double q = site.pondQ(px, pz);
                         if (plan.basin && !plan.path) {
                             double r = hash01(seed, x, z, 7);
-                            if (soil) {
-                                if (r < 0.34) {
-                                    setBlock(chunk, sections, lx, top + 1, lz, groundPlant(seed, x, z));
-                                }
-                            } else if ((m == OasisField.SAND || m == OasisField.RED_SAND)
+                            // Sugar cane only right along the wet pond shoreline (no grass/flowers anywhere).
+                            if ((m == OasisField.SAND || m == OasisField.RED_SAND)
                                 && q > 1.0 && q < 1.22) {
-                                // Sugar cane along the immediate shoreline.
                                 if (r < 0.16 && hasPondNeighbour(site, x, z)) {
                                     int h = 1 + (int) (hash01(seed, x, z, 23) * 3.0);
                                     for (int k = 0; k < h; k++) {
@@ -328,16 +313,10 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                                             break;
                                         }
                                     }
-                                } else if (r > 0.88) {
-                                    setBlock(chunk, sections, lx, top + 1, lz, SHORT_GRASS);
                                 }
                             }
                             // Ring of palms around the pond, one candidate per 6x6 cell.
                             tryPondPalm(chunk, sections, seed, site, x, z, plan, q);
-                        } else if (plan.plaza && soil) {
-                            if (hash01(seed, x, z, 17) < 0.22) {
-                                setBlock(chunk, sections, lx, top + 1, lz, groundPlant(seed, x, z));
-                            }
                         }
                     }
                 }
@@ -392,23 +371,12 @@ public final class OasisChunkGenerator extends ChunkGenerator {
             }
             int footY = deck.topBlock() + 1;
             BlockState below = getBlock(chunk, sections, lx, deck.topBlock(), lz);
-            if (!(below.is(Blocks.SMOOTH_SANDSTONE) || below.is(Blocks.SANDSTONE) || below.is(Blocks.MOSS_BLOCK)
-                || below.is(Blocks.GRASS_BLOCK)) || !getBlock(chunk, sections, lx, footY, lz).isAir()) {
+            if (!(below.is(Blocks.SMOOTH_SANDSTONE) || below.is(Blocks.SANDSTONE) || below.is(Blocks.MOSS_BLOCK))
+                || !getBlock(chunk, sections, lx, footY, lz).isAir()) {
                 continue;
             }
             placePalm(chunk, sections, h, tx, footY, tz, 4 + (int) (hash01(h, 7, 1, 0) * 3.0));
         }
-    }
-
-    private static BlockState groundPlant(long seed, int x, int z) {
-        double r = hash01(seed, x, z, 41);
-        if (r < 0.56) {
-            return SHORT_GRASS;
-        }
-        if (r < 0.76) {
-            return FERN;
-        }
-        return FLOWERS[(int) (hash01(seed, x, z, 43) * FLOWERS.length) % FLOWERS.length];
     }
 
     private static boolean hasPondNeighbour(OasisField.Site site, int x, int z) {
@@ -426,8 +394,7 @@ public final class OasisChunkGenerator extends ChunkGenerator {
             return;
         }
         int m = plan.surfaceMaterial;
-        if (!(m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.GRASS || m == OasisField.MOSS
-            || m == OasisField.PODZOL)) {
+        if (!(m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.MOSS)) {
             return;
         }
         int gx = Math.floorDiv(x, 6);

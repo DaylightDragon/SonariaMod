@@ -1088,3 +1088,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   underside natural moss/red sandstone + strata; ramps `KIND_SHELL` normal smooth paving (no checker). Probes:
   16/16 decks, ramps 8/8, floating 0-4 tiny; sky total/roof/pond standalone 67.6/40.0/89.5%, anchor 75.5/45.0/86.9%,
   combined 71.3/44.1/80.4%; purity 1.000; smokes standalone 7/7, combined 7/7, anchor 20/20 (deck coords refreshed).
+
+- **Oasis smooth SDF + terraces + 30% vertical scale + no checker/grass (latest, docs 20.27):** new `OasisSdf`
+  smooth SDF (ellipsoid/capsule/frustum, smin/smax, warp, noiseAmp .22) receives all rock prims/cuts AND canopy
+  domes/saddles/holes (`site.canopy=null`); pads/ramp shells fuse after, structuralCore stays solid, stair carve
+  unconditional, ramp corridor overrides deck slices. `V_SCALE=1.30`, deck levels `LV1=18/LV2=36/LV3=55`; tower
+  `deckShift {0,3,1,4,-1,2}`, inclined/arched bridges `bridgeTopAt` (smoothstep+sin^2 arch) with flat endpoint holds
+  (`bridgeHold`, cap .30/.54) and outer-pillar rim landing target (ringCovers guaranteed) make every span walkable
+  (16/16 decks, ramps all visited across 8 anchor seeds + standalone/combined). `localGroundTop` adds non-flat
+  terraces/shelves around the pond basin. No checkerboard anywhere, no grass/podzol/coarse/rooted dirt or ground
+  plants (removed from `OasisField`/`OasisChunkGenerator`; Combined border surface override returns null for oasis);
+  moss only pond wet rim, palms pond/decks, sugar cane shoreline. Probes: floating 0 standalone/combined,
+  anchors <=4-block tiny fragments (most 0); purity 1.000; boundary 1 step>1 max2; smokes standalone 7/7, combined
+  7/7, anchor 19/19 PROBE_OK, 0 errors/warnings (new coords in docs 20.27); renders `oasis_v14_*.png`.
