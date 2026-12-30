@@ -2557,7 +2557,7 @@ Supersedes the radius/feature-size notes in 20.8:
   in seeds 99/7/42/504, none in the others (outside-lowlands stay calm). `AnchorRadiusProbe` seed16/12345 r400 15/15,
   default anchor smoke regenerated 38/38 `PROBE_OK`. Temp probes: `PlainsCalmProbe3`, `PlainsCalmMulti`.
 
-### 20.17 Redwoods subtypes, river-fed forest lake and anchor random-river removal (latest)
+### 20.17 Redwoods subtypes, river-fed forest lake and anchor random-river removal
 
 - **Redwoods subtypes sharing one profile (`RedwoodsSubBiomes`):** mirrors `PlainsSubBiomes` with
   `Subtype { MAIN, SIMPLE, FLAT, HIGHLANDS, FOREST }`, `subtypeAt(seed,x,z)`, `touchesSubtype`, `flatWeight` and a
@@ -2578,7 +2578,7 @@ Supersedes the radius/feature-size notes in 20.8:
   `redwoods_flat/highlands/forest` reuse the exact redwoods attribute/feature stages with new placed features
   `redwoods_{flat,highlands}_{tree,bush}` (tree count1, bush2) and `redwoods_forest_{tree,bush}` (tree6, bush8)
   referencing the same configured `redwood_tree`/`redwood_bush` features; base `redwoods` keeps count3/5.
-- **Forgotten forest lake:** `AnchorWaterPlan` widens the guaranteed river smoothly into a lake basin centered at
+- **Forgotten forest lake (initial position; corrected in 20.18):** `AnchorWaterPlan` widens the guaranteed river smoothly into a lake basin centered at
   canonical `(110,420)` inside the forest zone: `lakeHalf=52*max(.30,scale)` and `lakeAlong=82*max(.30,scale)`
   (at r400 half-width ~20.8, along ~32.8; seed16 max half-width 20.3 at sample 222 `(42,165)`), bell-shaped taper
   joins back to normal river width on both sides. Dedicated-server probe: 6/6 points around lake center
@@ -2593,6 +2593,22 @@ Supersedes the radius/feature-size notes in 20.8:
   15/15; `AnchorFootprintPurity` 16/504/777 r400 purity 1.000; anchor smoke 37/38 `PROBE_OK` (all structures/water/
   biomes pass; `flower_second_floor_air` now has a small cave plant on the mossy ring because shared random river
   clearing is gone), 0 errors/warnings; `RedwoodsZoneProbe` + `RedwoodsHighMtnProbe` temp probes.
+
+### 20.18 Corrected Redwoods forest lake location (latest)
+
+- The earlier lake widening at canonical `(110,420)` sat on the river near the Arch-side edge of Redwoods instead of
+  inside the dense-forest piece shown by the reference "озеро" label. `AnchorLayout.BASE_RIVER` now bends west through
+  the forest lake: waypoints `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430),(5,610),(90,780),(190,900),(280,1000)`
+  (canonical), and `AnchorWaterPlan.LAKE_CANONICAL_X/Z = (-35,430)` (physical `(-14,172)` at r400), inside
+  `redwoods_forest` (zone center `(-30,510) rx250 rz195`). The guaranteed river now visibly flows into the forest
+  lake and out south through the Tundra toward the outer ocean.
+- Seed16 r400 `AnchorWaterPlan` plan: 367 samples, max half-width 16.7 at sample 235 `(-14,181)` (waterY 74,
+  subtype FOREST, biome redwoods); lake basin spans roughly x `[-31..3]`, z `[165..197]` inside the forest piece.
+  Dedicated-server probe around new lake center: 6/6 test columns `(-14,181),(-24,175),(-4,187),(-14,171),(-20,192),(0,168)`
+  contain water over y68-83, biome at center is `redwoods_forest`, old natural-river point `(-128,278)` remains dry
+  (`NATURAL_RIVER_DRY_OK`). Regenerated anchor smoke river point is `(-15,73,181)` (passes); all other structure/water/
+  biome checks unchanged (37/38 with the benign second-floor cave plant). Highland mountain center moved to
+  `(-101,118)` with riverDist 104.9; `RedwoodsHighMtnProbe` footprint still fully inside Redwoods.
 
 ## 21. Change history highlights (worldgen)
 

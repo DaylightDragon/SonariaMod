@@ -5,6 +5,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Pure-Java analytic plan for the guaranteed anchored river (path samples + smoothed water levels). */
 public final class AnchorWaterPlan {
     private static final int RIVER_SPACING = 2;
+    /** Canonical location of the guaranteed Redwoods forest lake (river widens into it). */
+    public static final double LAKE_CANONICAL_X = -35.0;
+    public static final double LAKE_CANONICAL_Z = 430.0;
     private static final ConcurrentHashMap<RiverCacheKey, RiverPlan> RIVER_CACHE = new ConcurrentHashMap<>();
 
     private record RiverCacheKey(long seed, double radius) {
@@ -94,10 +97,10 @@ public final class AnchorWaterPlan {
         double[] halfW = new double[n];
         // River width scales with the circle size but keeps a readable minimum in compact 800-diameter worlds.
         double widthScale = Math.max(0.85, Math.min(1.5, layout.scale()));
-        // Forgotten Redwoods forest lake: the guaranteed river widens smoothly into a lake basin at (110,420)
-        // canonical (inside the dense-forest zone), then narrows back into the river on the other side.
-        double targetX = 110.0 * layout.scale();
-        double targetZ = 420.0 * layout.scale();
+        // Forgotten Redwoods forest lake: the guaranteed river widens smoothly into a lake basin at (-35,430)
+        // canonical (inside the dense-forest zone, left of the Arch border), then narrows back into the river.
+        double targetX = LAKE_CANONICAL_X * layout.scale();
+        double targetZ = LAKE_CANONICAL_Z * layout.scale();
         int lakeIdx = 0;
         double lakeBest = Double.MAX_VALUE;
         for (int i = 0; i < n; i++) {

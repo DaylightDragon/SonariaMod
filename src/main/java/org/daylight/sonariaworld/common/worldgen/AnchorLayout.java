@@ -49,8 +49,8 @@ public final class AnchorLayout {
     // Central guaranteed river path from the inner sea inlet through the middle toward the outer ocean.
     private static final double[][] BASE_RIVER = {
         {-360.0, -500.0}, {-300.0, -410.0}, {-190.0, -300.0}, {-70.0, -170.0},
-        {45.0, -40.0}, {95.0, 120.0}, {85.0, 300.0}, {145.0, 480.0},
-        {190.0, 650.0}, {250.0, 830.0}, {330.0, 1000.0}
+        {45.0, -40.0}, {95.0, 120.0}, {55.0, 290.0}, {-35.0, 430.0},
+        {5.0, 610.0}, {90.0, 780.0}, {190.0, 900.0}, {280.0, 1000.0}
     };
 
     // Guaranteed Plains rock complexes at the two "tut gory (plains)" notes on the reference map.

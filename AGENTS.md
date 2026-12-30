@@ -965,7 +965,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   highlands). Multi-seed probe: 4/8 seeds have 1-2 calm outcrops; highland clusters 1-2 cells/seed; forced megas 2/seed.
   Default anchor smoke 38/38 PROBE_OK; `AnchorRadiusProbe` seed16/12345 15/15. Temp probes `PlainsCalmProbe3`,
   `PlainsCalmMulti`.
-- **Redwoods subtypes + river lake + no random anchor rivers (latest, docs 20.17):**
+- **Redwoods subtypes + river lake + no random anchor rivers (docs 20.17, lake position corrected 20.18):**
   `RedwoodsSubBiomes` mirrors Plains with `Subtype {MAIN,SIMPLE,FLAT,HIGHLANDS,FOREST}`, `subtypeAt`,
   `touchesSubtype`, `flatWeight`, `StructureProfile(mountainChance,mountainScale,pondChance)`. Ordinary worlds only
   base `redwoods` (`NORMAL .46/1.0/.26`; AllModBiomes filters subtypes). Anchor zones: `redwoods_flat` ellipse
@@ -985,5 +985,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   AnchorRadiusProbe 8 seeds r400/r200 15/15; purity 16/504/777 1.000; anchor smoke 37/38 (flower_second_floor_air
   now has a cave plant since random river clearing is gone), 0 errors. Temp probes `RedwoodsZoneProbe`,
   `RedwoodsHighMtnProbe`, `RedwoodsMountainDbg`.
+- **Corrected Redwoods forest lake position (latest, docs 20.18):** the lake is now at canonical `(-35,430)`
+  (physical `(-14,172)` at r400) inside `redwoods_forest`, not `(110,420)` on the Arch-side river edge.
+  `AnchorLayout.BASE_RIVER` waypoints now `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430),(5,610),(90,780),(190,900),(280,1000)`
+  so the guaranteed river flows into the forest lake and out south through Tundra; `AnchorWaterPlan` public constants
+  `LAKE_CANONICAL_X=-35`, `LAKE_CANONICAL_Z=430`; seed16 r400 367 samples, max half 16.7 at sample235 `(-14,181)`
+  waterY74, river smoke point `(-15,73,181)`; server probe 6/6 columns around new lake water, center biome
+  `redwoods_forest`, natural point `(-128,278)` dry. Anchor smoke regenerated, all structure/water/biome checks pass
+  (37/38 with benign second-floor plant); highland mountain center `(-101,118)`, riverDist 104.9.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.
