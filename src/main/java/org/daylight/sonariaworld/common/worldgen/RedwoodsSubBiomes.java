@@ -36,10 +36,10 @@ public final class RedwoodsSubBiomes {
     public static final double FLAT_CZ = 180.0;
     public static final double FLAT_RX = 230.0;
     public static final double FLAT_RZ = 310.0;
-    public static final double HIGHLANDS_CX = -205.0;
-    public static final double HIGHLANDS_CZ = 162.0;
-    public static final double HIGHLANDS_RX = 190.0;
-    public static final double HIGHLANDS_RZ = 175.0;
+    public static final double HIGHLANDS_CX = -225.0;
+    public static final double HIGHLANDS_CZ = 120.0;
+    public static final double HIGHLANDS_RX = 185.0;
+    public static final double HIGHLANDS_RZ = 145.0;
     public static final double FOREST_CX = -30.0;
     public static final double FOREST_CZ = 510.0;
     public static final double FOREST_RX = 250.0;

@@ -391,13 +391,20 @@ public final class RedwoodsField {
         double bestScore = Double.NEGATIVE_INFINITY;
         double bestX = RedwoodsSubBiomes.HIGHLANDS_CX * s;
         double bestZ = RedwoodsSubBiomes.HIGHLANDS_CZ * s;
+        double lakeX = AnchorWaterPlan.LAKE_CANONICAL_X * s;
+        double lakeZ = AnchorWaterPlan.LAKE_CANONICAL_Z * s;
         for (double x = minX; x <= maxX; x += step) {
             for (double z = minZ; z <= maxZ; z += step) {
                 if (!RedwoodsSubBiomes.isSubtype(this.seed, x, z, RedwoodsSubBiomes.Subtype.HIGHLANDS)) {
                     continue;
                 }
                 double river = layout.riverDistance(x, z);
-                double score = layout.borderDistance(x, z, true) + 0.15 * Math.min(river, 120.0 + 40.0 * s);
+                double lakeDist = Math.hypot(x - lakeX, z - lakeZ);
+                // Prefer a slightly sea-side (western) interior spot with a broad forest buffer around the lake.
+                double score = layout.borderDistance(x, z, true)
+                    + 0.10 * Math.min(river, 120.0 + 40.0 * s)
+                    + 0.37 * Math.min(lakeDist, 450.0 * s)
+                    - 0.28 * x;
                 if (score > bestScore) {
                     bestScore = score;
                     bestX = x;

@@ -985,7 +985,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   AnchorRadiusProbe 8 seeds r400/r200 15/15; purity 16/504/777 1.000; anchor smoke 37/38 (flower_second_floor_air
   now has a cave plant since random river clearing is gone), 0 errors. Temp probes `RedwoodsZoneProbe`,
   `RedwoodsHighMtnProbe`, `RedwoodsMountainDbg`.
-- **Corrected Redwoods forest lake position (latest, docs 20.18):** the lake is now at canonical `(-35,430)`
+- **Corrected Redwoods forest lake position (docs 20.18):** the lake is now at canonical `(-35,430)`
   (physical `(-14,172)` at r400) inside `redwoods_forest`, not `(110,420)` on the Arch-side river edge.
   `AnchorLayout.BASE_RIVER` waypoints now `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430),(5,610),(90,780),(190,900),(280,1000)`
   so the guaranteed river flows into the forest lake and out south through Tundra; `AnchorWaterPlan` public constants
@@ -993,5 +993,15 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   waterY74, river smoke point `(-15,73,181)`; server probe 6/6 columns around new lake water, center biome
   `redwoods_forest`, natural point `(-128,278)` dry. Anchor smoke regenerated, all structure/water/biome checks pass
   (37/38 with benign second-floor plant); highland mountain center `(-101,118)`, riverDist 104.9.
+- **River ends at forest lake; mountain moved seaward (latest, docs 20.19):** `BASE_RIVER` truncated to
+  `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430)` so the river terminates at
+  the lake (no downstream river through Tundra to the edge). Seed16 r400 plan: 236 samples, max half 17.5 at endpoint
+  `(-14,182)`; server probe 9/9 lake columns water, old downstream `(2,244)/(36,312)/(76,360)` dry (only outer ocean
+  `(112,62,400)` water). `HIGHLANDS` zone now center `(-225,120)` rx185 rz145 (share 16.1%; simple 39.5, flat 26.4,
+  forest 18.0); highland mountain center scoring lakeDist .37 / west bias -.28 moved mountain center from `(-101,118)`
+  to `(-119,101)` (r31.5 h54.8, box [-167..-73,45..147], 0/624 outside Redwoods, riverDist130, ~46-block forest gap
+  to lake edge). Smoke regenerated; known `plains2_solid` probe point landed in ocean-routed chunk near channel,
+  `flower_second_floor_air` benign cave plant. Temp probes `RedwoodsHighMtnProbe`, `HighlandWestProbe`,
+  `HighlandCenterProbe`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

@@ -2594,7 +2594,7 @@ Supersedes the radius/feature-size notes in 20.8:
   biomes pass; `flower_second_floor_air` now has a small cave plant on the mossy ring because shared random river
   clearing is gone), 0 errors/warnings; `RedwoodsZoneProbe` + `RedwoodsHighMtnProbe` temp probes.
 
-### 20.18 Corrected Redwoods forest lake location (latest)
+### 20.18 Corrected Redwoods forest lake location
 
 - The earlier lake widening at canonical `(110,420)` sat on the river near the Arch-side edge of Redwoods instead of
   inside the dense-forest piece shown by the reference "озеро" label. `AnchorLayout.BASE_RIVER` now bends west through
@@ -2609,6 +2609,26 @@ Supersedes the radius/feature-size notes in 20.8:
   (`NATURAL_RIVER_DRY_OK`). Regenerated anchor smoke river point is `(-15,73,181)` (passes); all other structure/water/
   biome checks unchanged (37/38 with the benign second-floor cave plant). Highland mountain center moved to
   `(-101,118)` with riverDist 104.9; `RedwoodsHighMtnProbe` footprint still fully inside Redwoods.
+
+### 20.19 River ends at forest lake; mountain moved seaward away from lake (latest)
+
+- **River now terminates at the lake:** `AnchorLayout.BASE_RIVER` truncated to end at the forest lake center
+  `(-35,430)` canonical: `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430)`.
+  No downstream river continues through Tundra to the map edge. Seed16 r400 `AnchorWaterPlan` has 236 samples,
+  max half-width 17.5 at endpoint sample 235 `(-14,182)` (waterY 74, FOREST, Redwoods). Dedicated-server probe:
+  9/9 columns around the lake contain water, biome `redwoods_forest`; all old downstream route points
+  `(2,244),(36,312),(76,360)` are dry (only `(112,62,400)` reports water because it is the outer ocean at the edge).
+- **Redwoods highlands mountain moved toward the sea / away from the lake:** `HIGHLANDS` zone shifted to canonical
+  center `(-225,120)`, radii `(185,145)` (physical center `(-90,48)`, `148x116` at r400; highlands share 16.1%,
+  simple 39.5%, flat 26.4%, forest 18.0%). `RedwoodsField.anchorHighlandMountainCenter` now scores candidates with
+  lake-distance weight 0.37 and westward bias `-0.28*x`; seed16 r400 mountain center moved from `(-101,118)` to
+  `(-119,101)`, radius 31.5, height 54.8, box `[-167..-73,45..147]`, 0/624 samples outside Redwoods, riverDist 130.0,
+  leaving ~64 blocks from the mountain box to the lake center (~46 blocks clear forest gap after lake radius) and
+  only tiny overlap at the flat-zone edge. Other Redwoods subtypes keep only occasional small scaled mountains.
+- **Verification:** anchor smoke regenerated after river truncation (all water/biome/structure checks pass; the known
+  `plains2_solid` probe point falls into an ocean-routed chunk near the channel and `flower_second_floor_air` has the
+  benign cave plant); lake/downstream probe above; `AnchorRadiusProbe` seed16 r400 15/15; `RedwoodsHighMtnProbe`
+  footprint inside Redwoods. Temp probes: `RedwoodsHighMtnProbe`, `HighlandWestProbe`, `HighlandCenterProbe`.
 
 ## 21. Change history highlights (worldgen)
 
