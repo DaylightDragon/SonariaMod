@@ -293,9 +293,22 @@ public final class OasisField {
         public final double power;
         public final byte kind;
         public final double boundRadius;
+        /** Positive-biased radial lobes: radius is 1..1+lobeAmp+lobeAmp2 so the outline bulges organically. */
+        public final double lobeAmp;
+        public final double lobeAmp2;
+        public final double lobeFreq;
+        public final double lobeFreq2;
+        public final double lobePhase;
+        public final double lobePhase2;
 
         Pad(double cx, double cz, int topBlock, int thickness, double halfW, double halfL, double angle,
             double power, byte kind) {
+            this(cx, cz, topBlock, thickness, halfW, halfL, angle, power, kind, 0.0, 0.0, 2.0, 5.0, 0.0, 0.0);
+        }
+
+        Pad(double cx, double cz, int topBlock, int thickness, double halfW, double halfL, double angle,
+            double power, byte kind, double lobeAmp, double lobeAmp2, double lobeFreq, double lobeFreq2,
+            double lobePhase, double lobePhase2) {
             this.cx = cx;
             this.cz = cz;
             this.topBlock = topBlock;
@@ -306,7 +319,13 @@ public final class OasisField {
             this.sin = Math.sin(angle);
             this.power = power;
             this.kind = kind;
-            this.boundRadius = Math.hypot(halfW, halfL);
+            this.lobeAmp = lobeAmp;
+            this.lobeAmp2 = lobeAmp2;
+            this.lobeFreq = lobeFreq;
+            this.lobeFreq2 = lobeFreq2;
+            this.lobePhase = lobePhase;
+            this.lobePhase2 = lobePhase2;
+            this.boundRadius = Math.hypot(halfW, halfL) * (1.0 + lobeAmp + lobeAmp2);
         }
 
         public boolean contains(double px, double pz) {
@@ -316,13 +335,20 @@ public final class OasisField {
             double v = -dx * this.sin + dz * this.cos;
             double au = Math.abs(u) / this.halfW;
             double av = Math.abs(v) / this.halfL;
-            if (au > 1.0 || av > 1.0) {
+            double maxNorm = 1.0 + this.lobeAmp + this.lobeAmp2;
+            if (au > maxNorm || av > maxNorm) {
                 return false;
             }
-            if (this.power == 2.0) {
-                return au * au + av * av <= 1.0;
+            double q = this.power == 2.0
+                ? Math.sqrt(au * au + av * av)
+                : Math.pow(Math.pow(au, this.power) + Math.pow(av, this.power), 1.0 / this.power);
+            double shape = 1.0;
+            if (this.lobeAmp > 0.0 || this.lobeAmp2 > 0.0) {
+                double theta = Math.atan2(v, u);
+                shape += this.lobeAmp * 0.5 * (1.0 + Math.sin(this.lobeFreq * theta + this.lobePhase))
+                    + this.lobeAmp2 * 0.5 * (1.0 + Math.sin(this.lobeFreq2 * theta + this.lobePhase2));
             }
-            return Math.pow(au, this.power) + Math.pow(av, this.power) <= 1.0;
+            return q <= shape;
         }
 
         public int lowBlock() {
@@ -430,13 +456,18 @@ public final class OasisField {
             double sinT = Math.sin(Math.PI * t);
             double profile = Math.pow(Math.max(0.0, sinT), this.widthPower);
             double skew = 1.0 + this.widthSkew * Math.cos(Math.PI * t);
-            double wing = 1.0 + this.wingAmp * Math.sin(2.0 * Math.PI * t + this.phase * 0.73 + 1.1);
+            double wing = 1.0 + this.wingAmp * Math.sin(2.0 * Math.PI * t + this.phase * 0.73 + 1.1)
+                + this.wingAmp * 0.55 * Math.sin(4.0 * Math.PI * t + this.phase2 * 0.61 + 0.4);
             double wBase = this.wEnd + (this.wMid - this.wEnd) * Math.max(0.0, profile * skew * wing);
             if (wBase <= 0.4) {
                 return false;
             }
-            double edge = 1.0 + this.edgeAmp * Math.sin(along * 0.22 * this.edgeFreq + this.phase)
-                + this.edgeAmp * 0.55 * Math.sin(v * 0.27 * this.edgeFreq + this.phase2);
+            // Independent wavy modulation per side (sign of v), so both edges read as irregular eroded rock.
+            double sideShift = v >= 0.0 ? 0.0 : 1.35;
+            double edge = 1.0
+                + this.edgeAmp * (0.72 * Math.sin(along * 0.15 * this.edgeFreq + this.phase + sideShift)
+                    + 0.42 * Math.sin(along * 0.34 * this.edgeFreq + this.phase2 - sideShift * 0.7)
+                    + 0.28 * Math.sin(along * 0.58 * this.edgeFreq + this.phase * 1.7 + 1.9));
             double q = Math.abs(v) / (wBase * Math.max(0.5, edge));
             if (q >= 1.0) {
                 return false;
@@ -445,9 +476,14 @@ public final class OasisField {
                 for (int i = 0; i + 3 < this.holes.length; i += 4) {
                     double dt = t * this.chord - this.holes[i] * this.chord;
                     double dv = v - this.holes[i + 1] * this.wMid;
-                    double e = (dt * dt) / (this.holes[i + 2] * this.holes[i + 2])
-                        + (dv * dv) / (this.holes[i + 3] * this.holes[i + 3]);
-                    if (e < 1.0) {
+                    double ex = dt / this.holes[i + 2];
+                    double ez = dv / this.holes[i + 3];
+                    double rad = Math.sqrt(ex * ex + ez * ez);
+                    double ang = Math.atan2(ez, ex);
+                    int hi = i / 4;
+                    double wobble = 1.0 + 0.20 * Math.sin(3.0 * ang + this.phase + hi * 1.7)
+                        + 0.11 * Math.sin(5.0 * ang + this.phase2 + hi * 2.3);
+                    if (rad < wobble) {
                         return false;
                     }
                 }
@@ -854,12 +890,13 @@ public final class OasisField {
                 if (!BiomeBorderField.withinBorderClearance(cx, cz, this.borderGrid, site.influenceRadius + 8.0)) {
                     continue;
                 }
-                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - site.reach), (int) Math.floor(cz - site.reach),
-                    (int) Math.ceil(cx + site.reach), (int) Math.ceil(cz + site.reach))) {
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - site.influenceRadius),
+                    (int) Math.floor(cz - site.influenceRadius),
+                    (int) Math.ceil(cx + site.influenceRadius), (int) Math.ceil(cz + site.influenceRadius))) {
                     continue;
                 }
             }
-            if (combined && this.overlapsOcean(cx, cz, site.reach)) {
+            if (combined && this.overlapsOcean(cx, cz, site.influenceRadius)) {
                 continue;
             }
             return site;
@@ -1377,7 +1414,7 @@ public final class OasisField {
             }
 
             double basePadR(double scale) {
-                return this.deckR + 4.5 * scale;
+                return this.deckR + 4.1 * scale;
             }
         }
 
@@ -1457,7 +1494,14 @@ public final class OasisField {
 
         void addPad(double px, double pz, int topBlock, int thickness, double halfW, double halfL, double angle,
                     double power, byte kind) {
-            Pad pad = new Pad(px, pz, topBlock, thickness, halfW, halfL, angle, power, kind);
+            addPad(px, pz, topBlock, thickness, halfW, halfL, angle, power, kind, 0.0, 0.0, 2.0, 5.0, 0.0, 0.0);
+        }
+
+        void addPad(double px, double pz, int topBlock, int thickness, double halfW, double halfL, double angle,
+                    double power, byte kind, double lobeAmp, double lobeAmp2, double lobeFreq, double lobeFreq2,
+                    double lobePhase, double lobePhase2) {
+            Pad pad = new Pad(px, pz, topBlock, thickness, halfW, halfL, angle, power, kind,
+                lobeAmp, lobeAmp2, lobeFreq, lobeFreq2, lobePhase, lobePhase2);
             pads.add(pad);
             trackReach(px, pz, pad.boundRadius);
             if (topBlock > topEstimate) {
@@ -1798,7 +1842,7 @@ public final class OasisField {
                 }
             }
             if (maxPadR <= 0.0) {
-                maxPadR = tower.deckRadius() + 4.5 * sc;
+                maxPadR = tower.deckRadius() + 4.1 * sc;
             }
             double halfW = 2.4 * sc;
             double halfL = 2.8 * sc;
@@ -1910,9 +1954,9 @@ public final class OasisField {
                     }
                 }
                 // Short radial landing bridge from the inner deck ring out to the spiral top tread.
-                double rMid = maxPadR + 0.35 * sc;
+                double rMid = maxPadR + 0.25 * sc;
                 addPad(tx + Math.cos(landing) * rMid, tz + Math.sin(landing) * rMid, top, 3,
-                    1.6 * sc, 1.25 * sc, landing, 3.0, KIND_DECK);
+                    1.8 * sc, 1.4 * sc, landing, 3.0, KIND_DECK);
             }
             for (int i = 0; i < nPads; i++) {
                 double th = bestStart + bestDir * dTheta * i;
@@ -1953,9 +1997,9 @@ public final class OasisField {
             for (int i = 0; i < count; i++) {
                 double baseT = fromT + (toT - fromT) * (i + 0.5) / count;
                 double t0 = clamp(baseT + (rng.nextDouble() * 2.0 - 1.0) * (toT - fromT) / (count * 3.0), 0.22, 0.78);
-                double vf = (i % 2 == 0 ? 1.0 : -1.0) * (0.05 + 0.25 * rng.nextDouble());
-                double rt = (5.2 + 3.0 * rng.nextDouble()) * s;
-                double rv = (2.9 + 2.0 * rng.nextDouble()) * s;
+                double vf = (rng.nextDouble() * 2.0 - 1.0) * 0.42;
+                double rt = (4.6 + 2.8 * rng.nextDouble()) * s;
+                double rv = (2.5 + 1.9 * rng.nextDouble()) * s;
                 holes[i * 4] = t0;
                 holes[i * 4 + 1] = vf;
                 holes[i * 4 + 2] = rt;
@@ -1979,16 +2023,16 @@ public final class OasisField {
             double bow1 = (rng.nextBoolean() ? 1.0 : -1.0) * (3.0 + 5.0 * rng.nextDouble()) * sc;
             double y1 = gy + (33.0 + rng.nextDouble() * 2.0) * sc;
             double chord1 = Math.hypot(f.x() - a.x(), f.z() - a.z());
-            double wMid1 = (12.0 + 5.0 * rng.nextDouble()) * sc;
-            double arch1 = (2.6 + 2.6 * rng.nextDouble()) * sc;
-            double crown1 = (1.3 + 1.1 * rng.nextDouble()) * sc;
-            double wp1 = 0.45 + 0.55 * rng.nextDouble();
-            double skew1 = (rng.nextDouble() * 2.0 - 1.0) * 0.20;
-            double wing1 = 0.10 + 0.28 * rng.nextDouble();
-            double edge1 = 0.055 + 0.085 * rng.nextDouble();
-            double ef1 = 2.2 + 2.0 * rng.nextDouble();
-            int holesCount1 = 6 + rng.nextInt(4);
-            double[] holes1 = makeShellHoles(holesCount1, chord1, wMid1, 0.23, 0.77);
+            double wMid1 = (11.5 + 4.5 * rng.nextDouble()) * sc;
+            double arch1 = (2.4 + 2.8 * rng.nextDouble()) * sc;
+            double crown1 = (1.2 + 1.2 * rng.nextDouble()) * sc;
+            double wp1 = 0.35 + 0.45 * rng.nextDouble();
+            double skew1 = (rng.nextDouble() * 2.0 - 1.0) * 0.24;
+            double wing1 = 0.16 + 0.26 * rng.nextDouble();
+            double edge1 = 0.12 + 0.10 * rng.nextDouble();
+            double ef1 = 2.0 + 1.5 * rng.nextDouble();
+            int holesCount1 = 4 + rng.nextInt(3);
+            double[] holes1 = makeShellHoles(holesCount1, chord1, wMid1, 0.24, 0.76);
             addShell(new Shell(false, a.x(), a.z(), f.x(), f.z(), bow1, y1, y1, arch1, 0.0,
                 6.0 * sc, wMid1, Math.max(2.0, 2.5 * sc), Math.max(3.0, (4.2 + 1.0 * rng.nextDouble()) * sc),
                 crown1, wp1, skew1, wing1, edge1, ef1,
@@ -2000,16 +2044,16 @@ public final class OasisField {
             double bow2 = (rng.nextBoolean() ? 1.0 : -1.0) * (2.0 + 5.0 * rng.nextDouble()) * sc;
             double y2 = gy + (29.5 + 2.0 * rng.nextDouble()) * sc;
             double chord2 = Math.hypot(tb.x() - ta.x(), tb.z() - ta.z());
-            double wMid2 = (8.0 + 4.5 * rng.nextDouble()) * sc;
-            double arch2 = (2.0 + 2.6 * rng.nextDouble()) * sc;
-            double crown2 = (1.1 + 1.0 * rng.nextDouble()) * sc;
-            double wp2 = 0.55 + 0.85 * rng.nextDouble();
-            double skew2 = (rng.nextDouble() * 2.0 - 1.0) * 0.22;
-            double wing2 = 0.05 + 0.33 * rng.nextDouble();
-            double edge2 = 0.05 + 0.09 * rng.nextDouble();
-            double ef2 = 2.0 + 2.2 * rng.nextDouble();
-            int holesCount2 = 4 + rng.nextInt(4);
-            double[] holes2 = makeShellHoles(holesCount2, chord2, wMid2, 0.23, 0.77);
+            double wMid2 = (7.5 + 4.5 * rng.nextDouble()) * sc;
+            double arch2 = (1.8 + 2.4 * rng.nextDouble()) * sc;
+            double crown2 = (1.0 + 1.1 * rng.nextDouble()) * sc;
+            double wp2 = 0.40 + 0.55 * rng.nextDouble();
+            double skew2 = (rng.nextDouble() * 2.0 - 1.0) * 0.26;
+            double wing2 = 0.14 + 0.28 * rng.nextDouble();
+            double edge2 = 0.11 + 0.11 * rng.nextDouble();
+            double ef2 = 1.9 + 1.6 * rng.nextDouble();
+            int holesCount2 = 3 + rng.nextInt(2);
+            double[] holes2 = makeShellHoles(holesCount2, chord2, wMid2, 0.24, 0.76);
             addShell(new Shell(false, ta.x(), ta.z(), tb.x(), tb.z(), bow2, y2, y2, arch2, 0.0,
                 4.8 * sc, wMid2, Math.max(1.8, 2.2 * sc), Math.max(2.6, (3.6 + 1.0 * rng.nextDouble()) * sc),
                 crown2, wp2, skew2, wing2, edge2, ef2,
@@ -2032,7 +2076,7 @@ public final class OasisField {
             double gz = cz + Math.sin(groundAng) * groundR;
             double chord = Math.hypot(gx - tower.x(), gz - tower.z());
             this.rampAngles.put(towerIndex, Math.atan2(gz - tower.z(), gx - tower.x()));
-            double padR = tower.deckRadius() + 4.5 * sc;
+            double padR = tower.deckRadius() + 4.1 * sc;
             double holdT = clamp((padR + 1.5 * sc) / Math.max(1.0, chord), 0.10, 0.34);
             // Bow the wing outward so it sweeps around the plaza instead of cutting toward the basin.
             double dx = (gx - tower.x()) / chord;
@@ -2052,9 +2096,10 @@ public final class OasisField {
             supports.add(new SupportInfo(gx, gz, 3.0 * sc));
         }
 
-        /** True when a squircle ring displaced by {@code offset} still covers every required point. */
+        /** True when a lobed elliptical-squircle ring displaced by {@code offset} covers every required point. */
         boolean ringCovers(double bx, double bz, double dir, double offset, double a, double aspect, double power,
-                           java.util.List<double[]> req) {
+                           double lobeAmp, double lobeAmp2, double lobeFreq, double lobeFreq2,
+                           double lobePhase, double lobePhase2, java.util.List<double[]> req) {
             double b = a * aspect;
             double pcx = bx + Math.cos(dir) * offset;
             double pcz = bz + Math.sin(dir) * offset;
@@ -2071,7 +2116,16 @@ public final class OasisField {
                     double v = -dx * sinD + dz * cosD;
                     double au = Math.abs(u) / a;
                     double av = Math.abs(v) / b;
-                    if (au > 1.0 || av > 1.0 || Math.pow(au, power) + Math.pow(av, power) > 1.0) {
+                    double maxNorm = 1.0 + lobeAmp + lobeAmp2;
+                    if (au > maxNorm || av > maxNorm) {
+                        return false;
+                    }
+                    double q = power == 2.0
+                        ? Math.sqrt(au * au + av * av)
+                        : Math.pow(Math.pow(au, power) + Math.pow(av, power), 1.0 / power);
+                    // Lobes only add outward bulges, so connectivity is guaranteed by the base squircle itself;
+                    // never let a narrow lobe tip be the sole contact for a bridge/landing.
+                    if (q > 1.0) {
                         return false;
                     }
                 }
@@ -2080,10 +2134,11 @@ public final class OasisField {
         }
 
         /**
-         * Picks an offset, elliptical-squircle ring pad around {@code (bx, bz)}. The offset direction and size are
+         * Picks an offset, distorted, lobed ring pad around {@code (bx, bz)}. The offset direction and size are
          * maximised only while every required walkable connection point stays covered, so rings can retract fully
          * inside the pillar on free sides without ever disconnecting a bridge, ramp or staircase landing.
-         * Returns {padCx, padCz, dirAngle, aspect, power, offset}.
+         * Returns {padCx, padCz, dirAngle, aspect, power, offset, lobeAmp, lobeAmp2, lobeFreq, lobeFreq2,
+         * lobePhase, lobePhase2}.
          */
         double[] chooseRingPad(double bx, double bz, double basePadR, java.util.List<double[]> req) {
             double sc = this.s;
@@ -2093,9 +2148,21 @@ public final class OasisField {
             double bestOffset = 0.0;
             double bestAspect = 1.0;
             double bestPower = 2.4;
-            double[] aspectStarts = {0.74 + 0.26 * rng.nextDouble(), 0.88 + 0.12 * rng.nextDouble(), 1.0};
+            double bestLobe1 = 0.0;
+            double bestLobe2 = 0.0;
+            double bestFreq1 = 2.0;
+            double bestFreq2 = 5.0;
+            double bestPhase1 = 0.0;
+            double bestPhase2 = 0.0;
+            double[] aspectStarts = {0.72 + 0.26 * rng.nextDouble(), 0.86 + 0.14 * rng.nextDouble(), 1.0};
             for (double aspect : aspectStarts) {
-                double power = 2.15 + 1.25 * rng.nextDouble();
+                double power = 2.0 + 0.55 * rng.nextDouble();
+                double lobe1 = 0.08 + 0.08 * rng.nextDouble();
+                double lobe2 = 0.03 + 0.04 * rng.nextDouble();
+                double freq1 = 2 + rng.nextInt(3);
+                double freq2 = 5 + rng.nextInt(3);
+                double phase1 = rng.nextDouble() * Math.PI * 2.0;
+                double phase2 = rng.nextDouble() * Math.PI * 2.0;
                 int samples = 72;
                 double phase = rng.nextDouble() * (Math.PI * 2.0 / samples);
                 double roundBest = -1.0;
@@ -2103,16 +2170,19 @@ public final class OasisField {
                 double roundOffset = 0.0;
                 for (int k = 0; k < samples; k++) {
                     double dir = phase + k * (Math.PI * 2.0 / samples);
-                    if (!ringCovers(bx, bz, dir, 0.0, basePadR, aspect, power, req)) {
+                    if (!ringCovers(bx, bz, dir, 0.0, basePadR, aspect, power,
+                        lobe1, lobe2, freq1, freq2, phase1, phase2, req)) {
                         continue;
                     }
                     double off = maxLimit;
-                    if (!ringCovers(bx, bz, dir, maxLimit, basePadR, aspect, power, req)) {
+                    if (!ringCovers(bx, bz, dir, maxLimit, basePadR, aspect, power,
+                        lobe1, lobe2, freq1, freq2, phase1, phase2, req)) {
                         double lo = 0.0;
                         double hi = maxLimit;
                         for (int it = 0; it < 16; it++) {
                             double mid = (lo + hi) * 0.5;
-                            if (ringCovers(bx, bz, dir, mid, basePadR, aspect, power, req)) {
+                            if (ringCovers(bx, bz, dir, mid, basePadR, aspect, power,
+                                lobe1, lobe2, freq1, freq2, phase1, phase2, req)) {
                                 lo = mid;
                             } else {
                                 hi = mid;
@@ -2133,6 +2203,12 @@ public final class OasisField {
                     bestOffset = roundOffset;
                     bestAspect = aspect;
                     bestPower = power;
+                    bestLobe1 = lobe1;
+                    bestLobe2 = lobe2;
+                    bestFreq1 = freq1;
+                    bestFreq2 = freq2;
+                    bestPhase1 = phase1;
+                    bestPhase2 = phase2;
                     break;
                 }
             }
@@ -2140,13 +2216,20 @@ public final class OasisField {
                 bestDir = rng.nextDouble() * Math.PI * 2.0;
                 bestOffset = 0.0;
                 bestAspect = 1.0;
-                bestPower = 2.4;
+                bestPower = 2.2;
+                bestLobe1 = 0.0;
+                bestLobe2 = 0.0;
+                bestFreq1 = 2.0;
+                bestFreq2 = 5.0;
+                bestPhase1 = 0.0;
+                bestPhase2 = 0.0;
             } else {
                 bestOffset = Math.max(0.0, bestOffset - 0.04 * sc);
             }
             double pcx = bx + Math.cos(bestDir) * bestOffset;
             double pcz = bz + Math.sin(bestDir) * bestOffset;
-            return new double[]{pcx, pcz, bestDir, bestAspect, bestPower, bestOffset};
+            return new double[]{pcx, pcz, bestDir, bestAspect, bestPower, bestOffset,
+                bestLobe1, bestLobe2, bestFreq1, bestFreq2, bestPhase1, bestPhase2};
         }
 
         /**
@@ -2192,8 +2275,9 @@ public final class OasisField {
                     req.add(new double[]{a, bridgeReach, 0.24});
                 }
                 if (landing != null) {
-                    double stairInner = basePadR + 0.3 * sc - 2.8 * sc;
-                    req.add(new double[]{landing, stairInner + 1.0, 0.26});
+                    // The landing connector spans basePadR-1.55*sc..basePadR+2.05*sc; keep the inner ring rim
+                    // under its inward end so the connector always welds to the walkable deck.
+                    req.add(new double[]{landing, basePadR - 0.25 * sc, 0.26});
                 }
                 if (ramp != null) {
                     req.add(new double[]{ramp, bridgeReach, 0.26});
@@ -2242,7 +2326,8 @@ public final class OasisField {
                 double dir = ring[2];
                 double aspect = ring[3];
                 double power = ring[4];
-                addPad(padCx, padCz, spec.topBlock, 3, basePadR, basePadR * aspect, dir, power, KIND_DECK);
+                addPad(padCx, padCz, spec.topBlock, 3, basePadR, basePadR * aspect, dir, power, KIND_DECK,
+                    ring[6], ring[7], ring[8], ring[9], ring[10], ring[11]);
                 // Rounded belly under the shifted pad.
                 double halfThick = (1.55 + 0.55 * rng.nextDouble()) * sc;
                 double bellyR = Math.max(spec.trunkRadius * 0.55, basePadR - 2.6 * sc);
@@ -2334,7 +2419,8 @@ public final class OasisField {
             double offsetDir = ring[2];
             double aspect = ring[3];
             double power = ring[4];
-            addPad(pcx, pcz, deckTop, 3, padR, padR * aspect, offsetDir, power, KIND_DECK);
+            addPad(pcx, pcz, deckTop, 3, padR, padR * aspect, offsetDir, power, KIND_DECK,
+                ring[6], ring[7], ring[8], ring[9], ring[10], ring[11]);
             double halfThick = (1.9 + 0.6 * rng.nextDouble()) * sc;
             double over = (1.5 + 1.5 * rng.nextDouble()) * sc;
             addPrim(PrimitiveSculpt.disc(pcx, deckTop - 1.3 * sc - halfThick, pcz, padR + over,

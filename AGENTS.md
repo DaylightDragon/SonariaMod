@@ -1070,3 +1070,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   bridge merges and clusters landing near exits. Probes: 8 anchor seeds + standalone cells 16/16 decks, ramps 8/8,
   floating 0-3 singles; purity 1.000; sky coverage standalone 80.3% (pond 83.3%), anchor 67.0% (67.7%), combined
   73.8% (84.8%). Smokes seed16 standalone 7/7, combined 7/7, anchor 20/20 PROBE_OK; smoke coords refreshed.
+- **Oasis chunk seams + organic shapes (latest, docs 20.25):** `CombinedSonariaChunkGenerator` routes Oasis FIRST in
+  `buildTerrain`/`getBaseColumn` (fixes Anchor Plains/Flower chunks stealing up to 25 chunks inside Oasis influence
+  with green grass terrain/seams). `PlainsField` anchor features reject Oasis overlap in `overlapsHigherPriorityRoute`
+  and `computeHighlandCluster` drops whole cells whose bounding footprint touches Oasis (+12); `FlowerCaveField`
+  anchor route checks Oasis; combined Oasis final check uses influenceRadius. Rings use positive-biased Pad lobes
+  (`lobeAmp .08-.16`, `lobeAmp2 .03-.07`, freqs 2-4/5-7; `ringCovers` validates base squircle only), `deckR+4.1sc`,
+  aspect .72-.98, power 2.0-2.55; canopy shells use second width harmonic, stronger 3-harmonic side edge wobble and
+  4-6/3-4 irregular lobed holes. Probes: 8 anchor seeds + cells 16/16 decks, ramps 8/8, floating 0-4 tiny; purity
+  1.000; sky standalone 74.3%/pond87.6%, anchor 71.3%/87.7%, combined 72.7%/91.5%; smokes standalone 7/7, combined
+  7/7, anchor 20/20 with refreshed coords.

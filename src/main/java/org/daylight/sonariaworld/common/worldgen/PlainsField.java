@@ -1103,6 +1103,13 @@ public final class PlainsField {
         double rugged = this.ruggedness(centerX, centerZ);
         double warpAmp = 1.5 + 0.8 * rugged;
         reach += warpAmp * 1.5 + 2.5;
+        if (this.anchorWorld() && OasisField.combinedFeatureIntersects(this.seed,
+            (int) Math.floor(centerX - reach - 12.0), (int) Math.floor(centerZ - reach - 12.0),
+            (int) Math.ceil(centerX + reach + 12.0), (int) Math.ceil(centerZ + reach + 12.0))) {
+            // The scattered cluster's bounding footprint would swallow the guaranteed Oasis zone; drop the whole
+            // cell so Plains terrain/route chunks never intrude into the Oasis biome.
+            return null;
+        }
         return new FormationSite(cellX, cellZ, centerX, centerZ, mainType, true, reach, topEstimate,
             prims.toArray(new Primitive[0]), cuts.toArray(new Cut[0]),
             rng.nextDouble() * 180.0 - 90.0, rng.nextDouble() * 180.0 - 90.0, warpAmp);
@@ -1205,6 +1212,10 @@ public final class PlainsField {
     }
 
     private boolean overlapsHigherPriorityRoute(int minX, int minZ, int maxX, int maxZ) {
+        if (this.anchorWorld() && OasisField.combinedFeatureIntersects(this.seed,
+            minX - 8, minZ - 8, maxX + 8, maxZ + 8)) {
+            return true;
+        }
         if (VolcanoField.combinedSiteCoreIntersects(this.seed, minX, minZ, maxX, maxZ)) {
             return true;
         }

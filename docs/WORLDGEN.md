@@ -2905,3 +2905,36 @@ Supersedes the radius/feature-size notes in 20.8:
   re-run after regeneration of smoke coordinates: standalone `oasis` 7/7, combined `all_biomes` 7/7, Anchor `anchors`
   20/20 PROBE_OK, 0 errors/warnings. Temp probes: updated `OasisProbe` (bridge reachability debug) and
   `OasisSmokeFind` coordinates; `OasisVoxelRender` close-ups confirm checkerboard roofs and varied silhouettes.
+
+### 20.25 Oasis chunk-seam fix (green intruding chunks) and organic non-straight rings/roofs
+
+- Fixed chunk seams and unexpected grass inside the Oasis biome: `CombinedSonariaChunkGenerator` now tests
+  `intersectsOasisRouteCached` **first** in both `buildTerrain` and `getBaseColumn` (before volcano/tundra/plateau/
+  mountains/flower/ocean/plains routes), so every chunk touching an Oasis `influenceRadius` is always built by the
+  Oasis delegate. Previously Anchor forced Oasis overlapped Anchor Plains highland cluster footprint circles (up to
+  25 chunks stolen on seed42, 18 on seed7, 7 on seed12345, 1 Flower Cave chunk on seed16/42) causing hard chunk
+  cuts and green Plains/Flower terrain inside Oasis.
+- Feature-side avoidance: `PlainsField.overlapsHigherPriorityRoute` rejects anchor-world features overlapping
+  `OasisField.combinedFeatureIntersects` (8-block margin), and `computeHighlandCluster` drops the whole cell when its
+  bounding footprint (+12 margin) would touch Oasis influence (removes the cell(0,-1) highland cluster that had
+  reach ~92-112 into Oasis on seeds 42/12345/7). `FlowerCaveField.overlapsHigherPriorityRoute` also checks Oasis in
+  anchor worlds. Forced Flower Cave overlap was only a conservative reach corner with 0 flower structure spans and
+  top shift <=1 block, so Oasis priority safely owns that chunk. Combined Oasis site acceptance final route/ocean
+  checks now use full `site.influenceRadius` instead of `site.reach`. Offline `OasisRouteProbe` now finds 0 non-forced
+  route overlaps across 8 anchor seeds and combined seed16.
+- Less straight pillar rings: `Pad` supports two positive-biased radial lobes (ring pads use `lobeAmp 0.08..0.16`,
+  `lobeAmp2 0.03..0.07`, frequencies 2..4 and 5..7, random phases). `ringCovers` still validates connectivity
+  against the base squircle (lobes only add outward bulges and can never be the sole bridge contact), so seams stay
+  walkable while outlines become lumpy/organic. Deck base radius `deckR + 4.1*scale`, aspect 0.72..0.98, squircle
+  power reduced to 2.0..2.55; landing requirement is `basePadR - 0.25*scale` and landing connector enlarged to
+  1.8*scale x 1.4*scale. Outer-pillar shelves share the same lobed chooser.
+- Less straight canopy roofs: `Shell` gets a second width harmonic (`0.55*wingAmp*sin(4*pi*t + ...)`), stronger
+  side-dependent three-harmonic edge wobble (`edgeAmp 0.12..0.22`, `edgeFreq 2.0..3.5` main / `1.9..3.5` secondary)
+  and fewer, larger irregular lobed erosion holes (4..6 primary / 3..4 secondary, 3rd/5th harmonic rim wobble)
+  replacing six-to-nine regular ovals. Checkerboard color paving stays unchanged.
+- Verified (`OasisProbe`): 16/16 decks and 8/8 ramps across all 8 anchor seeds + standalone cell(-2,-1)/cell(0,0)/cell(0,-1)
+  and combined cell(-13,-1); floating components 0-4 tiny single/double blocks (max size 3). `OasisAnchorCheck`
+  purity 1.000 all seeds/radii. `OasisSkyProbe`: standalone 74.3% covered (54.9% shell), pond 87.6%; anchor seed16 71.3%
+  (48.0% shell), pond 87.7%; combined 72.7% (56.7% shell), pond 91.5%. Smoked seed16 standalone `oasis` 7/7, combined
+  `all_biomes` 7/7 and Anchor `anchors` 20/20 PROBE_OK with refreshed `OasisSmokeFind` deck coords; 0 errors/warnings.
+  Renders `oasis_v10_top.png`, `oasis_v10_close_y35.png`, `oasis_v10_anchor_close.png`, `oasis_v10_anchor_top.png`.

@@ -203,25 +203,31 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
         int minZ = pos.getMinBlockZ();
         // Priority: volcano site core > tundra ridge > plateau footprint > volcano ridge core > mountains footprint >
         // floating-islands footprint (islands/reefs/bridges) > plains footprint > low-frequency biome route.
-        boolean volcanoSite = this.intersectsVolcanoSiteCoreCached(seed, minX, minZ);
-        boolean tundraRidge = !volcanoSite && this.intersectsTundraRidgeCached(seed, minX, minZ);
-        boolean plateauRoute = !volcanoSite && !tundraRidge && this.intersectsPlateauRouteCached(seed, minX, minZ);
-        boolean volcanoRidge = !volcanoSite && !tundraRidge && !plateauRoute
+        // Oasis influence is the one hard footprint here: every chunk touching its terrain blend must use the
+        // Oasis delegate so neighbouring feature routes (Anchor Plains highland clusters, Flower Cave, etc.) can
+        // never intrude green/foreign terrain or cut straight chunk seams inside the oasis biome.
+        boolean oasisRoute = this.intersectsOasisRouteCached(seed, minX, minZ);
+        boolean volcanoSite = !oasisRoute && this.intersectsVolcanoSiteCoreCached(seed, minX, minZ);
+        boolean tundraRidge = !oasisRoute && !volcanoSite && this.intersectsTundraRidgeCached(seed, minX, minZ);
+        boolean plateauRoute = !oasisRoute && !volcanoSite && !tundraRidge
+            && this.intersectsPlateauRouteCached(seed, minX, minZ);
+        boolean volcanoRidge = !oasisRoute && !volcanoSite && !tundraRidge && !plateauRoute
             && this.intersectsVolcanoRidgeCoreCached(seed, minX, minZ);
-        boolean mountainRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
+        boolean mountainRoute = !oasisRoute && !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
             && this.intersectsMountainsRouteCached(seed, minX, minZ);
-        boolean flowerRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
-            && this.intersectsFlowerCaveRouteCached(seed, minX, minZ);
-        boolean floatingRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
-            && !flowerRoute
+        boolean flowerRoute = !oasisRoute && !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
+            && !mountainRoute && this.intersectsFlowerCaveRouteCached(seed, minX, minZ);
+        boolean floatingRoute = !oasisRoute && !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
+            && !mountainRoute && !flowerRoute
             && (this.intersectsOceanRegionCached(seed, minX, minZ)
                 || this.intersectsFloatingRouteCached(seed, minX, minZ));
-        boolean plainsRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
-            && !flowerRoute && !floatingRoute && this.intersectsPlainsRouteCached(seed, minX, minZ);
-        boolean oasisRoute = !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge && !mountainRoute
-            && !flowerRoute && !floatingRoute && !plainsRoute && this.intersectsOasisRouteCached(seed, minX, minZ);
+        boolean plainsRoute = !oasisRoute && !volcanoSite && !tundraRidge && !plateauRoute && !volcanoRidge
+            && !mountainRoute && !flowerRoute && !floatingRoute
+            && this.intersectsPlainsRouteCached(seed, minX, minZ);
         final String routePath;
-        if (volcanoSite) {
+        if (oasisRoute) {
+            routePath = BiomeBorderField.isAnchorWorld() ? "oasis" : "arch_desert";
+        } else if (volcanoSite) {
             routePath = "extinct_volcano";
         } else if (tundraRidge) {
             routePath = "tundra";
@@ -237,8 +243,6 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
             routePath = biomePath.equals("sea") ? "sea" : "floating_islands";
         } else if (plainsRoute) {
             routePath = "plains";
-        } else if (oasisRoute) {
-            routePath = BiomeBorderField.isAnchorWorld() ? "oasis" : "arch_desert";
         } else {
             routePath = biomePath;
         }
@@ -361,7 +365,9 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
         this.bindAnchorSeed(seed);
         String chunkBiomePath = biomePathAtLow(chunkMinX + 8, chunkMinZ + 8);
         String route;
-        if (this.intersectsVolcanoSiteCoreCached(seed, chunkMinX, chunkMinZ)) {
+        if (this.intersectsOasisRouteCached(seed, chunkMinX, chunkMinZ)) {
+            route = "oasis";
+        } else if (this.intersectsVolcanoSiteCoreCached(seed, chunkMinX, chunkMinZ)) {
             route = "extinct_volcano";
         } else if (this.intersectsTundraRidgeCached(seed, chunkMinX, chunkMinZ)) {
             route = "tundra";
@@ -378,8 +384,6 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
             route = "floating_islands";
         } else if (this.intersectsPlainsRouteCached(seed, chunkMinX, chunkMinZ)) {
             route = "plains";
-        } else if (this.intersectsOasisRouteCached(seed, chunkMinX, chunkMinZ)) {
-            route = "oasis";
         } else {
             route = chunkBiomePath;
         }

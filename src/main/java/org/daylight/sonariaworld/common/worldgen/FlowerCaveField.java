@@ -616,6 +616,10 @@ public final class FlowerCaveField {
     }
 
     private boolean overlapsHigherPriorityRoute(int minX, int minZ, int maxX, int maxZ) {
+        if (BiomeBorderField.isAnchorWorld() && OasisField.combinedFeatureIntersects(this.seed,
+            minX - 8, minZ - 8, maxX + 8, maxZ + 8)) {
+            return true;
+        }
         if (VolcanoField.combinedSiteCoreIntersects(this.seed, minX, minZ, maxX, maxZ)) {
             return true;
         }
