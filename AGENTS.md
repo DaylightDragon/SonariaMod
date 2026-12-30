@@ -993,7 +993,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   waterY74, river smoke point `(-15,73,181)`; server probe 6/6 columns around new lake water, center biome
   `redwoods_forest`, natural point `(-128,278)` dry. Anchor smoke regenerated, all structure/water/biome checks pass
   (37/38 with benign second-floor plant); highland mountain center `(-101,118)`, riverDist 104.9.
-- **River ends at forest lake; mountain moved seaward (latest, docs 20.19):** `BASE_RIVER` truncated to
+- **River ends at forest lake; mountain moved seaward (docs 20.19):** `BASE_RIVER` truncated to
   `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430)` so the river terminates at
   the lake (no downstream river through Tundra to the edge). Seed16 r400 plan: 236 samples, max half 17.5 at endpoint
   `(-14,182)`; server probe 9/9 lake columns water, old downstream `(2,244)/(36,312)/(76,360)` dry (only outer ocean
@@ -1003,5 +1003,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   to lake edge). Smoke regenerated; known `plains2_solid` probe point landed in ocean-routed chunk near channel,
   `flower_second_floor_air` benign cave plant. Temp probes `RedwoodsHighMtnProbe`, `HighlandWestProbe`,
   `HighlandCenterProbe`.
+- **Massive active Anchor Tundra ridge chain (latest, docs 20.20):** `TundraField.computeRidge` in anchor world
+  (`anchor != null && borderGrid > 0`) uses `ridgeScale = min(1.15, featureScale*2.25)` (0.90 at r400 vs old 0.40)
+  for halfLen, step, summitExtra, profile widths, halfWid (clamped 24..96) and shelf params; yaw aligned near east-west
+  `(roll*2-1)*0.22` rad, bend 0.10; normal worlds unchanged. Seed16 r400 3 overlapping ridges centered
+  (-129.9,287.3), (-16.8,315.3), (103.6,275.4), layers 7/7/6, topMax bounds 176/179/176; TundraAnchorProbe grid 999
+  cols: rockCols 77.9%, max topSolid 133, avg top 95.9 -> long continuous snow-capped mega-ridge. Renders
+  `tundra_anchor_top_a.png`, `tundra_anchor_side.png`. AnchorRadiusProbe 8 seeds r400/r200 all 15/15; server smoke
+  tundra1/2/3_solid pass (known plains2 ocean-routed + flower plant checks missing), 0 errors.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

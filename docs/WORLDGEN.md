@@ -2610,7 +2610,7 @@ Supersedes the radius/feature-size notes in 20.8:
   biome checks unchanged (37/38 with the benign second-floor cave plant). Highland mountain center moved to
   `(-101,118)` with riverDist 104.9; `RedwoodsHighMtnProbe` footprint still fully inside Redwoods.
 
-### 20.19 River ends at forest lake; mountain moved seaward away from lake (latest)
+### 20.19 River ends at forest lake; mountain moved seaward away from lake
 
 - **River now terminates at the lake:** `AnchorLayout.BASE_RIVER` truncated to end at the forest lake center
   `(-35,430)` canonical: `(-360,-500),(-300,-410),(-190,-300),(-70,-170),(45,-40),(95,120),(55,290),(-35,430)`.
@@ -2629,6 +2629,27 @@ Supersedes the radius/feature-size notes in 20.8:
   `plains2_solid` probe point falls into an ocean-routed chunk near the channel and `flower_second_floor_air` has the
   benign cave plant); lake/downstream probe above; `AnchorRadiusProbe` seed16 r400 15/15; `RedwoodsHighMtnProbe`
   footprint inside Redwoods. Temp probes: `RedwoodsHighMtnProbe`, `HighlandWestProbe`, `HighlandCenterProbe`.
+
+### 20.20 Massive active Tundra ridge chain in Anchor World (latest)
+
+- **Anchor-only Tundra boost (`TundraField.computeRidge`):** when an anchor layout is active (`anchorWorld =
+  anchor != null && borderGrid > 0`), ridge scale uses `ridgeScale = min(1.15, featureScale * 2.25)` instead of
+  `featureScale` (0.90 at default r400 vs old 0.40; 0.45 at r200; capped 1.15 at r1000+). The boosted scale is
+  applied consistently to `halfLen`, profile `step`, `summitExtra`, `buildRidgeProfile` widths, `halfWid`
+  (`clamp 24..96`) and shelf protrude/thickness/bump parameters. Normal combined/standalone worlds keep the exact old
+  scale/yaw/shape. Anchor ridges are oriented nearly east-west along the wide tundra band (`yaw = (roll*2-1)*0.22`
+  instead of random 0..pi, bend factor 0.10 vs 0.18), so the three guaranteed anchor ridges overlap into one huge
+  long mountain wall instead of following an arc path or scattering into small hills; no path-following logic.
+- **Seed16 r400 result:** 3 overlapping forced ridges centered `(-129.9,287.3)`, `(-16.8,315.3)`, `(103.6,275.4)`,
+  layer counts 7/7/6, bounding boxes `[-286..27,155..419]`, `[-200..166,157..474]`, `[-73..280,140..411]`;
+  `topMax` bounds 176/179/176. Tundra grid probe (`TundraAnchorProbe`, 999 columns): 77.9% of Tundra columns are
+  raised ridge rock (`topSolid > groundTop+3`), max topSolid 133, average top 95.9 (ground ~76) — a continuous
+  snow-capped mega-ridge across almost the whole Tundra. Temp renders: `tundra_anchor_top_a.png`,
+  `tundra_anchor_side.png` (voxel views show the long terraced snow-capped wall).
+- **Verification:** `AnchorRadiusProbe` 8 seeds x r400/r200 all 15/15; server anchor smoke regenerated (all
+  `tundra1/2/3_solid` pass; known missing checks unchanged: ocean-routed `plains2_solid` probe point and benign
+  `flower_second_floor_air` cave plant); 0 server errors. Normal all_biomes/standalone Tundra untouched because the
+  boost requires an active anchor layout.
 
 ## 21. Change history highlights (worldgen)
 

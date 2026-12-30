@@ -703,7 +703,12 @@ public final class TundraField {
         double centerZ = forced != null ? forced[1]
             : cellZ * RIDGE_CELL + RIDGE_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 18.0;
         double featureScale = AnchorLayout.featureScale();
-        double halfLen = Math.max(24.0, (110.0 + rng.nextDouble() * 45.0) * featureScale);
+        // Anchor World Tundra: make the guaranteed ridge chain much larger and orient the long axes mostly
+        // east-west along the wide tundra band, producing a huge near-continuous mountain wall instead of modest
+        // scattered hills. Normal/standalone worlds keep the original scaling and random yaw.
+        boolean anchorWorld = anchor != null && this.borderGrid > 0;
+        double ridgeScale = anchorWorld ? Math.min(1.15, featureScale * 2.25) : featureScale;
+        double halfLen = Math.max(24.0, (110.0 + rng.nextDouble() * 45.0) * ridgeScale);
         if (this.borderGrid > 0) {
             int tundraIdx = BiomeBorderField.tundraIndex();
             int count = BiomeBorderField.biomeCount();
@@ -712,15 +717,16 @@ public final class TundraField {
                 return null;
             }
         }
-        double yaw = rng.nextDouble() * Math.PI;
+        double yawRoll = rng.nextDouble();
+        double yaw = anchorWorld ? (yawRoll * 2.0 - 1.0) * 0.22 : yawRoll * Math.PI;
         double base = this.rawBaseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
         int baseFloor = (int) Math.floor(base);
         int layers = 6 + rng.nextInt(2);
-        double step = Math.max(3.5, (8.5 + rng.nextDouble() * 2.2) * featureScale);
-        double summitExtra = Math.max(3.0, (11.0 + rng.nextDouble() * 9.0) * featureScale);
+        double step = Math.max(3.5, (8.5 + rng.nextDouble() * 2.2) * ridgeScale);
+        double summitExtra = Math.max(3.0, (11.0 + rng.nextDouble() * 9.0) * ridgeScale);
         double tiltU = (rng.nextDouble() * 2.0 - 1.0) * 0.045;
         double tiltV = (rng.nextDouble() * 2.0 - 1.0) * 0.030;
-        double bend = (rng.nextDouble() * 2.0 - 1.0) * halfLen * 0.18;
+        double bend = (rng.nextDouble() * 2.0 - 1.0) * halfLen * (anchorWorld ? 0.10 : 0.18);
         double twist = (rng.nextDouble() * 2.0 - 1.0) * 0.65;
         double skyPhase1 = rng.nextDouble() * Math.PI * 2.0;
         double skyPhase2 = rng.nextDouble() * Math.PI * 2.0;
@@ -747,13 +753,16 @@ public final class TundraField {
         int rampCountA = 2 + rng.nextInt(2);
         int rampCountB = rampCountA + (rng.nextDouble() < 0.5 ? 1 : -1);
         rampCountB = Math.max(1, Math.min(layers - 1, rampCountB));
-        RidgeProfile profileA = buildRidgeProfile(rng, layers, step, summitExtra, rampCountA, featureScale);
-        RidgeProfile profileB = buildRidgeProfile(rng, layers, step, summitExtra, rampCountB, featureScale);
+        RidgeProfile profileA = buildRidgeProfile(rng, layers, step, summitExtra, rampCountA, ridgeScale);
+        RidgeProfile profileB = buildRidgeProfile(rng, layers, step, summitExtra, rampCountB, ridgeScale);
         double halfWid = Math.max(12.0, clamp(Math.max(profileA.totalWidth, profileB.totalWidth), 58.0, 98.0)
-            * featureScale);
+            * ridgeScale);
+        if (anchorWorld) {
+            halfWid = Math.min(96.0, Math.max(24.0, halfWid));
+        }
         List<Shelf> shelves = new ArrayList<>();
-        addProfileShelves(rng, profileA, 0, shelves, featureScale);
-        addProfileShelves(rng, profileB, 1, shelves, featureScale);
+        addProfileShelves(rng, profileA, 0, shelves, ridgeScale);
+        addProfileShelves(rng, profileB, 1, shelves, ridgeScale);
         Shelf[] shelfArray = shelves.toArray(new Shelf[0]);
         return new LayeredRidge(cellX, cellZ, centerX, centerZ, yaw, halfLen, halfWid, baseFloor,
             tiltU, tiltV, bend, twist, skyPhase1, skyPhase2, heightPhase2, heightPhase3,
