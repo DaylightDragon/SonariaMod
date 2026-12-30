@@ -361,10 +361,16 @@ tasks {
                 } else {
                     listOf("sh", script.absolutePath)
                 }
-                ProcessBuilder(command)
+                // Never inherit Gradle/IDE stdio handles: two game clients flood the pipe and deadlock on
+                // System.out if the IDE/Gradle tooling API does not drain it. Game logs still go to run/logs.
+                val consoleLog = File(modDevDir, "${baseName.lowercase()}-console.log")
+                val process = ProcessBuilder(command)
                     .directory(modDevDir)
-                    .inheritIO()
+                    .redirectErrorStream(true)
+                    .redirectOutput(consoleLog)
                     .start()
+                logger.lifecycle("Launched $baseName (console output: ${consoleLog.absolutePath})")
+                process
             }
             processes.forEach { it.waitFor() }
         }
