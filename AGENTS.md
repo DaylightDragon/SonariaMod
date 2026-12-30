@@ -1060,3 +1060,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   72.8% basin overhead coverage (pond 82.6%), anchor 61.1% (pond 58.5%). Smoke seed16 standalone 7/7, combined 7/7,
   anchor 20/20 PROBE_OK, 0 errors. Temp probes: `OasisSkyProbe` + updated `OasisVoxelRender/OasisProbe/OasisSmokeFind`,
   smoke packs/runner as above.
+- **Oasis roofs/rings polish (latest, docs 20.24):** canopy `Shell` silhouette params randomized (widthPower/skew/
+  wing/edgeAmp/edgeFreq, bow, arch, crown, widths 12..17sc/8..12.5sc, holes 6..9/4..7); `KIND_SHELL` 2x2 checkerboard
+  tops `SMOOTH_SANDSTONE`/`CUT_RED_SANDSTONE`, underside `SANDSTONE`/`RED_SANDSTONE`. Deck rings `deckR+4.5sc` built
+  via `chooseRingPad`/`ringCovers` coverage solver (bridge exits + landing + ramp + connecting rim arc/full circle;
+  offset up to 0.62*padR, aspect 0.74..1.0, power 2.15..3.4) so free sides retract inside the column while all
+  connections stay walkable; outer pillar shelves same. Stairs moved outside ring (`sr=maxPadR+halfL+0.6sc`,
+  halfW 2.4sc halfL 2.8sc) with radial landing connector pads; 480-candidate stair phase scoring allows same/±1 block
+  bridge merges and clusters landing near exits. Probes: 8 anchor seeds + standalone cells 16/16 decks, ramps 8/8,
+  floating 0-3 singles; purity 1.000; sky coverage standalone 80.3% (pond 83.3%), anchor 67.0% (67.7%), combined
+  73.8% (84.8%). Smokes seed16 standalone 7/7, combined 7/7, anchor 20/20 PROBE_OK; smoke coords refreshed.

@@ -2872,3 +2872,36 @@ Supersedes the radius/feature-size notes in 20.8:
   cell(-13,-1) ~70-80%, leaving large erosion openings for light/view. Dedicated-server smokes re-run after this pass,
   seed16: standalone `oasis` 7/7, combined `all_biomes` 7/7, Anchor `anchors` 20/20 PROBE_OK, 0 errors/warnings.
   Temp probes: `OasisSkyProbe` plus updated `OasisVoxelRender`/`OasisProbe`/`OasisSmokeFind`.
+
+### 20.24 Oasis varied checkerboard canopy roofs and offset/distorted pillar rings
+
+- Canopy roofs are now individually shaped instead of two near-identical sails: `Shell` takes `widthPower`
+  (0.45..1.0 primary, 0.55..1.4 secondary), `widthSkew` (±0.20/0.22), `wingAmp` (0.10..0.38/0.05..0.38),
+  `edgeAmp` (0.055..0.14/0.05..0.14), `edgeFreq` (2.2..4.2/2.0..4.2), randomized bow, base height, arch, crown,
+  mid-width (12..17*scale / 8..12.5*scale), thickness and hole count (6..9 / 4..7). Both canopies and ramp wings keep
+  large erosion openings for light/view.
+- Roof checkerboard: `structureMaterial` gives `KIND_SHELL` a 2x2-block checkerboard paving on both faces: top
+  alternates `SMOOTH_SANDSTONE` / `CUT_RED_SANDSTONE` (`(floorDiv(x,2)+floorDiv(z,2)) & 1`), underside alternates
+  `SANDSTONE` / `RED_SANDSTONE`; shell interior keeps red/orange strata and shell edges remain readable.
+- Ring decks (`DeckSpec.basePadR = deckR + 4.5*scale`) are now offset, elliptical-squircle rings built by
+  `chooseRingPad` / `ringCovers`. For each deck the solver gathers required directions (all bridge exits at that
+  height, staircase landing, ramp take-off) and samples an outer rim arc between them (or a full circle when
+  connections surround the column). It searches 72 directions x aspect candidates (0.74..1.0, fallback toward more
+  circular only when needed) and random squircle power (2.15..3.4), taking the largest offset (up to 0.62*pad radius)
+  that still covers every required connection point: bridge/rim reach `trunkR*1.10+0.40*scale + max(1.2, 1.5*scale)`,
+  stair landing `stairInner+1.0`. Free sides retract fully inside the column so some rings show no protrusion there,
+  while every bridge/ramp/stair landing stays connected. Outer-pillar shelves use the same chooser. Rounded belly
+  discs under rings follow the shifted pads.
+- Spiral staircases moved outside the deck pad (`sr = maxPadR + halfL + 0.6*scale`, treads `halfW=2.4*scale`,
+  `halfL=2.8*scale`) so stairwell headroom carves never bite through the inner walkable ring. Each stair deck gets a
+  short radial landing connector pad (1.6*scale x 1.25*scale, thickness 3) from the inner ring to the top tread.
+  Stair phasing now tests 480 candidates, rejects 2-3 block vertical conflicts with bridges (same/±1 block steps are
+  allowed), and scores landings to sit near bridge exits with required angles clustered in a semicircle.
+- Verified (`OasisProbe`) 16/16 decks reachable (12 tower + 3 outer pillar + F sky deck) and ramps 8/8 visited across
+  8 anchor seeds (16/12345/99/7/1/42/777/5045795882071027972) and multiple standalone cells/scales; floating fragments
+  reduced to 0-3 single-block bits (no large chunks). `OasisAnchorCheck` r400 purity 1.000 all seeds; `OasisSkyProbe`:
+  standalone cell(-2,-1) 80.3% basin covered (51.5% shell), pond 83.3%; anchor seed16 67.0% (45.7% shell), pond 67.7%;
+  combined cell(-13,-1) 73.8% (48.2% shell), pond 84.8%; 2 ramps, 4 shells, 20 bridge supports. Dedicated-server smokes
+  re-run after regeneration of smoke coordinates: standalone `oasis` 7/7, combined `all_biomes` 7/7, Anchor `anchors`
+  20/20 PROBE_OK, 0 errors/warnings. Temp probes: updated `OasisProbe` (bridge reachability debug) and
+  `OasisSmokeFind` coordinates; `OasisVoxelRender` close-ups confirm checkerboard roofs and varied silhouettes.

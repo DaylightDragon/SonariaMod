@@ -375,12 +375,14 @@ public final class OasisField {
         public final boolean ramp;
         public final double ax, az, bx, bz, dx, dz, chord, nx, nz, bow;
         public final double yStart, yEnd, arch, holdT, wEnd, wMid, thickEnd, thickMid, crown;
+        public final double widthPower, widthSkew, wingAmp, edgeAmp, edgeFreq;
         public final double phase, phase2;
         final double[] holes; // {t0, vFrac (-1..1 of wMid), rt blocks, rv blocks} groups of 4
 
         Shell(boolean ramp, double ax, double az, double bx, double bz, double bow,
               double yStart, double yEnd, double arch, double holdT, double wEnd, double wMid,
-              double thickEnd, double thickMid, double crown, double phase, double phase2, double[] holes) {
+              double thickEnd, double thickMid, double crown, double widthPower, double widthSkew,
+              double wingAmp, double edgeAmp, double edgeFreq, double phase, double phase2, double[] holes) {
             this.ramp = ramp;
             this.ax = ax;
             this.az = az;
@@ -404,6 +406,11 @@ public final class OasisField {
             this.thickEnd = thickEnd;
             this.thickMid = thickMid;
             this.crown = crown;
+            this.widthPower = widthPower;
+            this.widthSkew = widthSkew;
+            this.wingAmp = wingAmp;
+            this.edgeAmp = edgeAmp;
+            this.edgeFreq = edgeFreq;
             this.phase = phase;
             this.phase2 = phase2;
             this.holes = holes == null ? new double[0] : holes;
@@ -420,12 +427,16 @@ public final class OasisField {
             double cx = this.ax + this.dx * along + this.nx * camber;
             double cz = this.az + this.dz * along + this.nz * camber;
             double v = (px - cx) * this.nx + (pz - cz) * this.nz;
-            double wBase = this.wEnd + (this.wMid - this.wEnd) * Math.pow(Math.sin(Math.PI * t), 0.65);
+            double sinT = Math.sin(Math.PI * t);
+            double profile = Math.pow(Math.max(0.0, sinT), this.widthPower);
+            double skew = 1.0 + this.widthSkew * Math.cos(Math.PI * t);
+            double wing = 1.0 + this.wingAmp * Math.sin(2.0 * Math.PI * t + this.phase * 0.73 + 1.1);
+            double wBase = this.wEnd + (this.wMid - this.wEnd) * Math.max(0.0, profile * skew * wing);
             if (wBase <= 0.4) {
                 return false;
             }
-            double edge = 1.0 + (this.ramp ? 0.04 : 0.11) * Math.sin(along * 0.35 + this.phase)
-                + (this.ramp ? 0.02 : 0.06) * Math.sin(v * 0.55 + this.phase2);
+            double edge = 1.0 + this.edgeAmp * Math.sin(along * 0.22 * this.edgeFreq + this.phase)
+                + this.edgeAmp * 0.55 * Math.sin(v * 0.27 * this.edgeFreq + this.phase2);
             double q = Math.abs(v) / (wBase * Math.max(0.5, edge));
             if (q >= 1.0) {
                 return false;
@@ -1294,9 +1305,20 @@ public final class OasisField {
     /** Material of a structure span block at {@code y} between {@code lo..hi} of the given span kind. */
     public int structureMaterial(Site site, int x, int y, int z, int lo, int hi, byte kind) {
         boolean top = y == hi;
+        if (kind == KIND_SHELL) {
+            // Canopy/ramp shells get a 2x2-block checkerboard tile paving on both the upper surface and the
+            // underside, so roofs read as distinct patterned sheets from above and from the basin below.
+            int tile = ((Math.floorDiv(x, 2) + Math.floorDiv(z, 2)) & 1);
+            if (top) {
+                return tile == 0 ? SMOOTH_SANDSTONE : CUT_RED_SANDSTONE;
+            }
+            if (y == lo) {
+                return tile == 0 ? SANDSTONE : RED_SANDSTONE;
+            }
+        }
         if (top) {
-            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF || kind == KIND_SHELL) {
-                // Walkable decks/bridges/shelves/shell tops: pale smooth sandstone paving with mossy patches near ground.
+            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF) {
+                // Walkable decks/bridges/shelves tops: pale smooth sandstone paving with mossy patches near ground.
                 double n = this.noise.noise2(x * 0.09 + 21.3, z * 0.09 - 7.7);
                 if (y <= site.groundY + Math.max(6, (int) (10 * site.scale)) && n > 0.18) {
                     return n > 0.42 ? MOSS : GRASS;
@@ -1331,6 +1353,34 @@ public final class OasisField {
     // ---------------------------------------------------------------------------------------------
 
     private final class SiteBuilder {
+        /** Deferred deck pad specification (offset/distorted ring pads are built after bridge/stairs are known). */
+        static final class DeckSpec {
+            final int towerIndex;
+            final double tx;
+            final double tz;
+            final double deckR;
+            final double trunkRadius;
+            final int topBlock;
+            final int level;
+            final boolean skyDeck;
+
+            DeckSpec(int towerIndex, double tx, double tz, double deckR, double trunkRadius, int topBlock, int level,
+                     boolean skyDeck) {
+                this.towerIndex = towerIndex;
+                this.tx = tx;
+                this.tz = tz;
+                this.deckR = deckR;
+                this.trunkRadius = trunkRadius;
+                this.topBlock = topBlock;
+                this.level = level;
+                this.skyDeck = skyDeck;
+            }
+
+            double basePadR(double scale) {
+                return this.deckR + 4.5 * scale;
+            }
+        }
+
         final long cellX;
         final long cellZ;
         final double cx;
@@ -1347,6 +1397,10 @@ public final class OasisField {
         final List<DeckInfo> decks = new ArrayList<>();
         final List<SupportInfo> supports = new ArrayList<>();
         final List<Shell> shells = new ArrayList<>();
+        final List<DeckSpec> deckSpecs = new ArrayList<>();
+        final java.util.Map<Long, Double> landingAngles = new java.util.HashMap<>();
+        final java.util.Map<Integer, Double> rampAngles = new java.util.HashMap<>();
+        final java.util.Map<Integer, Double> outerPillarOffsets = new java.util.HashMap<>();
         final int gy;
         double entryAngle;
         double reach;
@@ -1473,15 +1527,18 @@ public final class OasisField {
             this.buildSpringPillar();
 
             // Three outer rock pillars carrying long high hanging bridges from tower upper decks (skyline arches).
-            double[] outer1 = this.buildOuterPillar(2.00, 66.0, 50.0, 28);
-            double[] outer2 = this.buildOuterPillar(-0.45, 62.0, 48.0, 28);
-            double[] outer3 = this.buildOuterPillar(4.75, 68.0, 44.0, 28);
+            TowerInfo towerE = towers.get(1);
+            TowerInfo towerD = towers.get(0);
+            TowerInfo towerC = towers.get(4);
+            double[] outer1 = this.buildOuterPillar(2.00, 66.0, 50.0, 28, towerE.x(), towerE.z());
+            double[] outer2 = this.buildOuterPillar(-0.45, 62.0, 48.0, 28, towerD.x(), towerD.z());
+            double[] outer3 = this.buildOuterPillar(4.75, 68.0, 44.0, 28, towerC.x(), towerC.z());
             int deck28 = gy + Math.max(7, (int) Math.round(28.0 * sc));
-            this.buildOuterBridge(towers.get(1).x(), towers.get(1).z(), outer1[0], outer1[1], deck28, 1.0,
+            this.buildOuterBridge(towerE.x(), towerE.z(), outer1[0], outer1[1], deck28, 1.0,
                 new double[]{0.30, 0.70});
-            this.buildOuterBridge(towers.get(0).x(), towers.get(0).z(), outer2[0], outer2[1], deck28, 1.0,
+            this.buildOuterBridge(towerD.x(), towerD.z(), outer2[0], outer2[1], deck28, 1.0,
                 new double[]{0.18, 0.82});
-            this.buildOuterBridge(towers.get(4).x(), towers.get(4).z(), outer3[0], outer3[1], deck28, 0.95,
+            this.buildOuterBridge(towerC.x(), towerC.z(), outer3[0], outer3[1], deck28, 0.95,
                 new double[]{0.30, 0.70});
 
             // Sky deck on tower F (+42) reachable by the high diagonal sky bridge from tower A.
@@ -1514,15 +1571,18 @@ public final class OasisField {
             this.buildOuterBridge(towerA.x(), towerA.z(), towerF.x(), towerF.z(), deck42, 1.15,
                 new double[]{0.14, 0.86});
 
-            // Spiral stairs on the towers that need them (D, A, B); phased after all bridges are known. E and C
-            // use ramp wings to reach L1 and their L2 decks are connected through the D-E / B-C high bridges.
-            this.buildTowerStairs(towers.get(0));
-            this.buildTowerStairs(towers.get(2));
-            this.buildTowerStairs(towers.get(3));
-
-            // Curved canopy shells and climbable outward ramp wings.
+            // Curved canopy shells and climbable outward ramp wings (ramp directions are recorded for deck pads).
             this.buildCanopyShells(picked);
             this.buildRampWings();
+
+            // Spiral stairs on the towers that need them (D, A, B); phased after all bridges are known and with
+            // landing angles chosen so offset deck rings still catch the stair tops. E and C use ramp wings.
+            this.buildTowerStairs(0, towers.get(0));
+            this.buildTowerStairs(2, towers.get(2));
+            this.buildTowerStairs(3, towers.get(3));
+
+            // Offset/distorted deck rings around towers and pillars (built after stairs/bridges/ramps are known).
+            this.buildDeckGeometry();
 
             // Outer free-standing spires (silhouette ring, never blocking the entry path or the ramp wings).
             this.buildOuterSpires();
@@ -1657,27 +1717,12 @@ public final class OasisField {
                 topEstimate = Math.max(topEstimate, (int) Math.ceil(top2 + 1.0));
             }
 
-            // Decks: wide flat walkable table around the trunk plus a thick rounded overhanging shelf underneath.
+            // Decks: recorded here, built as offset/distorted ring pads after stairs/bridges are known.
             int[] deckTopArr = new int[deckLevels.length];
-            double maxPadR = 0.0;
             for (int i = 0; i < deckLevels.length; i++) {
                 int deckTop = deckTops[i];
                 deckTopArr[i] = deckTop;
-                double dr = (deckR + 2.8 * sc) * (0.99 + 0.02 * rng.nextDouble());
-                maxPadR = Math.max(maxPadR, dr);
-                double padAngle = rng.nextDouble() * Math.PI * 0.5;
-                addPad(tx, tz, deckTop, 3, dr, dr, padAngle, 2.7, KIND_DECK);
-                // Rounded belly strictly inside the stair ring so it never blocks the climbing ribbon.
-                double discAngle = rng.nextDouble() * Math.PI;
-                double bellyR = Math.max(tr * 0.85, dr - 3.0 * sc);
-                double halfThick = (1.7 + 0.6 * rng.nextDouble()) * sc;
-                addPrim(PrimitiveSculpt.disc(tx + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc,
-                    deckTop - 1.35 * sc - halfThick,
-                    tz + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc,
-                    bellyR, bellyR * (0.9 + 0.15 * rng.nextDouble()), halfThick, discAngle,
-                    (rng.nextDouble() * 2.0 - 1.0) * 0.35 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.35 * sc,
-                    phase + i * 1.7, phase2 + i * 0.9), bellyR + 0.5 * sc, deckTop + 1.0);
-                decks.add(new DeckInfo(tx, tz, deckTop, dr, deckLevels[i]));
+                deckSpecs.add(new DeckSpec(index, tx, tz, deckR, tr, deckTop, deckLevels[i], false));
             }
             // Extra stacked cap discs above the highest deck (Desert Plateau-like stacked shelves, clear of stairs).
             if (canonicalHeight > 40.0) {
@@ -1702,8 +1747,40 @@ public final class OasisField {
             towers.add(new TowerInfo(tx, tz, br, tr, deckR, topH, gy + topH, deckTopArr));
         }
 
-        /** Spiral stairs for a multi-level tower, phased to avoid vertical collisions with bridge exits. */
-        void buildTowerStairs(TowerInfo tower) {
+        double angularDiff(double a, double b) {
+            double d = (a - b) % (Math.PI * 2.0);
+            if (d > Math.PI) d -= Math.PI * 2.0;
+            if (d < -Math.PI) d += Math.PI * 2.0;
+            return Math.abs(d);
+        }
+
+        java.util.List<Double> bridgeExitAnglesAt(TowerInfo tower, int topBlock) {
+            java.util.List<Double> out = new java.util.ArrayList<>();
+            double tx = tower.x();
+            double tz = tower.z();
+            double minD = tower.trunkRadius() * 0.55;
+            double maxD = tower.deckRadius() + 12.0 * this.s;
+            for (Pad pad : pads) {
+                if (pad.kind != KIND_BRIDGE || pad.topBlock != topBlock) {
+                    continue;
+                }
+                double dx = pad.cx - tx;
+                double dz = pad.cz - tz;
+                double d = Math.hypot(dx, dz);
+                if (d < minD || d > maxD) {
+                    continue;
+                }
+                out.add(Math.atan2(dz, dx));
+            }
+            return out;
+        }
+
+        long deckKey(int towerIndex, int topBlock) {
+            return ((long) towerIndex << 32) ^ (topBlock & 0xFFFFFFFFL);
+        }
+
+        /** Spiral stairs for a multi-level tower, phased to avoid bridge exits and align deck ring protrusions. */
+        void buildTowerStairs(int towerIndex, TowerInfo tower) {
             double sc = this.s;
             double tx = tower.x();
             double tz = tower.z();
@@ -1715,27 +1792,34 @@ public final class OasisField {
             }
             int nPads = Math.min(MAX_STAIRS, 2 * rise);
             double maxPadR = 0.0;
-            for (DeckInfo dk : decks) {
-                if (Math.hypot(dk.x() - tx, dk.z() - tz) < 1.0) {
-                    maxPadR = Math.max(maxPadR, dk.radius());
+            for (DeckSpec ds : deckSpecs) {
+                if (ds.towerIndex == towerIndex) {
+                    maxPadR = Math.max(maxPadR, ds.basePadR(sc));
                 }
             }
             if (maxPadR <= 0.0) {
-                maxPadR = tower.deckRadius() + 2.8 * sc;
+                maxPadR = tower.deckRadius() + 4.5 * sc;
             }
-            double sr = maxPadR + 0.2 * sc;
+            double halfW = 2.4 * sc;
+            double halfL = 2.8 * sc;
+            // The spiral treads sit just outside the deck pad radius, so their clearance carves can never bite
+            // through the inner walkable ring; a short radial landing connector joins each deck to its stair.
+            double sr = maxPadR + halfL + 0.6 * sc;
             double spacing = 1.5 * sc;
             double dTheta = spacing / sr;
-            double halfW = 2.6 * sc;
-            double halfL = 1.55 * sc;
+            java.util.Map<Integer, java.util.List<Double>> bridgeAngles = new java.util.HashMap<>();
+            for (int top : deckTops) {
+                bridgeAngles.put(top, bridgeExitAnglesAt(tower, top));
+            }
             double bestDir = 1.0;
             double bestStart = 0.0;
-            int bestConflicts = Integer.MAX_VALUE;
-            for (int attempt = 0; attempt < 36; attempt++) {
+            double bestScore = Double.MAX_VALUE;
+            for (int attempt = 0; attempt < 480; attempt++) {
                 double dir = (attempt & 1) == 0 ? 1.0 : -1.0;
                 double start = rng.nextDouble() * Math.PI * 2.0;
-                int conflicts = 0;
-                for (int i = 0; i < nPads && conflicts < bestConflicts; i++) {
+                double score = 0.0;
+                boolean bad = false;
+                for (int i = 0; i < nPads && !bad; i++) {
                     double th = start + dir * dTheta * i;
                     int tb = gy + 1 + (i / 2);
                     if (tb > maxDeckTop) {
@@ -1751,22 +1835,84 @@ public final class OasisField {
                         if (Math.hypot(px - other.cx, pz - other.cz) > need) {
                             continue;
                         }
-                        // Blocks a bridge walkway whose feet/headroom would be covered by this stair pad or by
-                        // the bridge arch/blob below a nearby bridge deck.
-                        if (tb >= other.topBlock - (int) Math.ceil(6.0 * sc) && tb <= other.topBlock + 3) {
-                            conflicts++;
-                            break;
+                        // Same-height or one-block-offset pads merge into gentle steps (good for connecting a
+                        // staircase landing to a bridge). Two or three blocks offset would form a wall or block
+                        // head room; four or more blocks still leave clear passage below/above.
+                        int diff = tb - other.topBlock;
+                        if (Math.abs(diff) >= 2 && Math.abs(diff) <= 3) {
+                            score += 1000000.0;
+                            if (score >= bestScore) {
+                                bad = true;
+                                break;
+                            }
                         }
                     }
                 }
-                if (conflicts < bestConflicts) {
-                    bestConflicts = conflicts;
+                if (bad) {
+                    continue;
+                }
+                // Align staircase landings near bridge exits and keep each deck's required connection angles
+                // clustered in a semicircle whenever possible, so the offset/distorted ring can cover them with
+                // a connected outer rim while still retracting on the opposite free side.
+                for (int top : deckTops) {
+                    int iFirst = -1;
+                    for (int i = 0; i < nPads; i++) {
+                        int tb = Math.min(maxDeckTop, gy + 1 + (i / 2));
+                        if (tb == top) {
+                            iFirst = i;
+                            break;
+                        }
+                    }
+                    if (iFirst < 0) {
+                        continue;
+                    }
+                    double landing = start + dir * dTheta * iFirst;
+                    java.util.List<Double> exits = bridgeAngles.get(top);
+                    java.util.List<Double> angles = new java.util.ArrayList<>(exits);
+                    angles.add(landing);
+                    java.util.Collections.sort(angles);
+                    double largestGap = 0.0;
+                    for (int k = 0; k < angles.size(); k++) {
+                        double a = angles.get(k);
+                        double b = (k + 1 < angles.size()) ? angles.get(k + 1)
+                            : angles.get(0) + Math.PI * 2.0;
+                        largestGap = Math.max(largestGap, b - a);
+                    }
+                    double targetGap = Math.PI + 0.15;
+                    if (largestGap < targetGap) {
+                        score += (targetGap - largestGap) * 800.0;
+                    }
+                    if (!exits.isEmpty()) {
+                        double minDist = Math.PI;
+                        for (double a : exits) {
+                            minDist = Math.min(minDist, angularDiff(landing, a));
+                        }
+                        score += minDist * 50.0;
+                    }
+                }
+                if (score < bestScore) {
+                    bestScore = score;
                     bestDir = dir;
                     bestStart = start;
-                    if (conflicts == 0) {
+                    if (score == 0.0) {
                         break;
                     }
                 }
+            }
+            for (int top : deckTops) {
+                double landing = bestStart;
+                for (int i = 0; i < nPads; i++) {
+                    int tb = Math.min(maxDeckTop, gy + 1 + (i / 2));
+                    if (tb == top) {
+                        landing = bestStart + bestDir * dTheta * i;
+                        landingAngles.put(deckKey(towerIndex, top), landing);
+                        break;
+                    }
+                }
+                // Short radial landing bridge from the inner deck ring out to the spiral top tread.
+                double rMid = maxPadR + 0.35 * sc;
+                addPad(tx + Math.cos(landing) * rMid, tz + Math.sin(landing) * rMid, top, 3,
+                    1.6 * sc, 1.25 * sc, landing, 3.0, KIND_DECK);
             }
             for (int i = 0; i < nPads; i++) {
                 double th = bestStart + bestDir * dTheta * i;
@@ -1821,52 +1967,63 @@ public final class OasisField {
         void buildSkyDeck(TowerInfo tower) {
             double sc = this.s;
             int deckTop = gy + Math.max(7, (int) Math.round(42.0 * sc));
-            double padR = tower.deckRadius() + 2.8 * sc;
-            addPad(tower.x(), tower.z(), deckTop, 3, padR, padR, rng.nextDouble() * Math.PI * 0.5, 2.7, KIND_DECK);
-            double tr = tower.trunkRadius();
-            double bellyR = Math.max(tr * 0.85, padR - 3.0 * sc);
-            double halfThick = (1.7 + 0.6 * rng.nextDouble()) * sc;
-            addPrim(PrimitiveSculpt.disc(tower.x(), deckTop - 1.35 * sc - halfThick, tower.z(), bellyR,
-                bellyR * 0.95, halfThick, rng.nextDouble() * Math.PI, 0.0, 0.0,
-                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0), bellyR + 0.5 * sc, deckTop + 1.0);
-            decks.add(new DeckInfo(tower.x(), tower.z(), deckTop, padR, 42));
+            deckSpecs.add(new DeckSpec(5, tower.x(), tower.z(), tower.deckRadius(), tower.trunkRadius(),
+                deckTop, 42, true));
         }
 
         void buildCanopyShells(int[][] pickedPairs) {
             double sc = this.s;
-            // Big weathered canopy sail spanning A-F across the pond center, pierced by large erosion holes.
+            // Big weathered canopy sail spanning A-F across the pond center; shape, width, arch and holes vary.
             TowerInfo a = towers.get(2);
             TowerInfo f = towers.get(5);
-            double bow1 = (rng.nextBoolean() ? 1.0 : -1.0) * (4.0 + 3.0 * rng.nextDouble()) * sc;
-            double y1 = gy + 34.0 * sc;
+            double bow1 = (rng.nextBoolean() ? 1.0 : -1.0) * (3.0 + 5.0 * rng.nextDouble()) * sc;
+            double y1 = gy + (33.0 + rng.nextDouble() * 2.0) * sc;
             double chord1 = Math.hypot(f.x() - a.x(), f.z() - a.z());
-            double wMid1 = 14.0 * sc;
-            double[] holes1 = makeShellHoles(8, chord1, wMid1, 0.24, 0.76);
-            addShell(new Shell(false, a.x(), a.z(), f.x(), f.z(), bow1, y1, y1, 4.0 * sc, 0.0,
-                7.0 * sc, wMid1, Math.max(2.0, 2.8 * sc), Math.max(3.2, 5.2 * sc), 2.0 * sc,
+            double wMid1 = (12.0 + 5.0 * rng.nextDouble()) * sc;
+            double arch1 = (2.6 + 2.6 * rng.nextDouble()) * sc;
+            double crown1 = (1.3 + 1.1 * rng.nextDouble()) * sc;
+            double wp1 = 0.45 + 0.55 * rng.nextDouble();
+            double skew1 = (rng.nextDouble() * 2.0 - 1.0) * 0.20;
+            double wing1 = 0.10 + 0.28 * rng.nextDouble();
+            double edge1 = 0.055 + 0.085 * rng.nextDouble();
+            double ef1 = 2.2 + 2.0 * rng.nextDouble();
+            int holesCount1 = 6 + rng.nextInt(4);
+            double[] holes1 = makeShellHoles(holesCount1, chord1, wMid1, 0.23, 0.77);
+            addShell(new Shell(false, a.x(), a.z(), f.x(), f.z(), bow1, y1, y1, arch1, 0.0,
+                6.0 * sc, wMid1, Math.max(2.0, 2.5 * sc), Math.max(3.0, (4.2 + 1.0 * rng.nextDouble()) * sc),
+                crown1, wp1, skew1, wing1, edge1, ef1,
                 rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, holes1));
-            // Secondary curved canopy sail along one of the cross-center axes, above the +28 bridges.
+            // Secondary curved canopy along a different pair with an independently randomized silhouette.
             int[] pair = pickedPairs[rng.nextInt(pickedPairs.length)];
             TowerInfo ta = towers.get(pair[0]);
             TowerInfo tb = towers.get(pair[1]);
-            double bow2 = (rng.nextBoolean() ? 1.0 : -1.0) * (3.0 + 2.5 * rng.nextDouble()) * sc;
-            double y2 = gy + 31.0 * sc;
+            double bow2 = (rng.nextBoolean() ? 1.0 : -1.0) * (2.0 + 5.0 * rng.nextDouble()) * sc;
+            double y2 = gy + (29.5 + 2.0 * rng.nextDouble()) * sc;
             double chord2 = Math.hypot(tb.x() - ta.x(), tb.z() - ta.z());
-            double wMid2 = 10.0 * sc;
-            double[] holes2 = makeShellHoles(6, chord2, wMid2, 0.24, 0.76);
-            addShell(new Shell(false, ta.x(), ta.z(), tb.x(), tb.z(), bow2, y2, y2, 3.2 * sc, 0.0,
-                5.5 * sc, wMid2, Math.max(1.8, 2.5 * sc), Math.max(2.8, 4.4 * sc), 1.8 * sc,
+            double wMid2 = (8.0 + 4.5 * rng.nextDouble()) * sc;
+            double arch2 = (2.0 + 2.6 * rng.nextDouble()) * sc;
+            double crown2 = (1.1 + 1.0 * rng.nextDouble()) * sc;
+            double wp2 = 0.55 + 0.85 * rng.nextDouble();
+            double skew2 = (rng.nextDouble() * 2.0 - 1.0) * 0.22;
+            double wing2 = 0.05 + 0.33 * rng.nextDouble();
+            double edge2 = 0.05 + 0.09 * rng.nextDouble();
+            double ef2 = 2.0 + 2.2 * rng.nextDouble();
+            int holesCount2 = 4 + rng.nextInt(4);
+            double[] holes2 = makeShellHoles(holesCount2, chord2, wMid2, 0.23, 0.77);
+            addShell(new Shell(false, ta.x(), ta.z(), tb.x(), tb.z(), bow2, y2, y2, arch2, 0.0,
+                4.8 * sc, wMid2, Math.max(1.8, 2.2 * sc), Math.max(2.6, (3.6 + 1.0 * rng.nextDouble()) * sc),
+                crown2, wp2, skew2, wing2, edge2, ef2,
                 rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, holes2));
         }
 
         void buildRampWings() {
             double sc = this.s;
             int deck14 = gy + Math.max(7, (int) Math.round(14.0 * sc));
-            this.buildRampWing(towers.get(1), deck14);
-            this.buildRampWing(towers.get(4), deck14);
+            this.buildRampWing(1, towers.get(1), deck14);
+            this.buildRampWing(4, towers.get(4), deck14);
         }
 
-        void buildRampWing(TowerInfo tower, int deckTop) {
+        void buildRampWing(int towerIndex, TowerInfo tower, int deckTop) {
             double sc = this.s;
             double ang = Math.atan2(tower.z() - cz, tower.x() - cx);
             double groundAng = ang - 0.80 + (rng.nextDouble() * 2.0 - 1.0) * 0.05;
@@ -1874,7 +2031,8 @@ public final class OasisField {
             double gx = cx + Math.cos(groundAng) * groundR;
             double gz = cz + Math.sin(groundAng) * groundR;
             double chord = Math.hypot(gx - tower.x(), gz - tower.z());
-            double padR = tower.deckRadius() + 2.8 * sc;
+            this.rampAngles.put(towerIndex, Math.atan2(gz - tower.z(), gx - tower.x()));
+            double padR = tower.deckRadius() + 4.5 * sc;
             double holdT = clamp((padR + 1.5 * sc) / Math.max(1.0, chord), 0.10, 0.34);
             // Bow the wing outward so it sweeps around the plaza instead of cutting toward the basin.
             double dx = (gx - tower.x()) / chord;
@@ -1889,8 +2047,214 @@ public final class OasisField {
             double bow = side1 >= side2 ? bowAmt : -bowAmt;
             addShell(new Shell(true, tower.x(), tower.z(), gx, gz, bow, deckTop, gy, 0.0, holdT,
                 6.5 * sc, 9.0 * sc, Math.max(1.8, 2.4 * sc), Math.max(2.5, 4.5 * sc), 1.25 * sc,
+                0.68, 0.0, 0.0, 0.035, 2.6,
                 rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, null));
             supports.add(new SupportInfo(gx, gz, 3.0 * sc));
+        }
+
+        /** True when a squircle ring displaced by {@code offset} still covers every required point. */
+        boolean ringCovers(double bx, double bz, double dir, double offset, double a, double aspect, double power,
+                           java.util.List<double[]> req) {
+            double b = a * aspect;
+            double pcx = bx + Math.cos(dir) * offset;
+            double pcz = bz + Math.sin(dir) * offset;
+            double cosD = Math.cos(dir);
+            double sinD = Math.sin(dir);
+            for (double[] r : req) {
+                for (int j = -2; j <= 2; j++) {
+                    double ang = r[0] + j * 0.5 * r[2];
+                    double px = bx + Math.cos(ang) * r[1];
+                    double pz = bz + Math.sin(ang) * r[1];
+                    double dx = px - pcx;
+                    double dz = pz - pcz;
+                    double u = dx * cosD + dz * sinD;
+                    double v = -dx * sinD + dz * cosD;
+                    double au = Math.abs(u) / a;
+                    double av = Math.abs(v) / b;
+                    if (au > 1.0 || av > 1.0 || Math.pow(au, power) + Math.pow(av, power) > 1.0) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Picks an offset, elliptical-squircle ring pad around {@code (bx, bz)}. The offset direction and size are
+         * maximised only while every required walkable connection point stays covered, so rings can retract fully
+         * inside the pillar on free sides without ever disconnecting a bridge, ramp or staircase landing.
+         * Returns {padCx, padCz, dirAngle, aspect, power, offset}.
+         */
+        double[] chooseRingPad(double bx, double bz, double basePadR, java.util.List<double[]> req) {
+            double sc = this.s;
+            double maxLimit = basePadR * 0.62;
+            double bestScore = -1.0;
+            double bestDir = 0.0;
+            double bestOffset = 0.0;
+            double bestAspect = 1.0;
+            double bestPower = 2.4;
+            double[] aspectStarts = {0.74 + 0.26 * rng.nextDouble(), 0.88 + 0.12 * rng.nextDouble(), 1.0};
+            for (double aspect : aspectStarts) {
+                double power = 2.15 + 1.25 * rng.nextDouble();
+                int samples = 72;
+                double phase = rng.nextDouble() * (Math.PI * 2.0 / samples);
+                double roundBest = -1.0;
+                double roundDir = 0.0;
+                double roundOffset = 0.0;
+                for (int k = 0; k < samples; k++) {
+                    double dir = phase + k * (Math.PI * 2.0 / samples);
+                    if (!ringCovers(bx, bz, dir, 0.0, basePadR, aspect, power, req)) {
+                        continue;
+                    }
+                    double off = maxLimit;
+                    if (!ringCovers(bx, bz, dir, maxLimit, basePadR, aspect, power, req)) {
+                        double lo = 0.0;
+                        double hi = maxLimit;
+                        for (int it = 0; it < 16; it++) {
+                            double mid = (lo + hi) * 0.5;
+                            if (ringCovers(bx, bz, dir, mid, basePadR, aspect, power, req)) {
+                                lo = mid;
+                            } else {
+                                hi = mid;
+                            }
+                        }
+                        off = lo;
+                    }
+                    double score = off * (0.78 + 0.44 * rng.nextDouble());
+                    if (score > roundBest) {
+                        roundBest = score;
+                        roundDir = dir;
+                        roundOffset = off;
+                    }
+                }
+                if (roundBest >= 0.0) {
+                    bestScore = roundBest;
+                    bestDir = roundDir;
+                    bestOffset = roundOffset;
+                    bestAspect = aspect;
+                    bestPower = power;
+                    break;
+                }
+            }
+            if (bestScore < 0.0) {
+                bestDir = rng.nextDouble() * Math.PI * 2.0;
+                bestOffset = 0.0;
+                bestAspect = 1.0;
+                bestPower = 2.4;
+            } else {
+                bestOffset = Math.max(0.0, bestOffset - 0.04 * sc);
+            }
+            double pcx = bx + Math.cos(bestDir) * bestOffset;
+            double pcz = bz + Math.sin(bestDir) * bestOffset;
+            return new double[]{pcx, pcz, bestDir, bestAspect, bestPower, bestOffset};
+        }
+
+        /**
+         * Builds offset, distorted deck rings around towers (and the F sky deck). Each ring is an elliptical squircle
+         * shifted toward its staircase landing / bridge exits, with the opposite rim allowed to retract inside the
+         * pillar so from some sides the ring does not stick out at all.
+         */
+        void buildDeckGeometry() {
+            double sc = this.s;
+            for (DeckSpec spec : deckSpecs) {
+                double basePadR = spec.basePadR(sc);
+                Double landing = landingAngles.get(deckKey(spec.towerIndex, spec.topBlock));
+                Double ramp = spec.level == 14 ? rampAngles.get(spec.towerIndex) : null;
+                double effRock = spec.trunkRadius * 1.10 + 0.40 * sc;
+                java.util.List<double[]> req = new java.util.ArrayList<>();
+                java.util.List<Double> exits = new java.util.ArrayList<>();
+                double minD = spec.trunkRadius * 0.98;
+                double maxD = minD + 4.5 * sc;
+                for (Pad pad : pads) {
+                    if (pad.kind != KIND_BRIDGE || pad.topBlock != spec.topBlock) {
+                        continue;
+                    }
+                    double dx = pad.cx - spec.tx;
+                    double dz = pad.cz - spec.tz;
+                    double d = Math.hypot(dx, dz);
+                    if (d < minD - 1.5 * sc || d > maxD + 2.0 * sc) {
+                        continue;
+                    }
+                    double a = Math.atan2(dz, dx);
+                    boolean dup = false;
+                    for (double e : exits) {
+                        if (angularDiff(a, e) < 0.30) {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (!dup) {
+                        exits.add(a);
+                    }
+                }
+                double bridgeReach = effRock + Math.max(1.2, 1.5 * sc);
+                for (double a : exits) {
+                    req.add(new double[]{a, bridgeReach, 0.24});
+                }
+                if (landing != null) {
+                    double stairInner = basePadR + 0.3 * sc - 2.8 * sc;
+                    req.add(new double[]{landing, stairInner + 1.0, 0.26});
+                }
+                if (ramp != null) {
+                    req.add(new double[]{ramp, bridgeReach, 0.26});
+                }
+                // Keep the walkable rim continuous between required connection directions: either a full ring
+                // (when connections surround the pillar) or an arc along the cluster side, leaving the opposite
+                // free side able to retract inside the pillar.
+                if (!req.isEmpty()) {
+                    java.util.List<Double> keyAngles = new java.util.ArrayList<>();
+                    for (double[] r : req) {
+                        keyAngles.add(r[0]);
+                    }
+                    java.util.Collections.sort(keyAngles);
+                    double largestGap = -1.0;
+                    int gapIndex = 0;
+                    for (int i = 0; i < keyAngles.size(); i++) {
+                        double a = keyAngles.get(i);
+                        double b = (i + 1 < keyAngles.size()) ? keyAngles.get(i + 1) : keyAngles.get(0) + Math.PI * 2.0;
+                        double gap = b - a;
+                        if (gap > largestGap) {
+                            largestGap = gap;
+                            gapIndex = i;
+                        }
+                    }
+                    double rimReach = effRock + Math.max(1.2, 1.5 * sc);
+                    if (largestGap < Math.PI) {
+                        for (int k = 0; k < 24; k++) {
+                            req.add(new double[]{k * (Math.PI * 2.0 / 24.0), rimReach, 0.03});
+                        }
+                    } else if (keyAngles.size() > 1) {
+                        double from = keyAngles.get((gapIndex + 1) % keyAngles.size());
+                        double to = keyAngles.get(gapIndex);
+                        if (to <= from) {
+                            to += Math.PI * 2.0;
+                        }
+                        double arc = to - from;
+                        int steps = Math.max(1, (int) Math.ceil(arc / 0.11));
+                        for (int k = 1; k < steps; k++) {
+                            req.add(new double[]{from + arc * k / steps, rimReach, 0.03});
+                        }
+                    }
+                }
+                double[] ring = chooseRingPad(spec.tx, spec.tz, basePadR, req);
+                double padCx = ring[0];
+                double padCz = ring[1];
+                double dir = ring[2];
+                double aspect = ring[3];
+                double power = ring[4];
+                addPad(padCx, padCz, spec.topBlock, 3, basePadR, basePadR * aspect, dir, power, KIND_DECK);
+                // Rounded belly under the shifted pad.
+                double halfThick = (1.55 + 0.55 * rng.nextDouble()) * sc;
+                double bellyR = Math.max(spec.trunkRadius * 0.55, basePadR - 2.6 * sc);
+                double bellyRz = Math.max(spec.trunkRadius * 0.5, basePadR * aspect - 2.2 * sc);
+                double ph = rng.nextDouble() * Math.PI * 2.0;
+                double ph2 = rng.nextDouble() * Math.PI * 2.0;
+                addPrim(PrimitiveSculpt.disc(padCx, spec.topBlock - 1.35 * sc - halfThick, padCz, bellyR, bellyRz,
+                    halfThick, dir, (rng.nextDouble() * 2.0 - 1.0) * 0.32 * sc,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.32 * sc, ph, ph2),
+                    Math.max(bellyR, bellyRz) + 0.5 * sc, spec.topBlock + 1.0);
+                decks.add(new DeckInfo(padCx, padCz, spec.topBlock, basePadR, spec.level));
+            }
         }
 
         void buildSpringPillar() {
@@ -1936,7 +2300,8 @@ public final class OasisField {
             this.fallTopY = shelfTop;
         }
 
-        double[] buildOuterPillar(double relAngle, double ringFactor, double canonicalHeight, double deckOffset) {
+        double[] buildOuterPillar(double relAngle, double ringFactor, double canonicalHeight, double deckOffset,
+                                  double towerX, double towerZ) {
             double sc = this.s;
             double ang = this.entryAngle + relAngle + (rng.nextDouble() * 2.0 - 1.0) * 0.03;
             double rr = ringFactor * sc;
@@ -1957,20 +2322,29 @@ public final class OasisField {
             addPrim(PrimitiveSculpt.cone(px, gy + h * 0.78, pz, gy + h, topR, topR * 0.9,
                 Math.max(2.0, (br * 0.82) / topR), ang, (rng.nextDouble() * 2.0 - 1.0) * 0.5 * sc,
                 (rng.nextDouble() * 2.0 - 1.0) * 0.45 * sc, phase + 2.4, phase2 + 0.8), br * 1.2, gy + h + 1.0);
-            // Walkable shelf at bridge height, with a wide rounded overhanging slab underneath.
-            double padR = br + 3.2 * sc;
-            double padAng = rng.nextDouble() * Math.PI * 0.5;
-            addPad(px, pz, deckTop, 3, padR, padR, padAng, 2.7, KIND_DECK);
-            double halfThick = (2.0 + 0.6 * rng.nextDouble()) * sc;
-            double over = (1.8 + 1.8 * rng.nextDouble()) * sc;
-            addPrim(PrimitiveSculpt.disc(px, deckTop - 1.3 * sc - halfThick, pz, padR + over,
-                padR + over * (0.8 + 0.25 * rng.nextDouble()), halfThick, rng.nextDouble() * Math.PI,
+            // Offset/distorted shelf at bridge height: connectivity to the bridge is enforced while the opposite
+            // rim can retract into the pillar so some sides show no ring at all.
+            double bridgeAng = Math.atan2(towerZ - pz, towerX - px);
+            double padR = br + 3.0 * sc;
+            java.util.List<double[]> req = new java.util.ArrayList<>();
+            req.add(new double[]{bridgeAng, br * 1.08 + 1.0 * sc, 0.26});
+            double[] ring = chooseRingPad(px, pz, padR, req);
+            double pcx = ring[0];
+            double pcz = ring[1];
+            double offsetDir = ring[2];
+            double aspect = ring[3];
+            double power = ring[4];
+            addPad(pcx, pcz, deckTop, 3, padR, padR * aspect, offsetDir, power, KIND_DECK);
+            double halfThick = (1.9 + 0.6 * rng.nextDouble()) * sc;
+            double over = (1.5 + 1.5 * rng.nextDouble()) * sc;
+            addPrim(PrimitiveSculpt.disc(pcx, deckTop - 1.3 * sc - halfThick, pcz, padR + over,
+                (padR + over * (0.8 + 0.25 * rng.nextDouble())) * aspect, halfThick, offsetDir,
                 (rng.nextDouble() * 2.0 - 1.0) * 0.3 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.3 * sc,
                 phase + 3.3, phase2 + 1.7), padR + over + 1.0 * sc, deckTop + 1.0);
             supports.add(new SupportInfo(px, pz, br * 1.35));
             TowerInfo info = new TowerInfo(px, pz, br, br * 0.90, padR, h, gy + (int) h, new int[]{deckTop});
             outerPillars.add(info);
-            decks.add(new DeckInfo(px, pz, deckTop, padR, -1));
+            decks.add(new DeckInfo(pcx, pcz, deckTop, padR, -1));
             return new double[]{px, pz, deckTop};
         }
 
