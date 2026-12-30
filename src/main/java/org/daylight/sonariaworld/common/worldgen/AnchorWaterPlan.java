@@ -92,18 +92,48 @@ public final class AnchorWaterPlan {
         }
         double[] waterY = new double[n];
         double[] halfW = new double[n];
-        double minX = Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
         // River width scales with the circle size but keeps a readable minimum in compact 800-diameter worlds.
         double widthScale = Math.max(0.85, Math.min(1.5, layout.scale()));
+        // Forgotten Redwoods forest lake: the guaranteed river widens smoothly into a lake basin at (110,420)
+        // canonical (inside the dense-forest zone), then narrows back into the river on the other side.
+        double targetX = 110.0 * layout.scale();
+        double targetZ = 420.0 * layout.scale();
+        int lakeIdx = 0;
+        double lakeBest = Double.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            double d = Math.hypot(xs[i] - targetX, zs[i] - targetZ);
+            if (d < lakeBest) {
+                lakeBest = d;
+                lakeIdx = i;
+            }
+        }
+        double[] arc = new double[n];
+        for (int i = 1; i < n; i++) {
+            arc[i] = arc[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+        }
+        double lakeScale = Math.max(0.30, layout.scale());
+        double lakeHalf = 52.0 * lakeScale;
+        double lakeAlong = 82.0 * lakeScale;
+        double minX = Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
         for (int i = 0; i < n; i++) {
             waterY[i] = Math.max(FloatingIslandsField.WATER_Y, Math.floor(smooth[i]));
             halfW[i] = (3.4 + 0.65 * Math.sin(i * 0.27 + layout.seed() * 0.001) + 0.40 * Math.sin(i * 0.11 + 1.7))
                 * widthScale;
+            double dAlong = Math.abs(arc[i] - arc[lakeIdx]);
+            if (dAlong < lakeAlong) {
+                double q = dAlong / lakeAlong;
+                double bell = 0.5 + 0.5 * Math.cos(Math.PI * q);
+                double lakeHalfAt = lakeHalf * Math.pow(bell, 0.55) * (0.88 + 0.12 * Math.sin(i * 0.37 + 1.3));
+                if (lakeHalfAt > halfW[i]) {
+                    halfW[i] = lakeHalfAt;
+                }
+            }
             minX = Math.min(minX, xs[i]);
             maxX = Math.max(maxX, xs[i]);
             minZ = Math.min(minZ, zs[i]);
             maxZ = Math.max(maxZ, zs[i]);
         }
-        return new RiverPlan(xs, zs, waterY, halfW, minX - 12, minZ - 12, maxX + 12, maxZ + 12);
+        double lakePad = Math.max(12.0, lakeHalf + 12.0);
+        return new RiverPlan(xs, zs, waterY, halfW, minX - lakePad, minZ - lakePad, maxX + lakePad, maxZ + lakePad);
     }
 }

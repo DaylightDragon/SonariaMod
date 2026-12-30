@@ -601,6 +601,32 @@ public final class AnchorLayout {
         return this.riverZ;
     }
 
+    /** Shortest physical distance from (x,z) to the guaranteed anchor river polyline. */
+    public double riverDistance(double x, double z) {
+        int n = Math.min(this.riverX.length, this.riverZ.length);
+        if (n == 0) {
+            return Double.MAX_VALUE;
+        }
+        double best = Double.MAX_VALUE;
+        if (n == 1) {
+            return Math.hypot(x - this.riverX[0], z - this.riverZ[0]);
+        }
+        for (int i = 0; i + 1 < n; i++) {
+            double ax = this.riverX[i];
+            double az = this.riverZ[i];
+            double vx = this.riverX[i + 1] - ax;
+            double vz = this.riverZ[i + 1] - az;
+            double len2 = vx * vx + vz * vz;
+            double t = len2 < 1.0e-9 ? 0.0 : ((x - ax) * vx + (z - az) * vz) / len2;
+            t = Math.max(0.0, Math.min(1.0, t));
+            double d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+            if (d < best) {
+                best = d;
+            }
+        }
+        return best;
+    }
+
     private static int indexForKind(Kind kind) {
         return switch (kind) {
             case ARCH -> BiomeBorderField.archIndex();

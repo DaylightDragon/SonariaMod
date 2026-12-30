@@ -132,7 +132,28 @@ public final class RedwoodsField {
     /** Raw rolling forest hill height for the combined-world global height blend (cached sampler per seed). */
     public static double rawCombinedHeight(long seed, int x, int z) {
         RedwoodsField sampler = COMBINED_HILL_SAMPLERS.computeIfAbsent(seed, s -> new RedwoodsField(s, 0));
-        return sampler.rawBaseHeight(x, z);
+        double raw = sampler.rawBaseHeight(x, z);
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout == null || layout.seed() != seed) {
+            return raw;
+        }
+        double flat = RedwoodsSubBiomes.flatWeight(seed, x, z);
+        if (flat <= 0.0) {
+            return raw;
+        }
+        double flatHeight = 76.0 + 1.3 * sampler.noise.noise2(x * 0.018 + 13.7, z * 0.018 - 6.1)
+            + 0.6 * sampler.noise.noise2(x * 0.055 - 4.2, z * 0.055 + 9.3);
+        return raw * (1.0 - flat) + flatHeight * flat;
+    }
+
+    /** True when this field runs inside the anchored circular world. */
+    private boolean anchorWorld() {
+        return this.borderGrid > 0 && BiomeBorderField.anchorLayout() != null;
+    }
+
+    private RedwoodsSubBiomes.StructureProfile anchorProfile(double x, double z) {
+        return RedwoodsSubBiomes.structureProfile(true,
+            RedwoodsSubBiomes.subtypeAt(this.seed, x, z));
     }
 
     double rawBaseHeight(int x, int z) {
@@ -196,11 +217,13 @@ public final class RedwoodsField {
 
     private ForestPond computePond(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, POND_SALT, cellX, cellZ), 0x7F4A7C15L, 0L, 0L));
-        if (rng.nextDouble() > POND_CHANCE) {
-            return null;
-        }
+        double chanceRoll = rng.nextDouble();
         double centerX = cellX * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
         double centerZ = cellZ * POND_CELL + POND_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 24.0;
+        double pondChance = this.anchorWorld() ? this.anchorProfile(centerX, centerZ).pondChance() : POND_CHANCE;
+        if (chanceRoll > pondChance) {
+            return null;
+        }
         double sizeRoll = rng.nextDouble();
         double radius;
         if (sizeRoll < 0.45) {
@@ -353,6 +376,44 @@ public final class RedwoodsField {
     // Mountains assembled from tilted rounded primitives + through-caves
     // ---------------------------------------------------------------------------------------------
 
+    /**
+     * Places the guaranteed anchor-world highland mountain at the widest interior spot of the highlands zone
+     * (maximizing biome-border clearance while staying away from the guaranteed river).
+     */
+    private double[] anchorHighlandMountainCenter(long cellX, long cellZ) {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        double s = layout.scale();
+        double minX = (RedwoodsSubBiomes.HIGHLANDS_CX - RedwoodsSubBiomes.HIGHLANDS_RX) * s;
+        double maxX = (RedwoodsSubBiomes.HIGHLANDS_CX + RedwoodsSubBiomes.HIGHLANDS_RX) * s;
+        double minZ = (RedwoodsSubBiomes.HIGHLANDS_CZ - RedwoodsSubBiomes.HIGHLANDS_RZ) * s;
+        double maxZ = (RedwoodsSubBiomes.HIGHLANDS_CZ + RedwoodsSubBiomes.HIGHLANDS_RZ) * s;
+        double step = Math.max(3.0, 7.0 * Math.max(s, 0.3));
+        double bestScore = Double.NEGATIVE_INFINITY;
+        double bestX = RedwoodsSubBiomes.HIGHLANDS_CX * s;
+        double bestZ = RedwoodsSubBiomes.HIGHLANDS_CZ * s;
+        for (double x = minX; x <= maxX; x += step) {
+            for (double z = minZ; z <= maxZ; z += step) {
+                if (!RedwoodsSubBiomes.isSubtype(this.seed, x, z, RedwoodsSubBiomes.Subtype.HIGHLANDS)) {
+                    continue;
+                }
+                double river = layout.riverDistance(x, z);
+                double score = layout.borderDistance(x, z, true) + 0.15 * Math.min(river, 120.0 + 40.0 * s);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestX = x;
+                    bestZ = z;
+                }
+            }
+        }
+        double off = (((cellX * 7349L + cellZ * 9173L) & 7L) - 3.5) * 1.6 * s;
+        double ox = bestX + off;
+        double oz = bestZ - off * 0.6;
+        if (RedwoodsSubBiomes.isSubtype(this.seed, ox, oz, RedwoodsSubBiomes.Subtype.HIGHLANDS)) {
+            return new double[]{ox, oz};
+        }
+        return new double[]{bestX, bestZ};
+    }
+
     public Mountain mountainAt(long cellX, long cellZ) {
         long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
         Optional<Mountain> cached = this.mountainCache.get(key);
@@ -369,16 +430,41 @@ public final class RedwoodsField {
 
     private Mountain computeMountain(long cellX, long cellZ) {
         SiteRandom rng = new SiteRandom(mix(mix(this.seed, MOUNTAIN_SALT, cellX, cellZ), 0xD1B54A32L, 0L, 0L));
-        if (rng.nextDouble() > MOUNTAIN_CHANCE) {
+        double chanceRoll = rng.nextDouble();
+        double cellCenterX = cellX * MOUNTAIN_CELL + MOUNTAIN_CELL * 0.5;
+        double cellCenterZ = cellZ * MOUNTAIN_CELL + MOUNTAIN_CELL * 0.5;
+        boolean anchorWorld = this.anchorWorld();
+        double centerX = cellCenterX + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        double centerZ = cellCenterZ + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
+        RedwoodsSubBiomes.StructureProfile profile = RedwoodsSubBiomes.NORMAL;
+        if (anchorWorld) {
+            AnchorLayout layout = BiomeBorderField.anchorLayout();
+            boolean highlandCell = RedwoodsSubBiomes.touchesSubtype(this.seed, cellCenterX, cellCenterZ,
+                MOUNTAIN_CELL * 0.5, RedwoodsSubBiomes.Subtype.HIGHLANDS);
+            if (highlandCell) {
+                profile = RedwoodsSubBiomes.ANCHOR_HIGHLANDS;
+                double[] hc = this.anchorHighlandMountainCenter(cellX, cellZ);
+                centerX = hc[0];
+                centerZ = hc[1];
+            } else {
+                profile = this.anchorProfile(centerX, centerZ);
+            }
+        }
+        if (chanceRoll > profile.mountainChance()) {
             return null;
         }
-        double centerX = cellX * MOUNTAIN_CELL + MOUNTAIN_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
-        double centerZ = cellZ * MOUNTAIN_CELL + MOUNTAIN_CELL * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 28.0;
         double baseY = baseHeight((int) Math.floor(centerX), (int) Math.floor(centerZ));
         double sizeRoll = rng.nextDouble();
-        double mainRadius = sizeRoll < 0.28 ? 18.0 + rng.nextDouble() * 6.0
-            : (sizeRoll < 0.78 ? 24.0 + rng.nextDouble() * 8.0 : 32.0 + rng.nextDouble() * 8.0);
-        double mainHeight = 28.0 + rng.nextDouble() * 18.0 + mainRadius * 0.25;
+        double mainRadius = (sizeRoll < 0.28 ? 18.0 + rng.nextDouble() * 6.0
+            : (sizeRoll < 0.78 ? 24.0 + rng.nextDouble() * 8.0 : 32.0 + rng.nextDouble() * 8.0))
+            * profile.mountainScale();
+        if (profile == RedwoodsSubBiomes.ANCHOR_HIGHLANDS) {
+            mainRadius = Math.max(mainRadius, 30.0 * profile.mountainScale());
+        }
+        if (anchorWorld && BiomeBorderField.anchorLayout().riverDistance(centerX, centerZ) < mainRadius + 16.0) {
+            return null; // keep the guaranteed river/lake corridor clear for continuous water
+        }
+        double mainHeight = (28.0 + rng.nextDouble() * 18.0) * profile.mountainScale() + mainRadius * 0.25;
         int cylCount = 1 + (rng.nextDouble() < 0.72 ? 1 : 0) + (rng.nextDouble() < 0.34 ? 1 : 0);
         Primitive[] primitives = new Primitive[cylCount + 3];
         int pCount = 0;
@@ -419,7 +505,9 @@ public final class RedwoodsField {
         Primitive[] used = new Primitive[pCount];
         System.arraycopy(primitives, 0, used, 0, used.length);
         Mountain mountain = new Mountain(cellX, cellZ, centerX, centerZ, baseY, mainRadius, mainHeight, used, rng);
-        if (this.borderGrid > 0 && BiomeBorderField.boxIntersectsBorderZone(mountain.minX, mountain.minZ,
+        if (this.borderGrid > 0 && !(this.anchorWorld()
+            && profile == RedwoodsSubBiomes.ANCHOR_HIGHLANDS)
+            && BiomeBorderField.boxIntersectsBorderZone(mountain.minX, mountain.minZ,
             mountain.maxX, mountain.maxZ, this.borderGrid, BORDER_SITE_CLEARANCE)) {
             return null;
         }

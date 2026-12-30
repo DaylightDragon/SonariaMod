@@ -954,7 +954,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (one dry point was inside protected forced Plains mega rock). Regenerated anchor smoke 20+18 = 38/38 PROBE_OK,
   0 errors; `FlowerCheck 16 400` ring 816/816 reachable, 106 stair states. Temp probes `RiverPointGen`, `RiverProbe`,
   `DryNaturalProbe`, `FloatingAnchorProbe2`. Existing worlds keep old dry chunks; create a new world.
-- **Plains subtypes share profile code (latest, docs 20.16):** `PlainsSubBiomes` defines `Subtype
+- **Plains subtypes share profile code (docs 20.16):** `PlainsSubBiomes` defines `Subtype
   {MAIN,CALM,GROVE,HIGHLANDS}`, `subtypeAt(seed,x,z)` and `StructureProfile(formationChance, megaChance,
   formationScale, highlandClusters)`; `AnchorBiomeSource.resolvePlainsSubBiome` and `PlainsField` both consume it,
   reusing the same terrain/formation/highland builders. Profiles: `NORMAL(.55,.55,1.0)`,
@@ -965,5 +965,25 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   highlands). Multi-seed probe: 4/8 seeds have 1-2 calm outcrops; highland clusters 1-2 cells/seed; forced megas 2/seed.
   Default anchor smoke 38/38 PROBE_OK; `AnchorRadiusProbe` seed16/12345 15/15. Temp probes `PlainsCalmProbe3`,
   `PlainsCalmMulti`.
+- **Redwoods subtypes + river lake + no random anchor rivers (latest, docs 20.17):**
+  `RedwoodsSubBiomes` mirrors Plains with `Subtype {MAIN,SIMPLE,FLAT,HIGHLANDS,FOREST}`, `subtypeAt`,
+  `touchesSubtype`, `flatWeight`, `StructureProfile(mountainChance,mountainScale,pondChance)`. Ordinary worlds only
+  base `redwoods` (`NORMAL .46/1.0/.26`; AllModBiomes filters subtypes). Anchor zones: `redwoods_flat` ellipse
+  (-630,180) rx230 rz310 (terrain smoothly flattened via `flatWeight` to ~76 meadow), `redwoods_highlands` (-205,162)
+  rx190 rz175, `redwoods_forest` (-30,510) rx250 rz195, base `redwoods` simple river zone; seed16 r400 shares
+  simple 35.6%, flat 26.4%, highlands 20.0%, forest 18.0%. Profiles `ANCHOR_SIMPLE(.12,.55,.20)`,
+  `ANCHOR_FLAT(.04,.45,.08)`, `ANCHOR_HIGHLANDS(1.0,1.05,.10)`, `ANCHOR_FOREST(.06,.50,.22)`; all reuse
+  RedwoodsField terrain/pond/mountain/cave builders. Highland cells guaranteed one big massif (seed16 center
+  (-101,118) r31.5 h54.8 box [-149..-55,62..164] 0/648 outside Redwoods); other zones rare small scaled mountains
+  with river corridor clearance. Subtype biomes `redwoods_{flat,highlands,forest}` clone redwoods stages with new
+  placed features counts: flat/highlands tree1 bush2, forest tree6 bush8, all referencing same configured
+  `redwood_tree`/`redwood_bush`; base 3/5. Guaranteed river widens into lake at canonical (110,420) in forest zone:
+  `lakeHalf=52*max(.30,scale)`, `lakeAlong=82*max(.30,scale)` (seed16 max half 20.3 at `(42,165)`); server probe
+  6/6 lake points water, smoke river point `(42,66,164)`. Anchor shared rivers disabled:
+  CombinedSonariaChunkGenerator sets rivers=null in anchor world and skips all RiverCarver calls; old natural point
+  `(-128,278)` now dry. Verified server biomes flat(-232,56)/highlands(-82,65)/forest(-12,200)/redwoods(16,84);
+  AnchorRadiusProbe 8 seeds r400/r200 15/15; purity 16/504/777 1.000; anchor smoke 37/38 (flower_second_floor_air
+  now has a cave plant since random river clearing is gone), 0 errors. Temp probes `RedwoodsZoneProbe`,
+  `RedwoodsHighMtnProbe`, `RedwoodsMountainDbg`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

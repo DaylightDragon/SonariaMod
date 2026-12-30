@@ -2534,7 +2534,7 @@ Supersedes the radius/feature-size notes in 20.8:
   `RiverProbe`, `DryNaturalProbe`, `FloatingAnchorProbe2`, `ChannelProbe2/ChannelWaterProbe`.
   Existing worlds keep already-generated dry chunks; a new world (or ungenerated regions) is required to see the fix.
 
-### 20.16 Plains subtypes with shared structure profile (latest)
+### 20.16 Plains subtypes with shared structure profile
 
 - **Single subtype/profile source of truth:** `PlainsSubBiomes` now defines `Subtype { MAIN, CALM, GROVE, HIGHLANDS }`,
   `subtypeAt(seed,x,z)` and a shared `StructureProfile(formationChance, megaChance, formationScale,
@@ -2556,6 +2556,43 @@ Supersedes the radius/feature-size notes in 20.8:
   cells + 2 forced megas every seed; calm pieces have 0-2 small outcrops (max reach ~9.8-14.8, vs highland ~70-90)
   in seeds 99/7/42/504, none in the others (outside-lowlands stay calm). `AnchorRadiusProbe` seed16/12345 r400 15/15,
   default anchor smoke regenerated 38/38 `PROBE_OK`. Temp probes: `PlainsCalmProbe3`, `PlainsCalmMulti`.
+
+### 20.17 Redwoods subtypes, river-fed forest lake and anchor random-river removal (latest)
+
+- **Redwoods subtypes sharing one profile (`RedwoodsSubBiomes`):** mirrors `PlainsSubBiomes` with
+  `Subtype { MAIN, SIMPLE, FLAT, HIGHLANDS, FOREST }`, `subtypeAt(seed,x,z)`, `touchesSubtype`, `flatWeight` and a
+  shared `StructureProfile(mountainChance, mountainScale, pondChance)`. Ordinary worlds always use base `redwoods`
+  (`MAIN`/`NORMAL=.46,1.0,.26`); `AllModBiomesBiomeSource` filters the new subtype biomes exactly like the Plains
+  subtypes. Anchor World resolves Redwoods into canonical zones: `redwoods_flat` ellipse `(-630,180) rx230 rz310`
+  ("flat piece & few trees" - `flatWeight` blends `rawCombinedHeight` smoothly toward a ~76-block level meadow),
+  `redwoods_highlands` ellipse `(-205,162) rx190 rz175` ("mountain piece"), `redwoods_forest` ellipse
+  `(-30,510) rx250 rz195` ("dense forest piece with lake") and base `redwoods` as the simple river zone. Seed16
+  r400 Redwoods subtype shares: simple 35.6%, flat 26.4%, highlands 20.0%, forest 18.0%.
+- **Profiles & reused code:** `ANCHOR_SIMPLE=(.12,.55,.20)`, `ANCHOR_FLAT=(.04,.45,.08)`,
+  `ANCHOR_HIGHLANDS=(1.0,1.05,.10)`, `ANCHOR_FOREST=(.06,.50,.22)`. All zones reuse `RedwoodsField` terrain, ponds,
+  mountain primitive/cave builders and `RedwoodsChunkGenerator`; only these profile values differ. Highland cells
+  (`touchesSubtype`) are guaranteed one strong massif (min radius 30*1.05, centered at the widest interior spot with
+  river clearance; seed16 r400 mountain center `(-101,118)`, radius31.5, height54.8, box `[-149..-55,62..164]`,
+  0/648 samples outside Redwoods, riverDist 129.9). Other zones get only occasional small scaled mountains
+  (chance 4-12%, scale .45-.55) and never block the guaranteed river corridor. New subtype biome JSONs
+  `redwoods_flat/highlands/forest` reuse the exact redwoods attribute/feature stages with new placed features
+  `redwoods_{flat,highlands}_{tree,bush}` (tree count1, bush2) and `redwoods_forest_{tree,bush}` (tree6, bush8)
+  referencing the same configured `redwood_tree`/`redwood_bush` features; base `redwoods` keeps count3/5.
+- **Forgotten forest lake:** `AnchorWaterPlan` widens the guaranteed river smoothly into a lake basin centered at
+  canonical `(110,420)` inside the forest zone: `lakeHalf=52*max(.30,scale)` and `lakeAlong=82*max(.30,scale)`
+  (at r400 half-width ~20.8, along ~32.8; seed16 max half-width 20.3 at sample 222 `(42,165)`), bell-shaped taper
+  joins back to normal river width on both sides. Dedicated-server probe: 6/6 points around lake center
+  `(44,168)` at `(44,168),(34,162),(52,170),(42,178),(32,170),(50,160)` contain water over y60-75; anchor smoke
+  `river_water` moved to `(42,66,164)` and passes.
+- **Random anchor rivers disabled:** `CombinedSonariaChunkGenerator.buildTerrain` sets `rivers=null` when
+  `BiomeBorderField.isAnchorWorld()` and skips every shared `RiverCarver` branch; Anchor World water is only the
+  guaranteed `AnchorFeatureCarver` river/lakes, ponds/springs, swamp water and sea. Old natural-river probe point
+  `(-128,278)` is now dry (`NATURAL_RIVER_DRY_OK`). Existing worlds keep already-generated chunks.
+- **Verification:** server biome probe confirms `redwoods_flat` at `(-232,56)`, `redwoods_highlands` at `(-82,65)`,
+  `redwoods_forest` at `(-12,200)` and base `redwoods` at `(16,84)`; `AnchorRadiusProbe` 8 seeds r400/r200 all
+  15/15; `AnchorFootprintPurity` 16/504/777 r400 purity 1.000; anchor smoke 37/38 `PROBE_OK` (all structures/water/
+  biomes pass; `flower_second_floor_air` now has a small cave plant on the mossy ring because shared random river
+  clearing is gone), 0 errors/warnings; `RedwoodsZoneProbe` + `RedwoodsHighMtnProbe` temp probes.
 
 ## 21. Change history highlights (worldgen)
 

@@ -258,8 +258,11 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
                                             : (useFloating ? this.floatingDelegate.buildOwnChunk(chunk, seed)
                                                 : (useLayered ? this.layeredDelegate.buildOwnChunk(chunk, seed)
                                                     : this.archDelegate.buildOwnChunk(chunk, seed)))))))));
-                RiverField rivers = this.riverFields.computeIfAbsent(seed, this::createRiverField);
-                if (useVolcano) {
+                // Anchor World uses only its guaranteed river/lakes (AnchorFeatureCarver); random shared
+                // RiverField rivers/lakes are disabled there.
+                RiverField rivers = BiomeBorderField.isAnchorWorld() ? null
+                    : this.riverFields.computeIfAbsent(seed, this::createRiverField);
+                if (rivers != null && useVolcano) {
                     // Shared lakes/rivers must continue smoothly across volcano-delegated chunk borders, but never
                     // carve into the cone/hollow/lava seal/entrance tunnels/ridges: protect every column with a
                     // positive core mask and only contain adjacent water with solid banks.
@@ -277,25 +280,25 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
                         }
                         return VolcanoField.combinedCoreMask(seed, x, z) > 0.0;
                     });
-                } else if (usePlains) {
+                } else if (rivers != null && usePlains) {
                     PlainsField pf = this.plainsDelegate.field(seed);
                     RiverCarver.carveChunk(built, rivers, RiverCarver.BankStyle.FOREST,
                         (x, z) -> pf.protectedColumn(x, z));
-                } else if (useMountains) {
+                } else if (rivers != null && useMountains) {
                     MountainsField mf = this.mountainsDelegate.field(seed);
                     RiverCarver.carveChunk(built, rivers, RiverCarver.BankStyle.TUNDRA,
                         (x, z) -> mf.protectedColumn(x, z));
-                } else if (useFlower) {
+                } else if (rivers != null && useFlower) {
                     FlowerCaveField ff = this.flowerDelegate.field(seed);
                     RiverCarver.carveChunk(built, rivers, RiverCarver.BankStyle.FOREST,
                         (x, z) -> ff.protectedColumn(x, z));
-                } else if (useFloating) {
+                } else if (rivers != null && useFloating) {
                     // Carve shared lakes/rivers continuously through the dry outer ocean-region coast (assigned to
                     // neighbouring land biomes), while protecting actual sea/island columns so the ocean and floating
                     // islands stay intact. Without this, rivers/lakes entering the ocean region stopped at chunk walls.
                     RiverCarver.carveChunk(built, rivers, this.coastBankStyle(centerX, centerZ, biomePath),
                         (x, z) -> FloatingIslandsField.combinedWaterLevel(seed, x, z) != Integer.MIN_VALUE);
-                } else {
+                } else if (rivers != null) {
                     RiverCarver.carveChunk(built, rivers,
                         useRedwoods ? RiverCarver.BankStyle.FOREST
                             : (useTundra ? RiverCarver.BankStyle.TUNDRA
@@ -937,7 +940,13 @@ public class CombinedSonariaChunkGenerator extends ChunkGenerator {
     }
 
     private static String canonicalBiomePath(String path) {
-        return path.equals("plains_grove") || path.equals("plains_highlands") ? "plains" : path;
+        if (path.equals("plains_grove") || path.equals("plains_highlands")) {
+            return "plains";
+        }
+        if (path.equals("redwoods_flat") || path.equals("redwoods_highlands") || path.equals("redwoods_forest")) {
+            return "redwoods";
+        }
+        return path;
     }
 
     private String biomePathAtBlockSmooth(int blockX, int blockZ) {
