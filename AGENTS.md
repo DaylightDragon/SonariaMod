@@ -8,7 +8,9 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
 - Work only on branch `stonecutter`; the project has a single Stonecutter node `26.4-neoforge`.
 - Second local dev client (different nickname, separate game dir `run2/`): `.\gradlew.bat :26.4-neoforge:runClient2`
   (default nick `Player2`, override with `-Pclient2Name=Nick`); first client nick can be overridden with `-PclientName=Nick`
-  (default `Dev`).
+  (default `Dev`). Dev LAN/direct connections to a singleplayer-hosted world work because client-only
+  `IntegratedServerDevAuthMixin` disables integrated-server online authentication outside production (dev access
+  token is `0`); production behaviour is unchanged. Dedicated dev server already uses `online-mode=false`.
 - Commit completed work. Keep the working tree clean after commits.
 - Quick compile: `.\gradlew.bat :26.4-neoforge:compileJava -x createMinecraftArtifacts --console=plain --no-daemon`.
   If a dev client is holding `versions/26.4-neoforge/build/moddev/artifacts/minecraft-patched-26.4.0.34-beta.jar`,
