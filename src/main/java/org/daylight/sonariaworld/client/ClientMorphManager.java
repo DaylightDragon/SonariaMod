@@ -101,11 +101,9 @@ public final class ClientMorphManager {
             morph.setSwimming(player.isSwimming());
             morph.setShiftKeyDown(player.isShiftKeyDown());
             morph.setDeltaMovement(player.getDeltaMovement());
-            float speed = (float) Math.sqrt(
-                player.getDeltaMovement().x * player.getDeltaMovement().x
-                    + player.getDeltaMovement().z * player.getDeltaMovement().z
-            );
-            morph.walkAnimation.update(speed, 0.4f, 1.0f);
+            // Mirror the player's vanilla walk-animation state: remote players' deltaMovement can stay stale,
+            // while their LivingEntity.walkAnimation is updated from real position changes every tick.
+            morph.walkAnimation.update(player.walkAnimation.speed(), 1.0f, 1.0f);
         }
     }
 

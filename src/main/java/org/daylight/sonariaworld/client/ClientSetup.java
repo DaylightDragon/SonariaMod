@@ -1,8 +1,11 @@
 package org.daylight.sonariaworld.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
 import net.neoforged.neoforge.common.NeoForge;
 import org.daylight.sonariaworld.SonariaWorldCommon;
@@ -16,6 +19,12 @@ import org.daylight.sonariaworld.common.registry.EntityRegistry;
  * Client-only bootstrap. Only referenced from the server-guarded branch in the main mod class.
  */
 public final class ClientSetup {
+    public static final KeyMapping TOGGLE_MOVEMENT_MODE = new KeyMapping(
+        "key.sonaria.toggle_movement_mode",
+        InputConstants.KEY_GRAVE,
+        KeyMapping.Category.MOVEMENT
+    );
+
     private ClientSetup() {
     }
 
@@ -31,6 +40,11 @@ public final class ClientSetup {
 
         HudOverlayManager.register(new BodyOrientationHudComponent());
         modEventBus.addListener(ClientSetup::registerHudLayers);
+        modEventBus.addListener(ClientSetup::registerKeyMappings);
+    }
+
+    private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(TOGGLE_MOVEMENT_MODE);
     }
 
     private static void registerHudLayers(RegisterHudLayersEvent event) {

@@ -8,7 +8,9 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
 - Work only on branch `stonecutter`; the project has a single Stonecutter node `26.4-neoforge`.
 - Second local dev client (different nickname, separate game dir `run2/`): `.\gradlew.bat :26.4-neoforge:runClient2`
   (default nick `Player2`, override with `-Pclient2Name=Nick`); first client nick can be overridden with `-PclientName=Nick`
-  (default `Dev`). Dev LAN/direct connections to a singleplayer-hosted world work because client-only
+  (default `Dev`). `.\gradlew.bat :26.4-neoforge:runBothClients` launches both at once via ModDev's generated launch
+  scripts (`createClientLaunchScript`/`createClient2LaunchScript`); close running clients first because artifact jars
+  are locked. Dev LAN/direct connections to a singleplayer-hosted world work because client-only
   `IntegratedServerDevAuthMixin` disables integrated-server online authentication outside production (dev access
   token is `0`); production behaviour is unchanged. Dedicated dev server already uses `online-mode=false`.
 - `/sonaria` currently has no permission gate: all players (not only ops) can run it and all subcommands
@@ -17,6 +19,15 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   uses fallback duration `0.5s` and active window `0.15..0.45s` (`FALLBACK_ATTACK_*` constants; ATTACK hitboxes with
   missing `active_from/to` default to those values), keeps idle/walk playing, and skips `TriggerAnimationPayload` when
   the resolved clip is null. Species with a valid clip (Olatua `attack.bite`) still use it normally.
+- Key bind `key.sonaria.toggle_movement_mode` defaults to the `ё`/grave physical key (`InputConstants.KEY_GRAVE`, SDL
+  scancode 53 in 26.4; `ClientSetup`/`ClientEvents`). It sends `ToggleMovementModePayload`; server handler toggles
+  TANK<->HYBRID only if the player's authoritative mode is currently TANK or HYBRID (UNCHANGED/FALLBACK ignored).
+- `/sonaria morph` sets TANK after morphing if the previous movement mode was neither TANK nor HYBRID; `/sonaria
+  unmorph` resets mode to UNCHANGED if it was TANK or HYBRID. This policy lives only in `SonariaCommands`, not inside
+  `PlayerMorphService`.
+- Remote morphed players' dummy render entities mirror `player.walkAnimation.speed()` (`ClientMorphManager.tickClient`)
+  instead of recomputing from remote `deltaMovement` (which can stay stale/nonzero); fixes other players always
+  showing the walk animation.
 - Commit completed work. Keep the working tree clean after commits.
 - Quick compile: `.\gradlew.bat :26.4-neoforge:compileJava -x createMinecraftArtifacts --console=plain --no-daemon`.
   If a dev client is holding `versions/26.4-neoforge/build/moddev/artifacts/minecraft-patched-26.4.0.34-beta.jar`,

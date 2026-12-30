@@ -343,6 +343,33 @@ tasks {
         usesService(StonecutterTaskMutexService.create(gradle, name))
     }
 
+    // Launches both local dev clients (runClient + runClient2) concurrently via ModDev's launch scripts.
+    register("runBothClients") {
+        group = "minecraft"
+        description = "Launches both dev clients (client + client2) at the same time."
+        dependsOn("createClientLaunchScript", "createClient2LaunchScript")
+        doLast {
+            val modDevDir = layout.buildDirectory.dir("moddev").get().asFile
+            val isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows
+            val processes = listOf("runClient", "runClient2").map { baseName ->
+                val script = File(modDevDir, if (isWindows) "$baseName.cmd" else "$baseName.sh")
+                if (!script.isFile) {
+                    throw GradleException("ModDev launch script not found: ${script.absolutePath}")
+                }
+                val command = if (isWindows) {
+                    listOf("cmd.exe", "/c", script.absolutePath)
+                } else {
+                    listOf("sh", script.absolutePath)
+                }
+                ProcessBuilder(command)
+                    .directory(modDevDir)
+                    .inheritIO()
+                    .start()
+            }
+            processes.forEach { it.waitFor() }
+        }
+    }
+
     // Includes the license file in the built mod
     withType<Jar> {
         val name = sc.properties["mod.id"]

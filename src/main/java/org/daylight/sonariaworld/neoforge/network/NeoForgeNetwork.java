@@ -20,8 +20,10 @@ import org.daylight.sonariaworld.common.network.payload.BodyYawRequestPayload;
 import org.daylight.sonariaworld.common.network.payload.BodyYawSyncPayload;
 import org.daylight.sonariaworld.common.network.payload.DebugHitboxPayload;
 import org.daylight.sonariaworld.common.network.payload.MorphSyncPayload;
+import org.daylight.sonariaworld.common.movement.MovementMode;
 import org.daylight.sonariaworld.common.network.payload.MovementModePayload;
 import org.daylight.sonariaworld.common.network.payload.MovementStatsPayload;
+import org.daylight.sonariaworld.common.network.payload.ToggleMovementModePayload;
 import org.daylight.sonariaworld.common.network.payload.TriggerAnimationPayload;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
 
@@ -40,6 +42,22 @@ public final class NeoForgeNetwork {
         registrar.playToClient(BodyYawSyncPayload.TYPE, BodyYawSyncPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawSync);
         registrar.playToServer(AttackRequestPayload.TYPE, AttackRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleAttackRequest);
         registrar.playToServer(BodyYawRequestPayload.TYPE, BodyYawRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawRequest);
+        registrar.playToServer(ToggleMovementModePayload.TYPE, ToggleMovementModePayload.STREAM_CODEC,
+            NeoForgeNetwork::handleToggleMovementMode);
+    }
+
+    private static void handleToggleMovementMode(ToggleMovementModePayload payload, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) {
+            return;
+        }
+        context.enqueueWork(() -> {
+            MovementMode current = PlayerMorphService.movementMode(player);
+            if (current == MovementMode.TANK) {
+                PlayerMorphService.setMovementMode(player, MovementMode.HYBRID);
+            } else if (current == MovementMode.HYBRID) {
+                PlayerMorphService.setMovementMode(player, MovementMode.TANK);
+            }
+        });
     }
 
     private static void handleBodyYawSync(BodyYawSyncPayload payload, IPayloadContext context) {

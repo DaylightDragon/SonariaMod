@@ -245,7 +245,11 @@ public final class SonariaCommands {
             source.sendFailure(Component.literal("Unknown species: " + species + ". Available: " + String.join(", ", CreatureDefinitions.ids())));
             return 0;
         }
+        MovementMode previousMode = PlayerMorphService.movementMode(player);
         PlayerMorphService.setMorph(player, species, variant);
+        if (previousMode != MovementMode.TANK && previousMode != MovementMode.HYBRID) {
+            PlayerMorphService.setMovementMode(player, MovementMode.TANK);
+        }
         CreatureRuntimeManager.getOrCreate(player, CreatureDefinitions.getOrThrow(species));
         source.sendSuccess(() -> Component.literal("Morphed into " + species + " (variant " + variant + ")"), false);
         return 1;
@@ -253,7 +257,11 @@ public final class SonariaCommands {
 
     private static int unmorph(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
+        MovementMode previousMode = PlayerMorphService.movementMode(player);
         PlayerMorphService.unmorph(player);
+        if (previousMode == MovementMode.TANK || previousMode == MovementMode.HYBRID) {
+            PlayerMorphService.setMovementMode(player, MovementMode.UNCHANGED);
+        }
         source.sendSuccess(() -> Component.literal("Unmorphed"), false);
         return 1;
     }

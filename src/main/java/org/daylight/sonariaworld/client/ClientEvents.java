@@ -8,8 +8,10 @@ import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.daylight.sonariaworld.client.debug.ClientHitboxDebugState;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
+import org.daylight.sonariaworld.common.movement.MovementMode;
 import org.daylight.sonariaworld.common.movement.MovementStatsCache;
 import org.daylight.sonariaworld.common.network.payload.BodyYawRequestPayload;
+import org.daylight.sonariaworld.common.network.payload.ToggleMovementModePayload;
 import org.daylight.sonariaworld.common.player.MorphDimensions;
 
 public final class ClientEvents {
@@ -48,6 +50,13 @@ public final class ClientEvents {
         }
         ClientMorphManager.tickClient(mc.level);
         ClientHitboxDebugState.renderAll();
+
+        while (ClientSetup.TOGGLE_MOVEMENT_MODE.consumeClick()) {
+            MovementMode mode = ClientMovementState.mode();
+            if ((mode == MovementMode.TANK || mode == MovementMode.HYBRID) && mc.getConnection() != null) {
+                ClientPacketDistributor.sendToServer(new ToggleMovementModePayload());
+            }
+        }
 
         // Front camera is disabled while morphed; if the morph state arrived while already in it, leave it.
         if (mc.options.getCameraType() == CameraType.THIRD_PERSON_FRONT
