@@ -14,8 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * domes, thick rounded connector arches, leaning exterior rock columns and a wide low apron/courtyard spilling out on
  * the entrance side. Everything is domain-warped and smooth-unioned per column into vertical solid intervals, carved
  * by large 3D-noise holes plus explicit arched entrances, side windows and roof oculi. Inside the main dome there is
- * a walkable cavern floor with gentle height changes, a sunken pond, a flat stone second floor plate with an open
- * stairwell/atrium, and a helical spiral stair wrapping around a central pillar. A shallow lagoon with rock reef
+ * a walkable green cavern floor with gentle height changes, a sunken pond, an open grass/moss contour-ring second
+ * floor balcony with a wide central opening and stairwell/atrium gaps, and a helical spiral stair around a pillar. A shallow lagoon with rock reef
  * spires sits beside the complex; occasional complexes add a waterfall pouring from the roof oculus into the pond.</p>
  *
  * <p>All geometry is deterministic, chunk-boundary safe and computed per column, so combined-world chunks routed to
@@ -1849,13 +1849,28 @@ public final class FlowerCaveField {
                     }
                 }
 
-                // Flat second floor plate (rounded outer edge, stairwell + atrium openings).
+                // Open second-floor balcony ring: hugs the cave-wall contour at its outer edge, leaves a wide
+                // wavy central opening down to the lower floor/pond, and keeps a short landing collar at the
+                // spiral stair so the ring stays reachable.
                 if (mainCeil >= comp.secondFloorY + 2) {
-                    double plateFactor = 0.88 + 0.05 * this.noise.noise2(px * 0.08 + 6.3, pz * 0.08 - 2.4);
+                    double innerNoise = this.noise.noise2(px * 0.115 - 4.1, pz * 0.115 + 9.7)
+                        + 0.35 * this.noise.noise2(px * 0.30 + 2.3, pz * 0.30 - 6.4);
+                    double inner = Math.max(0.56, Math.min(0.74, 0.665 + 0.055 * innerNoise));
+                    double outer = 0.995;
                     boolean inStairHole = stairDist <= comp.stairHoleR;
+                    boolean stairLanding = stairDist > comp.stairHoleR && stairDist <= comp.stairHoleR + 2.4;
+                    // A short landing tongue runs radially outward from the stair hole across the central opening
+                    // to join the contour ring, so the whole balcony is reachable from the top step.
+                    double stairCxDist = Math.hypot(comp.stairOx, comp.stairOz);
+                    double stairDirX = stairCxDist > 1.0e-6 ? comp.stairOx / stairCxDist : 1.0;
+                    double stairDirZ = stairCxDist > 1.0e-6 ? comp.stairOz / stairCxDist : 0.0;
+                    double alongStair = lx * stairDirX + lz * stairDirZ;
+                    double acrossStair = Math.abs(-lx * stairDirZ + lz * stairDirX);
+                    boolean stairBridge = alongStair >= stairCxDist - 1.0 && acrossStair <= 1.6;
                     boolean inAtrium = Math.hypot(lx - comp.atriumOx, lz - comp.atriumOz) < comp.atriumR
                         * (1.0 + 0.06 * this.noise.noise2(px * 0.17 - 5.1, pz * 0.17 + 3.3));
-                    if (mainQIn < plateFactor && !inStairHole && !inAtrium) {
+                    if (mainQIn < outer && (mainQIn > inner || stairLanding || stairBridge)
+                        && !inStairHole && !inAtrium) {
                         addSpan(interiorSpans, comp.secondFloorY - 1, comp.secondFloorY, SPAN_SECOND);
                     }
                 }
@@ -2045,25 +2060,31 @@ public final class FlowerCaveField {
             // Mossy/green rounded top with bare rock patches; interior plate cuts do not affect exterior roof caps.
             double green = this.noise.noise2(x * 0.085 + 12.7, z * 0.085 - 5.9)
                 + 0.42 * this.noise.noise2(x * 0.21 - 3.1, z * 0.21 + 8.4);
-            if (green > 0.18) {
+            if (green > 0.06) {
                 return MOSS;
             }
-            if (green > -0.26) {
+            if (green > -0.32) {
                 return GRASS;
             }
-            if (green > -0.48) {
+            if (green > -0.52) {
                 return MOSSY_COBBLE;
             }
             return this.strataBlock(x, y, z);
         }
         if (bottom && y < spanHi - 2) {
-            // Underside of roof/arches tends to darker tuff/deepslate strata.
+            // Lush underside of roof/arches: hanging moss/mossy cobble patches with some calcite/dripstone.
             double n = this.noise.noise2(x * 0.09 + 4.1, z * 0.09 - 7.7);
-            if (n > 0.15) {
+            if (n > 0.34) {
+                return MOSS;
+            }
+            if (n > 0.02) {
                 return MOSSY_COBBLE;
             }
-            if (n < -0.30) {
+            if (n < -0.42) {
                 return CALCITE;
+            }
+            if (roll(this.seed ^ 0xA5312L, x, y, z) < 0.14) {
+                return MOSS;
             }
             return (Math.floorMod(y + x + z, 3) == 0) ? DRIPSTONE : DEEPSLATE;
         }
@@ -2085,58 +2106,70 @@ public final class FlowerCaveField {
         };
         double moss = this.noise.noise2(x * 0.075 + y * 0.055 + 21.3, z * 0.075 - y * 0.045 - 10.4)
             + 0.40 * this.noise.noise2(x * 0.18 - y * 0.07 - 4.2, z * 0.18 + y * 0.06 + 15.6);
-        if (moss > 0.42) {
+        if (moss > 0.24) {
+            return MOSS;
+        }
+        if (moss > 0.02) {
             return MOSSY_COBBLE;
         }
-        if (moss > 0.24 && roll(this.seed ^ 0x1A2B3CL, x, y, z) < 0.35) {
+        if (moss > -0.14 && roll(this.seed ^ 0x1A2B3CL, x, y, z) < 0.55) {
             return MOSSY_COBBLE;
         }
         if (roll(this.seed ^ 0x5C12L, x, y, z) < 0.045) {
             return COBBLE;
         }
-        if (roll(this.seed ^ 0x7E31L, x, y, z) < 0.022) {
+        if (roll(this.seed ^ 0x7E31L, x, y, z) < 0.018) {
             return CALCITE;
         }
         return base;
     }
 
     private int secondFloorMaterial(int x, int y, int z, int spanLo, int spanHi) {
+        // Fully organic second-floor balcony: living moss/grass/podzol carpet over a rooted-dirt body, no stone.
         if (y == spanHi) {
-            double moss = this.noise.noise2(x * 0.15 + 7.2, z * 0.15 - 3.8)
-                + 0.35 * this.noise.noise2(x * 0.37 - 2.1, z * 0.37 + 6.4);
-            if (moss > 0.24) {
-                return MOSSY_COBBLE;
+            double n = this.noise.noise2(x * 0.12 + 7.2, z * 0.12 - 3.8)
+                + 0.38 * this.noise.noise2(x * 0.33 - 2.1, z * 0.33 + 6.4);
+            if (n > 0.10) {
+                return MOSS;
             }
-            int pick = Math.floorMod(x * 3 + z * 5 + (int) Math.floor(moss * 4.0), 7);
-            return switch (pick) {
-                case 0, 1, 2 -> STONE;
-                case 3 -> COBBLE;
-                case 4 -> TUFF;
-                case 5 -> COBBLED_DEEPSLATE;
-                default -> MOSS;
-            };
+            if (n > -0.24) {
+                return GRASS;
+            }
+            if (n > -0.46) {
+                return PODZOL;
+            }
+            if (n > -0.66) {
+                return ROOTED_DIRT;
+            }
+            return COARSE_DIRT;
         }
-        return (y == spanLo) ? COBBLED_DEEPSLATE : (Math.floorMod(x + z, 3) == 0 ? TUFF : STONE);
+        double n = this.noise.noise2(x * 0.14 - 3.4, z * 0.14 + 5.9);
+        if (y == spanLo) {
+            if (n > 0.22) {
+                return MOSS;
+            }
+            return n > -0.18 ? ROOTED_DIRT : COARSE_DIRT;
+        }
+        return n > 0.10 ? DIRT : ROOTED_DIRT;
     }
 
     private int stairMaterial(int x, int y, int z, int spanLo, int spanHi, boolean slab) {
         if (slab && y == spanHi) {
             return switch (Math.floorMod(x * 3 + z * 5, 4)) {
-                case 0 -> STONE_SLAB;
-                case 1 -> MOSSY_COBBLESTONE_SLAB;
-                case 2 -> TUFF_SLAB;
-                default -> COBBLED_DEEPSLATE_SLAB;
+                case 0, 1 -> MOSSY_COBBLESTONE_SLAB;
+                case 2 -> STONE_SLAB;
+                default -> TUFF_SLAB;
             };
         }
         if (y == spanHi) {
             return switch (Math.floorMod(x * 3 + z * 5, 5)) {
-                case 0, 1 -> STONE;
-                case 2 -> COBBLE;
-                case 3 -> MOSSY_COBBLE;
-                default -> TUFF;
+                case 0, 1 -> MOSS;
+                case 2 -> MOSSY_COBBLE;
+                case 3 -> COBBLE;
+                default -> STONE;
             };
         }
-        return (Math.floorMod(y + x, 4) == 0) ? COBBLED_DEEPSLATE : (x + z) % 3 == 0 ? STONE : TUFF;
+        return (Math.floorMod(y + x, 3) == 0) ? ROOTED_DIRT : MOSS;
     }
 
     private int pillarMaterial(int x, int y, int z, int spanLo, int spanHi) {
@@ -2146,16 +2179,19 @@ public final class FlowerCaveField {
         double band = y + 2.2 * this.noise.noise2(x * 0.05 + 3.1, z * 0.05 - 8.2);
         int bi = Math.floorMod((int) Math.floor(band), 9);
         if (bi <= 2) {
-            return TUFF;
+            return MOSS;
         }
         if (bi <= 4) {
-            return DEEPSLATE;
+            return MOSSY_COBBLE;
         }
         if (bi == 5) {
-            return ANDESITE;
+            return TUFF;
         }
         if (bi == 6) {
-            return MOSSY_COBBLE;
+            return DEEPSLATE;
+        }
+        if (bi == 7) {
+            return ANDESITE;
         }
         return STONE;
     }
@@ -2206,12 +2242,16 @@ public final class FlowerCaveField {
 
     private int interiorFloorMaterial(int x, int y, int z, int spanLo, int spanHi) {
         if (y == spanHi) {
-            double n = this.noise.noise2(x * 0.16 + 7.2, z * 0.16 - 8.9);
-            if (n > 0.30) {
+            double n = this.noise.noise2(x * 0.16 + 7.2, z * 0.16 - 8.9)
+                + 0.28 * this.noise.noise2(x * 0.38 - 2.1, z * 0.38 + 5.4);
+            if (n > 0.16) {
                 return MOSS;
             }
-            if (n > -0.22) {
+            if (n > -0.34) {
                 return GRASS;
+            }
+            if (n > -0.58) {
+                return PODZOL;
             }
             return COARSE_DIRT;
         }

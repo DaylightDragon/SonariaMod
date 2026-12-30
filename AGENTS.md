@@ -859,10 +859,16 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   flowercave`). Complex grid `COMPLEX_CELL=352`, chance .86; natural worlds keep x2 scale
   `2.0*max(featureScale,.76)*(.94..1.08)`; 2x elongated rotated domes `rx(24.5..27.5)s/rz(17..19.5)s`, satellites,
   broad `Saddle` webs, leaning columns, apron, arched entrance/corridors, strong 4-octave noise bites (threshold
-  .105+.165*edge on rock above floor+1, ~20-30% arcs), windows/roof oculi, flat natural-stone second floor
-  `secondFloorY=floorY+max(7,round(9s))` excluding stairwell/atrium, 2-turn 0.5-slab spiral stair, pond, 42%
+  .105+.165*edge on rock above floor+1, ~20-30% arcs), windows/roof oculi, open green contour-ring second floor
+  (`secondFloorY=floorY+max(7,round(9s))`: outer edge hugs wall contour at `mainQIn<0.995`, wavy central opening
+  `inner=clamp(0.665+0.055*noise,0.56,0.74)`, stair landing collar + radial bridge, excludes stairwell/atrium;
+  top moss/grass/podzol/rooted dirt/coarse dirt, body/underside dirt/rooted dirt/moss, NO stone), 2-turn 0.5-slab
+  spiral stair (moss/mossy/stone steps), pond, 42%
   waterfall, lagoon + reef spires + global reefs, natural giant-flower/palm/geode/mushroom decor (no
-  concrete/glass/purpur/bricks/polished/coral). All_biomes: slot3 radius .545 share 9.83%, group7 `out[7]`, routing
+  concrete/glass/purpur/bricks/polished/coral). Overall greenery increased: strata/rock underside/pillar/stairs
+  favour moss + mossy cobble + grass, interior floor top moss/grass/podzol, fewer bare stone blocks. Smoke points
+  regenerated (anchor second_floor_block podzol, standalone grass_block); server smokes after this pass pass
+  standalone 18/18, combined 19/19, default anchor (r400) 38/38 PROBE_OK, 0 errors. All_biomes: slot3 radius .545 share 9.83%, group7 `out[7]`, routing
   after mountains before ocean, river protect, surface palette.
   **Anchor World rules (20.12):** constrained biomes (Mountains, Layered Plateau, Flower Cave) host exactly ONE
   fitted forced landmark; natural extra structures of those kinds are suppressed in anchor worlds only. Huge
@@ -903,15 +909,15 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   15/15; `AnchorFootprintPurity` seed16/504/777 r400 purity1.000 (seed16 M top135, L radius49.8/5 levels/top144, F
   scale1.17/top103); `AnchorCleanSeaProbe` innerSea 7.8-9.0%.
   **Verified seed16 (older radius300 checks):** `AnchorRadiusProbe` 8 seeds r200/250/300 15/15 + r400; `AnchorFootprintPurity` 8 seeds r300
-  purity1.000 + r200/r600; `AnchorLakeSeeds` 16 seed-lakes x3 radii core/rim Arch; `FlowerCheck` anchor r300 entrance
-  25/25, 0 leaks, 554/554 second-floor cols reachable, 58 stair states; `FlowerBatch` combined/standalone and anchor
-  r300/r600 OK (min r200 fixed >=40 second-floor assertion flags 4 seeds since fitted cave shrinks to ~16-39 cols;
+  purity1.000 + r200/r600; `AnchorLakeSeeds` 16 seed-lakes x3 radii core/rim Arch; `FlowerCheck` anchor r300 earlier 25/25 entrance/0 leaks/554/554 cols; latest r400 (`FlowerCheck 16 400`):
+  entrance 25/25, leaks 0, second-floor ring 759 cols single connected component, 759/759 reachable, 134 stair states; `FlowerBatch` combined/standalone and anchor
+  r300/r600 OK (min r200 fixed >=40 second-floor assertion flags 5 seeds since the fitted ring shrinks to ~11-35 cols;
   entrance/stairs/leaks pass); dedicated-server point-forceload smokes (schedule 600t): standalone
   `flower_standalone` 18/18, combined `flower_combined` 19/19, anchor `anchor_smoke_flower` 20 legacy (regenerated:
   plains1/2, mountain (126,121,-80), volcano (-192,95,-27), plateau (152,104,-159), floating (96,141,-127), lakes
   y67/y75, river (21,74,8), grove(-23,-55)/meadow(-26,-86)/highlands(-29,-96)) + 18 flower = 38/38 PROBE_OK, no
   errors/warnings. Temp tools include `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorLakeMap`, `AnchorLandmarkFit`,
-  `AnchorRadiusProbe`, `FlowerCheck/Batch/SmokeFind/VoxelRender/Slices/AnchorArea/CombinedStats`, `OverlapProbe`,
+  `AnchorRadiusProbe`, `FlowerCheck/Batch/SmokeFind/VoxelRender/Slices/AnchorArea/CombinedStats/RingProbe`, `OverlapProbe`,
   `FloatingFixProbe`, `FloatingPocketProbe`, `FloatingSizeProbe`, `AnchorCleanSeaProbe`, `SeaCheck`; reference
   images in temp `flower_refs` (never commit).
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile

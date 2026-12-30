@@ -2285,7 +2285,7 @@ Supersedes the radius/feature-size notes in 20.8:
   `(97,142,-121)` and highland biome point `(47,-210)`; custom radius200 smoke (`anchor_smoke_r200`, 15 checks) passes
   with updated floating point `(57,119,-83)`; combined `all_biomes` smoke (`smoke_nine_c14`) still all `PROBE_OK`.
 
-### 20.11 Flower Cave biome (geometry, palette and integration)
+### 20.11 Flower Cave biome (geometry, palette and integration; second floor/palette greenery updated in 20.13)
 
 - **New standalone biome / preset / generator:** `sonariaworld:flower_cave` (`FlowerCaveField` +
   `FlowerCaveChunkGenerator`, `biome/flower_cave.json`, `world_preset/flower_cave.json`, lang keys, registry codec,
@@ -2352,11 +2352,11 @@ Supersedes the radius/feature-size notes in 20.8:
 - **Verified (seed16, final after 20.12 fit/lakes):** offline `FlowerCheck` anchor r300: entrance 25/25 clear/floor
   solid, water leaks 0, second floor 554/554 columns reachable (58 stair states), flood reaches main/satellites/upper
   floor; `FlowerBatch` combined seed16/12345 and standalone OK, anchor r300/r600 OK (minimum r200 shrinks the fitted
-  forced cave to scale ~0.53 and second floor 16-39 columns, so its fixed >=40-column assertion flags 4 seeds;
+  forced cave to scale ~0.53 and second-floor ring 11-35 columns, so its fixed >=40-column assertion flags 5 seeds;
   entrance/stairs/0-leak checks still pass). Dedicated-server point-forceload smokes (schedule 600t): standalone
   `flower_standalone` 18 checks all PROBE_OK; combined `flower_combined` 19 checks all PROBE_OK; Anchor
   `anchor_smoke_flower` 20 regenerated legacy checks + 18 flower checks all PROBE_OK (38/38, no errors/warnings).
-  Temp tools: `FlowerProbe`, `FlowerCheck`, `FlowerBatch`, `FlowerSmokeFind`, `FlowerVoxelRender`, `FlowerSlices`,
+  Temp tools: `FlowerProbe`, `FlowerCheck`, `FlowerBatch`, `FlowerSmokeFind`, `FlowerVoxelRender`, `FlowerSlices`, `RingProbe`,
   `FlowerAnchorArea`, `FlowerCombinedStats`, `MountainsPatchProbe`, `FlowerLakeCheck`, `FlowerDebugTunnel`,
   `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorRadiusProbe`, `AnchorLakeMap`, `AnchorLandmarkFit`; reference
   images extracted to temp `flower_refs` (not committed).
@@ -2449,6 +2449,22 @@ Supersedes the radius/feature-size notes in 20.8:
   `(28,77,122)`, grove `(137,70,-256)`, highlands `(-44,70,-144)`, meadow `(127,70,-238)`, inner/floating/outer
   seas) + 18 flower checks = 38/38 PROBE_OK. Standalone/combined Flower smokes unchanged from 20.11 (18/18, 19/19).
   New temp tools: `FloatingPocketProbe`, `FloatingSizeProbe`, `AnchorCleanSeaProbe`, `SeaCheck`.
+
+
+- **Flower Cave second-floor contour ring and more greenery (supersedes 20.11 flat stone plate/palette):** second
+  floor is now an open organic balcony ring following the cave wall contour instead of a stone disc:
+  `outer=0.995` (reaches the chamber inner-wall contour), `inner=clamp(0.665+0.055*innerNoise,0.56,0.74)` gives a
+  wavy wide central opening over the lower floor/pond; `stairLanding` collar (`stairDist <= stairHoleR+2.4`) plus a
+  3-block radial `stairBridge` from the stairwell to the ring keeps the whole ring reachable (`FlowerCheck 16 400`:
+  ring 759 cols, single component, 759/759 reachable, stairs 134 states, leaks 0). `secondFloorMaterial` is fully
+  non-stone: top MOSS/GRASS/PODZOL/ROOTED_DIRT/COARSE_DIRT, body DIRT/ROOTED_DIRT, underside MOSS/ROOTED_DIRT/
+  COARSE_DIRT (no stone/cobble/tuff/deepslate on the floor). Overall greenery pass: `rockMaterial` tops mostly
+  moss/grass with fewer bare strata, ceiling undersides more MOSS/MOSSY_COBBLE (plus dripstone/calcite); `strataBlock`
+  uses MOSS (>0.24), MOSSY_COBBLE (>0.02, plus negative-moss random patches), fewer stone variants; `pillarMaterial`
+  moss/mossy cobble bands; `stairMaterial` moss/mossy/stone steps and mostly mossy/stone slabs; `interiorFloorMaterial`
+  top favours MOSS/GRASS/PODZOL/coarse dirt. Smoke expectations regenerated dynamically: anchor second_floor_block is
+  podzol (standalone grass_block) instead of stone/mossy cobble; dedicated-server smokes after the ring/greenery pass
+  pass standalone 18/18, combined 19/19 and default anchor (radius400) 38/38 PROBE_OK with 0 errors.
 
 ## 21. Change history highlights (worldgen)
 
