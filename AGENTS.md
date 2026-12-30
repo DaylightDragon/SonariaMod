@@ -1101,3 +1101,15 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   moss only pond wet rim, palms pond/decks, sugar cane shoreline. Probes: floating 0 standalone/combined,
   anchors <=4-block tiny fragments (most 0); purity 1.000; boundary 1 step>1 max2; smokes standalone 7/7, combined
   7/7, anchor 19/19 PROBE_OK, 0 errors/warnings (new coords in docs 20.27); renders `oasis_v14_*.png`.
+
+- **Oasis natural dune ground + denser vegetation (latest, docs 20.28):** removed circular raised terraces;
+  `localGroundTop` now blends from flat pond basin to natural `ArchDesertField.baseHeight` + subtle dune noise,
+  shore hold fades organically; `planColumn` uses noise-perturbed `plazaEdgeR = plazaRadius*(1.02+0.085*edgeN)` for
+  plaza/terrain/vegetation mask. All ground-rooted SDF primitives now start at `gy - max(10, 16*scale)` so
+  pillars/towers extend into natural lower dunes (no floating). `OasisChunkGenerator` decor densified: rim palms
+  4x4/50%, wet azalea bushes 4x4/42%, moss carpets 22% of moss, plaza palms 8x8/26%, plaza bushes 6x6/22%, dry dead
+  bushes 0.3%, shoreline sugar cane 50% q1.0..1.40, lily pads 11%, seagrass 16% (depth>=2), hanging roots 16%,
+  shelf lights 2.5%; azalea/flowering azalea leaf domes persistent (still no grass/flowers/podzol). Probes: all 8
+  anchor seeds + standalone/combined 16/16 decks, ramps all visited, floaters 0 (2 seeds tiny 2-4 bits); boundary
+  256 samples 1 step>1 max2; purity 1.000; smokes standalone 16/16 (9 decor block checks), combined 7/7, anchor
+  19/19 PROBE_OK, 0 errors; renders `oasis_v15_*.png`.

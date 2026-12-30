@@ -2996,3 +2996,32 @@ Supersedes the radius/feature-size notes in 20.8:
   (-7896,71,-212), tower (-7858,73,-179), deck (-7826,91,-240), fall (-7875,92/82,-204); anchor pond (142,71,48),
   moss (150,71,52), tower (149,73,63), deck (164,80,35), fall (143,80/76,52). Renders `oasis_v14_anchor_close.png`,
   `oasis_v14_close_y35.png`, `oasis_v14_top.png`, `oasis_v14_low.png`.
+
+### 20.28 Oasis natural dune ground (no circular lift) and denser oasis vegetation/decor
+
+- Removed the visible circular height ring: `localGroundTop` no longer builds radial lifted terraces/shelves. Inside the
+  pond basin core (`dist <= 0.90*basinR`) ground stays at `groundY`; outward it blends into the natural
+  `ArchDesertField.baseHeight` plus a small dune undulation `(0.55+0.45*scale)*(0.55*n1+0.30*n2+0.15*n3)` over a wide
+  noisy band (`basinR*0.90 .. basinR*1.75+7+4*n2`) with subtle non-negative damp rim bumps. A low-side shore hold
+  keeps the pond rim at/above water level and fades organically outward. `planColumn` uses a noise-perturbed plaza
+  footprint radius `plazaRadius*(1.02+0.085*edgeN)` (3 octaves) instead of a perfect circle for terrain blend, plaza
+  materials and vegetation checks, so the oasis edge merges into the surrounding dunes.
+- Because terrain now follows lower natural dunes, all ground-rooted SDF rock primitives (tower trunks/root swells,
+  outer pillars, bridge supports, outer spires, spring pillar) start at `gy - max(10, 16*scale)` instead of
+  `gy - 4*scale`; they extend down into the natural terrain so no pillar/whole structure floats. `OasisProbe` was
+  updated to include blocks below `groundY-2` in its grid for accurate grounding checks.
+- Much denser, still logical oasis vegetation and decor in `OasisChunkGenerator`: basin rim palms one candidate per
+  4x4 cell (q>=1.04, 50% pass), damp-basin azalea/flowering-azalea leaf bushes per 4x4 cell (q>=1.08, 42%) plus moss
+  carpets on 22% of moss columns; plaza has scattered palms per 8x8 cell (26%, q>=1.25), bush blobs per 6x6 cell
+  (22%, q>=1.35), sparse dead bushes (0.3% dry columns); shoreline sugar cane widened (q 1.0..1.40, 50% where a pond
+  neighbour exists); lily pads 11% of open water columns; seagrass 16% on pond beds with depth >=2; hanging roots
+  16% and shelf lights 2.5% under overhangs; one palm per large deck kept. Leaves use persistent
+  `AZALEA_LEAVES`/`FLOWERING_AZALEA_LEAVES` (45/55 by cell hash) and bushes are 1-3 block domes; still no
+  grass/podzol/flowers anywhere.
+- Verified (`OasisProbe`): 8 anchor seeds 16/16 decks, ramps 7-8/8 visited, floating 0 except 2 seeds with tiny
+  2-4 block bits; standalone cell(-2,-1) and combined cell(-13,-1) 16/16 decks, 8/8 ramps, 0 floating.
+  `OasisBoundaryProbe` 256 samples, 1 step>1 max 2; `OasisAnchorCheck` purity 1.000 all seeds. Dedicated-server
+  smokes seed16: standalone `oasis` 16/16 PROBE_OK including new checks for pond palm (-7,74,10), wet bush
+  (-10,74,22), plaza palm (-42,79,-38), plaza bush (-70,81,6), lily pad (6,74,8), seagrass (5,70,10), moss carpet
+  (-8,74,-7), sugar cane (6,74,-6), dead bush (-59,80,-25); combined `all_biomes` 7/7; Anchor `anchors` 19/19;
+  0 errors/warnings. Renders `oasis_v15_anchor_wide.png`, `oasis_v15_wide_y35.png`, `oasis_v15_top.png`.

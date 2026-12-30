@@ -66,12 +66,19 @@ public final class OasisChunkGenerator extends ChunkGenerator {
     private static final BlockState FALLBACK = Blocks.SANDSTONE.defaultBlockState();
     private static final BlockState SUGAR_CANE = Blocks.SUGAR_CANE.defaultBlockState();
     private static final BlockState LILY_PAD = Blocks.LILY_PAD.defaultBlockState();
+    private static final BlockState SEAGRASS = Blocks.SEAGRASS.defaultBlockState();
+    private static final BlockState MOSS_CARPET = Blocks.MOSS_CARPET.defaultBlockState();
+    private static final BlockState DEAD_BUSH = Blocks.DEAD_BUSH.defaultBlockState();
     private static final BlockState HANGING_ROOTS = Blocks.HANGING_ROOTS.defaultBlockState();
     private static final BlockState OCHRE_LIGHT = Blocks.OCHRE_FROGLIGHT.defaultBlockState();
     private static final BlockState SHROOM_LIGHT = Blocks.SHROOMLIGHT.defaultBlockState();
     private static final BlockState PALM_TRUNK = Blocks.STRIPPED_JUNGLE_LOG.defaultBlockState()
         .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
     private static final BlockState PALM_LEAF = Blocks.JUNGLE_LEAVES.defaultBlockState()
+        .setValue(LeavesBlock.DISTANCE, 1).setValue(LeavesBlock.PERSISTENT, true);
+    private static final BlockState AZALEA_LEAF = Blocks.AZALEA_LEAVES.defaultBlockState()
+        .setValue(LeavesBlock.DISTANCE, 1).setValue(LeavesBlock.PERSISTENT, true);
+    private static final BlockState FLOWERING_AZALEA_LEAF = Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState()
         .setValue(LeavesBlock.DISTANCE, 1).setValue(LeavesBlock.PERSISTENT, true);
 
     private final int borderGrid;
@@ -287,10 +294,16 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                 double pz = z + 0.5;
                 if (plan.waterLevel != Integer.MIN_VALUE) {
                     // Lily pads on open pond water.
-                    if (plan.pond && hash01(seed, x, z, 101) < 0.045
+                    if (plan.pond && hash01(seed, x, z, 101) < 0.11
                         && getBlock(chunk, sections, lx, plan.waterLevel, lz).is(Blocks.WATER)
                         && getBlock(chunk, sections, lx, plan.waterLevel + 1, lz).isAir()) {
                         setBlock(chunk, sections, lx, plan.waterLevel + 1, lz, LILY_PAD);
+                    }
+                    // Sparse seagrass on the shallow pond bed.
+                    if (plan.pond && plan.waterLevel - plan.topSolid >= 2
+                        && hash01(seed, x, z, 109) < 0.16
+                        && getBlock(chunk, sections, lx, plan.topSolid + 1, lz).is(Blocks.WATER)) {
+                        setBlock(chunk, sections, lx, plan.topSolid + 1, lz, SEAGRASS);
                     }
                 } else {
                     int top = plan.topSolid;
@@ -302,9 +315,9 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                         if (plan.basin && !plan.path) {
                             double r = hash01(seed, x, z, 7);
                             // Sugar cane only right along the wet pond shoreline (no grass/flowers anywhere).
-                            if ((m == OasisField.SAND || m == OasisField.RED_SAND)
-                                && q > 1.0 && q < 1.22) {
-                                if (r < 0.16 && hasPondNeighbour(site, x, z)) {
+                            if ((m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.MOSS)
+                                && q > 1.0 && q < 1.40) {
+                                if (r < 0.50 && hasPondNeighbour(site, x, z)) {
                                     int h = 1 + (int) (hash01(seed, x, z, 23) * 3.0);
                                     for (int k = 0; k < h; k++) {
                                         if (getBlock(chunk, sections, lx, top + 1 + k, lz).isAir()) {
@@ -315,8 +328,23 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                                     }
                                 }
                             }
+                            // Moss carpet softens the damp rim around the pond and the basin moss patches.
+                            if (m == OasisField.MOSS && r > 0.62 && r < 0.84) {
+                                setBlock(chunk, sections, lx, top + 1, lz, MOSS_CARPET);
+                            }
                             // Ring of palms around the pond, one candidate per 6x6 cell.
                             tryPondPalm(chunk, sections, seed, site, x, z, plan, q);
+                            // Dense low azalea/flowering shrubs in the damp basin ring.
+                            tryWetBush(chunk, sections, seed, site, x, z, plan, q);
+                        } else if (plan.plaza && !plan.basin && !plan.path) {
+                            // Scattered palms and shrubs across the wider oasis plaza; dry sandy corners get dead bushes.
+                            if (m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.MOSS) {
+                                tryPlazaPalm(chunk, sections, seed, site, x, z, plan, q);
+                                tryPlazaBush(chunk, sections, seed, site, x, z, plan, q);
+                                if (q > 1.55 && hash01(seed, x, z, 131) < 0.003) {
+                                    setBlock(chunk, sections, lx, top + 1, lz, DEAD_BUSH);
+                                }
+                            }
                         }
                     }
                 }
@@ -330,7 +358,7 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                         continue;
                     }
                     double hr = hash01(seed, x, lo, z * 31 + s);
-                    if (hr < 0.12) {
+                    if (hr < 0.16) {
                         int len = 1 + (int) (hash01(seed, x, lo + 7, z * 17 + s) * 4.0);
                         for (int k = 0; k < len; k++) {
                             int yy = lo - 1 - k;
@@ -342,7 +370,7 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                     }
                     if ((plan.spanKind[s] == OasisField.KIND_ROCK || plan.spanKind[s] == OasisField.KIND_SHELL
                         || plan.spanKind[s] == OasisField.KIND_ROOF)
-                        && hr > 0.982 && lo > plan.groundY + 8) {
+                        && hr > 0.975 && lo > plan.groundY + 8) {
                         BlockState light = hash01(seed, x, lo, z + 71) > 0.45 ? OCHRE_LIGHT : SHROOM_LIGHT;
                         setBlock(chunk, sections, lx, lo, lz, light);
                     }
@@ -390,22 +418,22 @@ public final class OasisChunkGenerator extends ChunkGenerator {
 
     private static void tryPondPalm(ChunkAccess chunk, LevelChunkSection[] sections, long seed, OasisField.Site site,
                                     int x, int z, OasisField.ColumnPlan plan, double q) {
-        if (plan.path || q < 1.04 || q > 1.75) {
+        if (plan.path || q < 1.04) {
             return;
         }
         int m = plan.surfaceMaterial;
         if (!(m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.MOSS)) {
             return;
         }
-        int gx = Math.floorDiv(x, 6);
-        int gz = Math.floorDiv(z, 6);
+        int gx = Math.floorDiv(x, 4);
+        int gz = Math.floorDiv(z, 4);
         long h = mix(seed, gx, gz, 0x9A1F27L);
-        int ox = (int) Long.remainderUnsigned(h >>> 13, 6L);
-        int oz = (int) Long.remainderUnsigned(h >>> 29, 6L);
-        if (x != gx * 6 + ox || z != gz * 6 + oz) {
+        int ox = (int) Long.remainderUnsigned(h >>> 13, 4L);
+        int oz = (int) Long.remainderUnsigned(h >>> 29, 4L);
+        if (x != gx * 4 + ox || z != gz * 4 + oz) {
             return;
         }
-        if (hash01(h, 5, 2, 0) > 0.30) {
+        if (hash01(h, 5, 2, 0) > 0.50) {
             return;
         }
         int lx = x - chunk.getPos().getMinBlockX();
@@ -418,6 +446,139 @@ public final class OasisChunkGenerator extends ChunkGenerator {
         }
         int height = 5 + (int) (hash01(h, 9, 4, 0) * 4.0);
         placePalm(chunk, sections, h, x, top + 1, z, height);
+    }
+
+    private static void tryPlazaPalm(ChunkAccess chunk, LevelChunkSection[] sections, long seed, OasisField.Site site,
+                                     int x, int z, OasisField.ColumnPlan plan, double q) {
+        if (plan.path || laneBlocked(plan, x, z)) {
+            return;
+        }
+        int gx = Math.floorDiv(x, 8);
+        int gz = Math.floorDiv(z, 8);
+        long h = mix(seed, gx, gz, 0x7C3B51L);
+        int ox = (int) Long.remainderUnsigned(h >>> 13, 8L);
+        int oz = (int) Long.remainderUnsigned(h >>> 29, 8L);
+        if (x != gx * 8 + ox || z != gz * 8 + oz) {
+            return;
+        }
+        if (hash01(h, 5, 2, 0) > 0.26 || q < 1.25) {
+            return;
+        }
+        int lx = x - chunk.getPos().getMinBlockX();
+        int lz = z - chunk.getPos().getMinBlockZ();
+        int top = plan.topSolid;
+        if (!getBlock(chunk, sections, lx, top + 1, lz).isAir()
+            || !getBlock(chunk, sections, lx, top + 2, lz).isAir()
+            || !getBlock(chunk, sections, lx, top + 3, lz).isAir()) {
+            return;
+        }
+        int height = 5 + (int) (hash01(h, 9, 4, 0) * 4.0);
+        placePalm(chunk, sections, h, x, top + 1, z, height);
+    }
+
+    private static boolean laneBlocked(OasisField.ColumnPlan plan, int x, int z) {
+        // Keep entry track and structural footprint columns clear of yard vegetation.
+        return plan.spanLow.length > 0 && plan.spanLow[0] <= plan.topSolid + 2;
+    }
+
+    private static void tryWetBush(ChunkAccess chunk, LevelChunkSection[] sections, long seed, OasisField.Site site,
+                                   int x, int z, OasisField.ColumnPlan plan, double q) {
+        int m = plan.surfaceMaterial;
+        if (!(m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.MOSS)) {
+            return;
+        }
+        if (q < 1.08) {
+            return;
+        }
+        int gx = Math.floorDiv(x, 4);
+        int gz = Math.floorDiv(z, 4);
+        long h = mix(seed, gx, gz, 0x51C0A7L);
+        int ox = (int) Long.remainderUnsigned(h >>> 13, 4L);
+        int oz = (int) Long.remainderUnsigned(h >>> 29, 4L);
+        if (x != gx * 4 + ox || z != gz * 4 + oz) {
+            return;
+        }
+        if (hash01(h, 5, 2, 0) > 0.42) {
+            return;
+        }
+        int lx = x - chunk.getPos().getMinBlockX();
+        int lz = z - chunk.getPos().getMinBlockZ();
+        int top = plan.topSolid;
+        if (!getBlock(chunk, sections, lx, top + 1, lz).isAir()
+            || !getBlock(chunk, sections, lx, top + 2, lz).isAir()) {
+            return;
+        }
+        double radius = 1.15 + hash01(h, 11, 3, 0) * 0.95;
+        placeBush(chunk, sections, h, x, top + 1, z, radius);
+    }
+
+    private static void tryPlazaBush(ChunkAccess chunk, LevelChunkSection[] sections, long seed, OasisField.Site site,
+                                     int x, int z, OasisField.ColumnPlan plan, double q) {
+        int m = plan.surfaceMaterial;
+        if (!(m == OasisField.SAND || m == OasisField.RED_SAND || m == OasisField.MOSS)) {
+            return;
+        }
+        if (q < 1.35 || laneBlocked(plan, x, z)) {
+            return;
+        }
+        int gx = Math.floorDiv(x, 6);
+        int gz = Math.floorDiv(z, 6);
+        long h = mix(seed, gx, gz, 0x2DD4A9L);
+        int ox = (int) Long.remainderUnsigned(h >>> 13, 6L);
+        int oz = (int) Long.remainderUnsigned(h >>> 29, 6L);
+        if (x != gx * 6 + ox || z != gz * 6 + oz) {
+            return;
+        }
+        if (hash01(h, 5, 2, 0) > 0.22) {
+            return;
+        }
+        int lx = x - chunk.getPos().getMinBlockX();
+        int lz = z - chunk.getPos().getMinBlockZ();
+        int top = plan.topSolid;
+        if (!getBlock(chunk, sections, lx, top + 1, lz).isAir()
+            || !getBlock(chunk, sections, lx, top + 2, lz).isAir()) {
+            return;
+        }
+        double radius = 1.0 + hash01(h, 11, 3, 0) * 0.85;
+        placeBush(chunk, sections, h, x, top + 1, z, radius);
+    }
+
+    private static void placeBush(ChunkAccess chunk, LevelChunkSection[] sections, long seed, int baseX, int baseY,
+                                  int baseZ, double radius) {
+        BlockState leaf = hash01(seed, 7, 3, 0) < 0.55 ? FLOWERING_AZALEA_LEAF : AZALEA_LEAF;
+        int minX = chunk.getPos().getMinBlockX();
+        int minZ = chunk.getPos().getMinBlockZ();
+        int r = (int) Math.ceil(radius);
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                double d = Math.sqrt(dx * dx + dz * dz);
+                if (d > radius) {
+                    continue;
+                }
+                int lx = baseX + dx - minX;
+                int lz = baseZ + dz - minZ;
+                if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16) {
+                    continue;
+                }
+                placeBushBlock(chunk, sections, lx, baseY, lz, leaf);
+                if (d <= radius - 0.45) {
+                    placeBushBlock(chunk, sections, lx, baseY + 1, lz, leaf);
+                }
+                if (radius > 1.55 && d <= radius - 0.95) {
+                    placeBushBlock(chunk, sections, lx, baseY + 2, lz, leaf);
+                }
+            }
+        }
+    }
+
+    private static void placeBushBlock(ChunkAccess chunk, LevelChunkSection[] sections, int lx, int y, int lz,
+                                       BlockState leaf) {
+        if (y < OasisField.MIN_Y || y > OasisField.MAX_Y) {
+            return;
+        }
+        if (getBlock(chunk, sections, lx, y, lz).isAir()) {
+            setBlock(chunk, sections, lx, y, lz, leaf);
+        }
     }
 
     private static void placePalm(ChunkAccess chunk, LevelChunkSection[] sections, long seed, int baseX, int baseY,

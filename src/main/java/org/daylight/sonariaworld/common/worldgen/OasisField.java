@@ -1207,11 +1207,16 @@ public final class OasisField {
         double dist = Math.hypot(dx, dz);
         ArchDesertField.ColumnPlan basePlan = this.base.planColumn(x, z, List.of());
 
+        // Organic, noise-perturbed plaza footprint instead of a perfect material/height circle.
+        double edgeN = 0.60 * this.noise.noise2(px * 0.050 + 11.2, pz * 0.050 - 5.8)
+            + 0.28 * this.noise.noise2(px * 0.130 - 3.7, pz * 0.130 + 8.1)
+            + 0.12 * this.noise.noise2(px * 0.290 + 9.1, pz * 0.290 - 4.6);
+        double plazaEdgeR = site.plazaRadius * (1.02 + 0.085 * edgeN);
         boolean basin = dist <= site.basinRadius;
-        boolean plaza = dist <= site.plazaRadius;
+        boolean plaza = dist <= plazaEdgeR;
         double pathDist = site.pathDistance(px, pz);
         boolean path = !basin && pathDist <= site.pathHalfWidth;
-        double blendFrom = site.plazaRadius;
+        double blendFrom = plazaEdgeR;
         double blendTo = site.influenceRadius;
         double w = dist <= blendFrom ? 1.0 : (dist >= blendTo ? 0.0 : smoothstep(blendTo, blendFrom, dist));
         if (path) {
@@ -1457,27 +1462,28 @@ public final class OasisField {
     private int localGroundTop(double cx, double cz, int groundY, double scale, double px, double pz) {
         double dist = Math.hypot(px - cx, pz - cz);
         double basinR = 26.0 * scale;
-        double plazaR = 84.0 * scale;
-        if (dist <= basinR * 0.82) {
-            return groundY;
-        }
         double n1 = this.noise.noise2(px * 0.032 + 17.3, pz * 0.032 - 8.1);
         double n2 = this.noise.noise2(px * 0.078 - 4.2, pz * 0.078 + 9.6);
         double n3 = this.noise.noise2(px * 0.19 + 2.7, pz * 0.19 - 5.3);
-        double t = smoothstep(basinR * 0.82, plazaR * 0.94, dist);
-        double edge = 1.0 - 0.85 * smoothstep(plazaR * 0.90, plazaR * 1.0, dist);
-        double amp = 2.6 + 2.8 * scale;
-        double lift = amp * t * (0.45 + 0.55 * t) * (0.58 + 0.26 * n1 + 0.11 * n2 + 0.05 * n3);
-        double basinBumps = 0.8 * smoothstep(basinR * 0.82, basinR * 1.08, dist) * (0.5 + 0.5 * n2);
-        double w = Math.max(4.5, 4.5 * scale);
-        double r1 = basinR * 1.12;
-        double r2 = basinR * 1.52;
-        double r3 = basinR * 2.05;
-        double shelf1 = 1.2 * smoothstep(r1, r1 + w, dist + 2.5 * n1);
-        double shelf2 = 1.5 * smoothstep(r2, r2 + w * 1.25, dist + 3.0 * n2);
-        double shelf3 = 1.15 * smoothstep(r3, r3 + w * 1.25, dist + 3.5 * n1);
-        double total = Math.max(0.0, basinBumps + (lift + shelf1 + shelf2 + shelf3) * edge);
-        return groundY + (int) Math.floor(total);
+        if (dist <= basinR * 0.90) {
+            return groundY;
+        }
+        // Follow the natural desert dune height outside the damp pond basin; only a subtle organic dune
+        // undulation and damp rim bumps remain. No raised circular plateau / stepped ring around the oasis.
+        double baseH = this.base.baseHeight((int) Math.floor(px), (int) Math.floor(pz));
+        double dune = (0.55 + 0.45 * scale) * (0.55 * n1 + 0.30 * n2 + 0.15 * n3);
+        double target = baseH + dune;
+        double blend = smoothstep(basinR * 0.90, basinR * 1.75 + 7.0 + 4.0 * n2, dist);
+        double h = groundY + (target - groundY) * blend;
+        // Keep the pond rim at/above water level on low sides; the correction fades organically outward so
+        // it never reads as a circular ring.
+        double shore = 1.0 - smoothstep(basinR * 1.00, basinR * 1.45 + 5.0 * n1, dist);
+        if (h < groundY) {
+            h += (groundY - h) * shore;
+        }
+        double bumps = 0.65 * smoothstep(basinR * 0.90, basinR * 1.10, dist)
+            * (1.0 - smoothstep(basinR * 1.25, basinR * 1.70, dist)) * (0.5 + 0.5 * n2);
+        return (int) Math.floor(h + bumps);
     }
 
     private int plazaSurfaceMaterial(int x, int z) {
@@ -2005,13 +2011,13 @@ public final class OasisField {
             double trunkTop = gy + topH * (0.80 + 0.05 * rng.nextDouble());
             double expand = 0.94 + 0.12 * rng.nextDouble();
             double topScale = 0.96 + 0.08 * rng.nextDouble();
-            addPrim(PrimitiveSculpt.cone(tx, gy - 4.0 * sc, tz, trunkTop, tr * topScale, tr * topScale * 0.94,
+            addPrim(PrimitiveSculpt.cone(tx, gy - Math.max(10.0, 16.0 * sc), tz, trunkTop, tr * topScale, tr * topScale * 0.94,
                 expand, ellipseAngle, 0.35 * sc, 0.25 * sc, phase, phase2),
                 tr * topScale * Math.max(1.0, expand) * 1.35 + topH * 0.01, trunkTop + 2.0 * sc);
 
             // Root swell ring (kept inside the stair ring so the spiral stair stays open from the ground up) plus
             // small organic root lobes around the base.
-            addPrim(PrimitiveSculpt.cone(tx, gy - 4.0 * sc, tz, gy + Math.min(topH * 0.24, 8.0 * sc * V_SCALE),
+            addPrim(PrimitiveSculpt.cone(tx, gy - Math.max(10.0, 16.0 * sc), tz, gy + Math.min(topH * 0.24, 8.0 * sc * V_SCALE),
                 tr * 0.97, tr * 0.93, 0.98, ellipseAngle, 0.25 * sc, 0.2 * sc, phase + 1.1, phase2 + 0.4),
                 tr * 1.25, gy + 9.0 * sc * V_SCALE);
             for (int rb = 0; rb < 2; rb++) {
@@ -2750,9 +2756,9 @@ public final class OasisField {
             double r = 4.0 * sc;
             double h = 25.0 * sc * V_SCALE;
             double ph = rng.nextDouble() * Math.PI * 2.0;
-            addPrim(PrimitiveSculpt.cyl(sx, gy - 4.0 * sc, sz, r * 0.72, r * 0.68, gy + h * 0.86,
+            addPrim(PrimitiveSculpt.cyl(sx, gy - Math.max(10.0, 16.0 * sc), sz, r * 0.72, r * 0.68, gy + h * 0.86,
                 ang, 0.01, -0.01, 1.4 * sc, 0.15 * sc, 0.1 * sc, ph, ph + 1.3), r * 1.3, gy + h * 0.9);
-            addPrim(PrimitiveSculpt.cone(sx, gy - 4.0 * sc, sz, gy + 8.0 * sc * V_SCALE, r * 0.74, r * 0.70, 1.42,
+            addPrim(PrimitiveSculpt.cone(sx, gy - Math.max(10.0, 16.0 * sc), sz, gy + 8.0 * sc * V_SCALE, r * 0.74, r * 0.70, 1.42,
                 ang, 0.15 * sc, 0.1 * sc, ph + 0.6, ph + 2.2), r * 1.55, gy + 9.0 * sc * V_SCALE);
             double topR = 0.75 * sc;
             addPrim(PrimitiveSculpt.cone(sx, gy + h * 0.60, sz, gy + h, topR, topR * 0.9,
@@ -2797,9 +2803,9 @@ public final class OasisField {
             double phase = rng.nextDouble() * Math.PI * 2.0;
             double phase2 = rng.nextDouble() * Math.PI * 2.0;
             // Slender organic pillar with a flared root and a pointed orange peak.
-            addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, gy + h * 0.82, br * 0.92, br * 0.86,
+            addPrim(PrimitiveSculpt.cone(px, gy - Math.max(10.0, 16.0 * sc), pz, gy + h * 0.82, br * 0.92, br * 0.86,
                 0.95 + 0.12 * rng.nextDouble(), ang, 0.25 * sc, 0.2 * sc, phase, phase2), br * 1.3, gy + h * 0.85);
-            addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, gy + Math.min(h * 0.25, 9.0 * sc * V_SCALE),
+            addPrim(PrimitiveSculpt.cone(px, gy - Math.max(10.0, 16.0 * sc), pz, gy + Math.min(h * 0.25, 9.0 * sc * V_SCALE),
                 br * 0.90, br * 0.85, 1.32, ang, 0.2 * sc, 0.15 * sc, phase + 1.2, phase2 + 0.5), br * 1.45,
                 gy + 10.0 * sc * V_SCALE);
             double topR = (0.85 + 0.35 * rng.nextDouble()) * sc;
@@ -2944,7 +2950,7 @@ public final class OasisField {
                 int supportTop = this.bridgeTopAt(startTop, endTop, archH, t, holdStart, holdEnd);
                 double topY = supportTop - 1.8 * sc * 1.15;
                 double ph = rng.nextDouble() * Math.PI * 2.0;
-                addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, topY, sr * 0.86, sr * 0.84, 1.42, ang(px, pz),
+                addPrim(PrimitiveSculpt.cone(px, gy - Math.max(10.0, 16.0 * sc), pz, topY, sr * 0.86, sr * 0.84, 1.42, ang(px, pz),
                     0.12 * sc, 0.1 * sc, ph, ph + 1.7), sr * 1.55, topY + 1.0);
                 addPrim(PrimitiveSculpt.blob(px, supportTop - 2.2 * sc * 1.15, pz, sr * 1.3, 1.8 * sc * 1.15,
                     sr * 1.25, ang(px, pz), 0.0, 0.0, ph + 2.9, ph + 0.5), sr * 1.55, supportTop);
@@ -3050,7 +3056,7 @@ public final class OasisField {
                 int supportTop = this.bridgeTopAt(startTop, endTop, archH, t, holdStart, holdEnd);
                 double topY = supportTop - 1.8 * sc * 1.15;
                 double ph = rng.nextDouble() * Math.PI * 2.0;
-                addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, topY, sr * 0.82, sr * 0.80, 1.42,
+                addPrim(PrimitiveSculpt.cone(px, gy - Math.max(10.0, 16.0 * sc), pz, topY, sr * 0.82, sr * 0.80, 1.42,
                     rng.nextDouble() * Math.PI, 0.1 * sc, 0.1 * sc, ph, ph + 1.9), sr * 1.55, topY + 1.0);
                 addPrim(PrimitiveSculpt.blob(px, supportTop - 2.1 * sc * 1.15, pz, sr * 1.25, 1.7 * sc * 1.15,
                     sr * 1.2, rng.nextDouble() * Math.PI, 0.0, 0.0, ph + 2.7, ph + 0.4), sr * 1.5, supportTop);
@@ -3099,9 +3105,9 @@ public final class OasisField {
                     if (clearance > 0.0) {
                         double ph = rng.nextDouble() * Math.PI * 2.0;
                         double topR = (0.65 + 0.3 * rng.nextDouble()) * sc;
-                        addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, gy + h * 0.58, br * 0.86, br * 0.82,
+                        addPrim(PrimitiveSculpt.cone(px, gy - Math.max(10.0, 16.0 * sc), pz, gy + h * 0.58, br * 0.86, br * 0.82,
                             1.32, ang, 0.2 * sc, 0.15 * sc, ph, ph + 1.7), br * 1.35, gy + h * 0.6);
-                        addPrim(PrimitiveSculpt.cyl(px, gy - 4.0 * sc, pz, br * 0.58, br * 0.54,
+                        addPrim(PrimitiveSculpt.cyl(px, gy - Math.max(10.0, 16.0 * sc), pz, br * 0.58, br * 0.54,
                             gy + h * 0.9, ang, 0.012, -0.01, 1.3 * sc, 0.2 * sc, 0.1 * sc, ph + 1.0, ph + 2.4),
                             br * 0.95, gy + h * 0.92);
                         double pScale = Math.max(2.0, (br * 0.5) / topR);
