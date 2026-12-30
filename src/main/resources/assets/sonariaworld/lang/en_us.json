@@ -25,7 +25,7 @@
   "biome.sonariaworld.plains_highlands": "Highland Plains",
   "sonariaworld.anchor_customize.title": "Customize Anchor World",
   "sonariaworld.anchor_customize.value": "Diameter: %s blocks (radius %s)",
-  "sonariaworld.anchor_customize.hint": "All biomes and anchored landmarks scale with the circle diameter. Default: 600 blocks.",
+  "sonariaworld.anchor_customize.hint": "All biomes and anchored landmarks scale with the circle diameter. Default: 800 blocks.",
   "generator.sonariaworld.flower_cave": "Flower Cave",
   "biome.sonariaworld.flower_cave": "Flower Cave"
 }

@@ -10,8 +10,8 @@ import org.daylight.sonariaworld.common.worldgen.AnchorLayout;
 /**
  * Dedicated codec id for the anchored circular world; shares all routing/terrain machinery with
  * {@link CombinedSonariaChunkGenerator} but uses {@link AnchorBiomeSource} for the fixed map layout.
- * The optional {@code radius} field (blocks, default 1000) controls the circle size and is editable through the
- * Create World "Customize" screen.
+ * The optional {@code radius} field (blocks, default 400 / diameter 800) controls the circle size and is editable
+ * through the Create World "Customize" screen.
  */
 public final class AnchorSonariaChunkGenerator extends CombinedSonariaChunkGenerator {
     public static final int DEFAULT_RADIUS = (int) AnchorLayout.DEFAULT_RADIUS;

@@ -808,9 +808,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (latest):** separate preset `world_preset/anchors.json` with generator `sonariaworld:anchors`
   (`AnchorSonariaChunkGenerator`, subclass of Combined generator) and biome source `sonariaworld:anchor_biomes`
   (`AnchorBiomeSource`, all mod biomes + `sea` + Plains sub-biomes). Lang keys `generator.sonariaworld.anchors`,
-  `biome.sonariaworld.sea`, `biome.sonariaworld.plains_grove/plains_highlands`. Codec `radius` optional default **300**
-  (= diameter 600), range **200..5000** (diameter 400..10000); Create World **Customize** UI via client mixin
-  `WorldCreationUiStateMixin` -> `AnchorPresetEditor` -> `AnchorCustomizeScreen` edits **diameter** (min400/default600/
+  `biome.sonariaworld.sea`, `biome.sonariaworld.plains_grove/plains_highlands`. Codec `radius` optional default **400**
+  (= diameter 800), range **200..5000** (diameter 400..10000); Create World **Customize** UI via client mixin
+  `WorldCreationUiStateMixin` -> `AnchorPresetEditor` -> `AnchorCustomizeScreen` edits **diameter** (min400/default800/
   max10000, step50, quadratic slider mapping `sqrt((d-min)/(max-min))`), Done calls `updateDimensions(...withRadius)`.
   `AnchorLayout` scales all anchors/lakes/river/noise/widths by `radius/1000`; `forcedForCell` assigns unique feature
   cells, remapping collisions to nearest free cell (max offset 1). `featureScale() = clamp(scale,0.08,1)` scales
@@ -852,8 +852,9 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   (97,142,-121) and sub-biome coords (47,-210)/(-115,-250)/(-49,-230) are stale; see Flower Cave / 20.12 bullet);
   combined all_biomes smoke OK; Tundra
   cut probe continuous across x=0 for bug seed/radius600; `HighlandProbe` seed16 radius300 highland rock31.0%.
-  Full details docs/WORLDGEN.md 20.8-20.10.
-- **Flower Cave biome + anchor constrained-landmark fit (latest, docs 20.11-20.12):** `sonariaworld:flower_cave`
+  Full details docs/WORLDGEN.md 20.8-20.10. Latest default 800 / clean sea anchors / full-size anchor floating
+  islands are in the Flower Cave / 20.12-20.13 bullet below.
+- **Flower Cave biome + anchor constrained-landmark fit (latest, docs 20.11-20.13):** `sonariaworld:flower_cave`
   (`FlowerCaveField`/`FlowerCaveChunkGenerator`, natural palette only, preset/biome/lang, `/sonaria worldgen
   flowercave`). Complex grid `COMPLEX_CELL=352`, chance .86; natural worlds keep x2 scale
   `2.0*max(featureScale,.76)*(.94..1.08)`; 2x elongated rotated domes `rx(24.5..27.5)s/rz(17..19.5)s`, satellites,
@@ -867,10 +868,13 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   fitted forced landmark; natural extra structures of those kinds are suppressed in anchor worlds only. Huge
   all_biomes/standalone keep normal dense grids (Mountains shrink reverted: `MOUNTAINS_CENTER_RADIUS=.703`,
   `MASSIF_CHANCE=.84`, `CRAG_CHANCE=.60`, no even-cell gate/scale1.14; `MountainsPatchProbe` 60x60 -> 282 massifs,
-  394 crags, share 9.83%). `AnchorLayout` power-diagram biases (`BIAS_ARCH=-6000, FLOATING=3500, LAYERED=34000,
-  MOUNTAINS=24000, FLOWER=10000, FLOWER_EXTRA=3000, REDWOODS=-3000`, additive `d^2-bias`); Arch site `(690,60)`
-  restored, Flower extras `(500,430),(840,220),(600,580)`; seed16 r300 shares arch 10.87, floating 2.41, flower 8.83
-  (10.7% land), layered 3.61, mountains 2.70, sea 17.47, etc. Forced Mountains/Layered/Flower centers refined by
+  394 crags, share 9.83%). `AnchorLayout` power-diagram biases final (`BIAS_ARCH=-9000, FLOATING=9000, LAYERED=34000,
+  MOUNTAINS=24000, FLOWER=10000, FLOWER_EXTRA=3000, SEA=8000, REDWOODS=-3000`, additive `d^2-bias`, lake protect
+  19000); Arch site `(690,60)` restored, Flower extras `(500,430),(840,220),(600,580)`, fourth `Kind.SEA` anchor
+  `(150,-260)` creates central clean-sea gulf (plus upper-left clean-sea sites `(-400,-650),(-590,-520),(-370,-500)`;
+  sea biome already existed -> ocean/reefs only, NO floating islands). Seed16 r400 shares: sea 22.05% incl outer
+  (inner clean sea ~8.4%, 7.8-9.0% across 8 seeds), arch 10.14, floating 1.64, flower 8.72, layered 3.44,
+  mountains 2.72, plains 10.73, redwoods 18.55, swamp 6.51, volcano 3.53, tundra 11.98. Forced Mountains/Layered/Flower centers refined by
   physical ray-march clearance (`refineForcedCenter`, up to `190*scale`; 48 rays @1 block, hill climb). Fitted sizes:
   Layered tries `avail*{1.05..0.22}` largest-first with compact shoulder satellites, short rim tunnels `0.80r+5`,
   4-5 levels / `step=round(4+0.085r+1.5roll)`, 2-block footprint check + 2-block owner margin, measured
@@ -885,7 +889,20 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `min(centerTop-1,floor(rimAvg)-1)` (24 rim samples at 1.28r), basin depth 1-6
   (`1+round(4.6*(1-s)^.78)`), flush shore at waterY, smooth wide bank blend to natural terrain over s=1..1.85 (no
   perched bowl/raised ring); landmark protection `top>natural+5`.
-  **Verified seed16:** `AnchorRadiusProbe` 8 seeds r200/250/300 15/15 + r400; `AnchorFootprintPurity` 8 seeds r300
+  **Default diameter 800 & big anchor floating islands (20.13):** `AnchorLayout.DEFAULT_RADIUS=300 -> 400` (default
+  diameter 800; min diameter 400 / max 10000 unchanged; `en_us` hint "Default: 800 blocks.", `AnchorCustomizeScreen`
+  default slider follows). `FloatingIslandsField.computeCluster` no longer shrinks islands with `featureScale`:
+  `featureScale = max(1.0, AnchorLayout.featureScale())` -> normal all-biomes sizes (main top radius 12..23).
+  Forced anchor cluster recenters via `forcedAnchorCenter`: 4-block grid over `150*max(featureScale,0.2)` around
+  site, usable cells = oceanWeight>0 && biomeIndexAt==floatingIslandsIndex && baseHeight<WATER_Y-1, 16-ray max radial
+  clearance minus 0.15*site distance; r400 seeds16/12345/99/7/1/42/777/504 main top radius 13.8/15.1/11.2/12.2/
+  13.6/13.0/15.0/14.4 (2-3 islands; satellites/bridges/ponds when room; fallback medium/tiny still for tiny pockets).
+  Radius400 smoke: 20 legacy checks regenerated (mountain (174,129,-109), volcano (-323,96,-63), plateau
+  (220,139,-235), floating (123,111,-184), lakes y71/y81, river (28,77,122), grove(137,70,-256), highlands
+  (-44,70,-144), meadow (127,70,-238)) + 18 flower = 38/38 PROBE_OK; `AnchorRadiusProbe` 8 seeds r400 & r200
+  15/15; `AnchorFootprintPurity` seed16/504/777 r400 purity1.000 (seed16 M top135, L radius49.8/5 levels/top144, F
+  scale1.17/top103); `AnchorCleanSeaProbe` innerSea 7.8-9.0%.
+  **Verified seed16 (older radius300 checks):** `AnchorRadiusProbe` 8 seeds r200/250/300 15/15 + r400; `AnchorFootprintPurity` 8 seeds r300
   purity1.000 + r200/r600; `AnchorLakeSeeds` 16 seed-lakes x3 radii core/rim Arch; `FlowerCheck` anchor r300 entrance
   25/25, 0 leaks, 554/554 second-floor cols reachable, 58 stair states; `FlowerBatch` combined/standalone and anchor
   r300/r600 OK (min r200 fixed >=40 second-floor assertion flags 4 seeds since fitted cave shrinks to ~16-39 cols;
@@ -895,6 +912,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   y67/y75, river (21,74,8), grove(-23,-55)/meadow(-26,-86)/highlands(-29,-96)) + 18 flower = 38/38 PROBE_OK, no
   errors/warnings. Temp tools include `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorLakeMap`, `AnchorLandmarkFit`,
   `AnchorRadiusProbe`, `FlowerCheck/Batch/SmokeFind/VoxelRender/Slices/AnchorArea/CombinedStats`, `OverlapProbe`,
-  `FloatingFixProbe`; reference images in temp `flower_refs` (never commit).
+  `FloatingFixProbe`, `FloatingPocketProbe`, `FloatingSizeProbe`, `AnchorCleanSeaProbe`, `SeaCheck`; reference
+  images in temp `flower_refs` (never commit).
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

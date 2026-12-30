@@ -2202,7 +2202,7 @@ Supersedes the radius/feature-size notes in 20.8:
   keeps storing integer `radius` (optional, default 300, range 200..5000), so old saved worlds with radius 600/700
   remain valid. `AnchorCustomizeScreen` slider now edits **diameter** in blocks (min 400, default 600, max 10000,
   step 50) with a quadratic mapping `fraction = sqrt((d-min)/(max-min))` so small diameters get most of the slider
-  travel; label shows `Diameter: X blocks (radius Y)`, hint states default 600. Done stores `radius = diameter / 2`.
+  travel; label shows `Diameter: X blocks (radius Y)`, hint now states default 800 per 20.13. Done stores `radius = diameter / 2`.
 - **Feature scaling for small radii:** `AnchorLayout.featureScale() = clamp(radius/1000, 0.08, 1.0)` (1.0 at old
   1000 radius, 0.3 at new default diameter 600, 0.2 at minimum). Applied to landmark sizes so they fit tiny circles:
   Mountains massif/crag `scale`; Volcano cone radius/height/craterDepth; Layered plateau radius, riser step and
@@ -2361,7 +2361,7 @@ Supersedes the radius/feature-size notes in 20.8:
   `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorRadiusProbe`, `AnchorLakeMap`, `AnchorLandmarkFit`; reference
   images extracted to temp `flower_refs` (not committed).
 
-### 20.12 Anchor World constrained-landmark fit, world-type structures and lakes (latest)
+### 20.12 Anchor World constrained-landmark fit, world-type structures and lakes (initial pass; final values in 20.13)
 
 - **World-type rule:** constrained anchor biomes (Mountains, Layered Plateau, Flower Cave) host exactly one fitted
   landmark each, while the same biomes in huge `all_biomes`/standalone worlds keep their normal dense grids (Flower
@@ -2369,9 +2369,8 @@ Supersedes the radius/feature-size notes in 20.8:
   `CRAG_CHANCE=.60`). Anchor worlds suppress natural extra Mountains/Layered/Flower structures (non-forced cells return
   null), leaving one forced landmark per region.
 - **Anchor layout / power diagram (`AnchorLayout`):** fixed reference sites + seed jitter now use additive
-  power-diagram biases in canonical radius-1000 units squared: `BIAS_ARCH=-6000`, `BIAS_FLOATING=3500`,
-  `BIAS_LAYERED=34000`, `BIAS_MOUNTAINS=24000`, `BIAS_FLOWER=10000`, `BIAS_FLOWER_EXTRA=3000`,
-  `BIAS_REDWOODS=-3000` (others 0). `nearest`/`ownerMargin`/non-ocean fallback evaluate `d^2 - bias` (pair
+  power-diagram biases in canonical radius-1000 units squared: final values are listed in 20.13 (this first pass had
+  `BIAS_ARCH=-6000`, `BIAS_FLOATING=3500`, `BIAS_SEA=0`, etc.). `nearest`/`ownerMargin`/non-ocean fallback evaluate `d^2 - bias` (pair
   normalization unchanged). Arch site `(690,60)` restored; Flower extras `(500,430)`, `(840,220)`, `(600,580)`.
   Seed16 r300 sampled-circle shares: arch 10.87, volcano 3.68, floating 2.41, flower 8.83, layered 3.61,
   mountains 2.70, plains 12.41, redwoods 19.33, sea 17.47, swamp 6.82, tundra 11.87 (sub-biome names excluded).
@@ -2415,6 +2414,41 @@ Supersedes the radius/feature-size notes in 20.8:
   dedicated-server Anchor smoke 20 legacy + 18 flower checks all PROBE_OK, standalone 18/18 and combined 19/19 all
   PROBE_OK. New temp tools: `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorLakeMap`, `AnchorLandmarkFit`,
   `OverlapProbe`, `FloatingFixProbe`, `FloatingSiteProbe`, `SeaCheck`.
+
+### 20.13 Anchor default 800, clean inner-sea anchors and full-size floating islands (latest)
+
+- **Default diameter 800:** `AnchorLayout.DEFAULT_RADIUS` 300 -> **400** (default circle diameter **800** blocks;
+  min diameter 400 / radius 200 and max diameter 10000 / radius 5000 unchanged). `AnchorSonariaChunkGenerator.DEFAULT_RADIUS`,
+  the `anchors.json` codec default (radius omitted), `AnchorCustomizeScreen` slider default and `en_us` hint
+  ("Default: 800 blocks.") follow automatically.
+- **Clean inner sea restored with `Kind.SEA` anchors (no floating islands):** the `sea` biome already existed
+  (ocean delegate, group 6, reefs only, no floating cluster). Added a fourth `Kind.SEA` site at canonical
+  `(150,-260)` forming a central clean-sea gulf between Plains/Redwoods/Arch/Floating, alongside upper-left clean-sea
+  sites `(-400,-650),(-590,-520),(-370,-500)`. Final power-diagram biases: `BIAS_ARCH=-9000`, `BIAS_FLOATING=9000`,
+  `BIAS_LAYERED=34000`, `BIAS_MOUNTAINS=24000`, `BIAS_FLOWER=10000`, `BIAS_FLOWER_EXTRA=3000`, `BIAS_SEA=8000`,
+  `BIAS_REDWOODS=-3000`, `BIAS_SWAMP/VOLCANO/PLAINS/TUNDRA=0`, `LAKE_PROTECT_BIAS=19000`. Seed16 radius400 shares:
+  sea 22.05% (incl outer ocean; inner clean sea 8.4% of circle), arch 10.14, volcano 3.53, floating 1.64, flower
+  8.72, layered 3.44, mountains 2.72, plains 10.73, redwoods 18.55, swamp 6.51, tundra 11.98. `AnchorCleanSeaProbe`
+  (sea cells with r<0.88R) 7.8-9.0% across eight seeds at radius400; no floating clusters spawn in `sea` biome.
+- **Full-size anchor floating islands (`FloatingIslandsField`):** `computeCluster` no longer shrinks anchor islands
+  with `AnchorLayout.featureScale()`; `featureScale = Math.max(1.0, AnchorLayout.featureScale())` gives normal
+  all-biomes sizes (main top radius 12..23, satellites 7.5..14, tiny islets 2.8..5.4, ponds/bridges and fallback
+  medium/tiny attempts preserved for small pockets). Forced anchor clusters first recenter with `forcedAnchorCenter`
+  (cached with the cluster): samples a 4-block grid over `150*max(featureScale,0.2)` blocks around the site, marks
+  usable sea cells (`combinedOceanWeight>0`, `biomeIndexAt==floatingIslandsIndex`, `baseHeight<WATER_Y-1`), probes 16 rays per
+  candidate, picks max radial clearance with `-0.15*siteDistance` tie-break. Seed16 radius400 main top radius 13.8
+  (y111); seeds12345/99/7/1/42/777/504 = 11.2..15.1, 2-3 islands (old radius-scaled were 3.9..11.3, tiny one-tree
+  islet). `forcedLandmarkBoost` remains Mountains-only. `FloatingSizeProbe` r400 shows main islands 22-31 blocks
+  across with satellite/tiny islets.
+- **Verification (default radius400):** `AnchorRadiusProbe` 8 seeds radius400 and radius200 all 15/15;
+  `AnchorFootprintPurity` seed16/504/777 radius400 purity 1.000 (seed16: M centre `(181,2,-100)` avail34.9 reach34.6
+  top135; L centre `(236,3,-208)` avail47.5 radius49.8, 5 levels, step10, top144; F centre `(226,9,178)` avail78.8,
+  scale1.17, top103); `AnchorLakeSeeds` 16 combos x3 radii core Arch; default Anchor smoke regenerated for radius400
+  (`AnchorPtsGen` + `FlowerSmokeFind anchor 16 400`): 20 legacy checks (plains1/2, mountain `(174,129,-109)`,
+  volcano `(-323,96,-63)`, plateau `(220,139,-235)`, floating island `(123,111,-184)`, lakes y71/y81, river
+  `(28,77,122)`, grove `(137,70,-256)`, highlands `(-44,70,-144)`, meadow `(127,70,-238)`, inner/floating/outer
+  seas) + 18 flower checks = 38/38 PROBE_OK. Standalone/combined Flower smokes unchanged from 20.11 (18/18, 19/19).
+  New temp tools: `FloatingPocketProbe`, `FloatingSizeProbe`, `AnchorCleanSeaProbe`, `SeaCheck`.
 
 ## 21. Change history highlights (worldgen)
 

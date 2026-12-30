@@ -530,6 +530,81 @@ public final class FloatingIslandsField {
     // Cluster generation
     // ---------------------------------------------------------------------------------------------
 
+    /**
+     * Finds the open-sea centre with the largest radial clearance inside the anchor floating pocket. Samples a
+     * coarse grid around the fixed anchor site, marks columns that are both floating-ocean owned and below sea level,
+     * then probes 16 outward rays per candidate cell and returns the best centre (slightly biased toward the site).
+     */
+    private double[] forcedAnchorCenter(double fx, double fz) {
+        double scale = Math.max(AnchorLayout.featureScale(), 0.20);
+        int step = 4;
+        int half = (int) Math.ceil(150.0 * scale / step);
+        int n = half * 2 + 1;
+        int cx0 = (int) Math.floor(fx);
+        int cz0 = (int) Math.floor(fz);
+        boolean[] usable = new boolean[n * n];
+        boolean any = false;
+        for (int ix = 0; ix < n; ix++) {
+            int x = cx0 + (ix - half) * step;
+            for (int iz = 0; iz < n; iz++) {
+                int z = cz0 + (iz - half) * step;
+                boolean ok = FloatingIslandsField.combinedOceanWeight(this.seed, x, z) > 0.0
+                    && BiomeBorderField.biomeIndexAt(x + 0.5, z + 0.5, this.borderGrid,
+                        BiomeBorderField.biomeCount()) == BiomeBorderField.floatingIslandsIndex()
+                    && this.baseHeight(x, z) < WATER_Y - 1.0;
+                if (ok) {
+                    usable[ix * n + iz] = true;
+                    any = true;
+                }
+            }
+        }
+        if (!any) {
+            return new double[]{fx, fz};
+        }
+        int dirs = 16;
+        double[] cos = new double[dirs];
+        double[] sin = new double[dirs];
+        for (int k = 0; k < dirs; k++) {
+            double a = k * Math.PI * 2.0 / dirs;
+            cos[k] = Math.cos(a);
+            sin[k] = Math.sin(a);
+        }
+        int bestIx = half;
+        int bestIz = half;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (int ix = 0; ix < n; ix++) {
+            for (int iz = 0; iz < n; iz++) {
+                if (!usable[ix * n + iz]) {
+                    continue;
+                }
+                int minRay = half;
+                for (int k = 0; k < dirs && minRay > 0; k++) {
+                    int clear = half;
+                    for (int t = 1; t <= minRay; t++) {
+                        int qx = ix + (int) Math.round(cos[k] * t);
+                        int qz = iz + (int) Math.round(sin[k] * t);
+                        if (qx < 0 || qz < 0 || qx >= n || qz >= n || !usable[qx * n + qz]) {
+                            clear = t - 1;
+                            break;
+                        }
+                    }
+                    if (clear < minRay) {
+                        minRay = clear;
+                    }
+                }
+                int ox = (ix - half) * step;
+                int oz = (iz - half) * step;
+                double score = minRay * step - 0.15 * Math.hypot(ox, oz);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIx = ix;
+                    bestIz = iz;
+                }
+            }
+        }
+        return new double[]{fx + (bestIx - half) * step, fz + (bestIz - half) * step};
+    }
+
     private Cluster computeCluster(long cellX, long cellZ) {
         Random rng = new Random(mix(mix(this.seed, CLUSTER_SALT, cellX, cellZ), CLUSTER_RANDOM_SALT, 0L, 0L));
         double cellCx = cellX * ISLAND_CELL + ISLAND_CELL * 0.5;
@@ -542,21 +617,29 @@ public final class FloatingIslandsField {
             return null;
         }
         int attempts = forced != null ? 64 : (nearMountains ? 26 : 14);
+        double[] anchorCenter = null;
+        if (forced != null && BiomeBorderField.isAnchorWorld()) {
+            // The anchor's fixed floating site sits near a coast in the compact layout; find the widest usable
+            // open-sea spot inside the pocket so the guaranteed islands can be full-size instead of tiny coastal
+            // islets. Purely deterministic and cached with the cluster.
+            anchorCenter = this.forcedAnchorCenter(forced[0], forced[1]);
+        }
         for (int attempt = 0; attempt < attempts; attempt++) {
             // Near-mountain cells (and small custom-radius worlds) get extra fallback attempts with smaller
             // solo-ish islets so narrow coastal water pockets still receive floating islands.
             boolean fallbackSmall = (nearMountains && attempt >= 16) || (forced != null && attempt >= 14);
             boolean tinySmall = forced != null && attempt >= 28;
             boolean forcedSmall = forced != null && fallbackSmall;
-            double featureScale = AnchorLayout.featureScale()
-                * (forced != null && !fallbackSmall ? AnchorLayout.forcedLandmarkBoost() : 1.0);
+            // Anchor worlds: keep floating islands at normal all-biomes size instead of shrinking them with the
+            // world radius; small sea pockets still fall back to medium/tiny islets via the attempt loop.
+            double featureScale = Math.max(1.0, AnchorLayout.featureScale());
             double cx;
             double cz;
             if (forced != null) {
-                cx = forced[0];
-                cz = forced[1];
+                cx = anchorCenter != null ? anchorCenter[0] : forced[0];
+                cz = anchorCenter != null ? anchorCenter[1] : forced[1];
                 if (forcedSmall) {
-                    double off = (tinySmall ? 28.0 : 18.0) * Math.max(AnchorLayout.featureScale(), 0.50);
+                    double off = (tinySmall ? 28.0 : 18.0) * Math.max(AnchorLayout.featureScale(), 0.75);
                     if (tinySmall) {
                         int k = attempt - 28;
                         double rr = off * Math.sqrt((k + 0.5) / 36.0);

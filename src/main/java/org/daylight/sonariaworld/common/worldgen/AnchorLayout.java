@@ -9,7 +9,7 @@ import java.util.Set;
 /**
  * Hand-anchored circular world layout: biome regions are grown around fixed target points roughly matching the
  * reference world map, with a small per-seed positional jitter and seed-dependent smooth edge warp. The whole
- * continent fits inside a configurable-radius circle (default radius 1000 blocks = 2000-block diameter); outside is
+ * continent fits inside a configurable-radius circle (default radius 400 blocks = 800-block diameter); outside is
  * infinite ocean. All anchor positions and noise features scale proportionally with the configured radius.
  */
 public final class AnchorLayout {
@@ -18,15 +18,14 @@ public final class AnchorLayout {
         FLOWER_CAVE_EXTRA, LAYERED_EXTRA, MOUNTAINS_EXTRA, SEA
     }
 
-    /** Default radius of the circular world region (diameter 2000 blocks). */
+    /** Canonical layout radius; biome target coordinates are defined in this radius-1000 space. */
     public static final double WORLD_RADIUS = 1000.0;
-    public static final double DEFAULT_RADIUS = 300.0;
+    /** Default radius of the circular world region (diameter 800 blocks). */
+    public static final double DEFAULT_RADIUS = 400.0;
     public static final double MIN_RADIUS = 200.0;
     public static final double MAX_RADIUS = 5000.0;
     /** Extra size multiplier for the guaranteed anchor-world Mountains massif (only the forced massif). */
     public static final double FORCED_MOUNTAIN_BOOST = 1.30;
-    /** Extra size multiplier for the guaranteed anchor-world Floating Islands cluster (only non-fallback attempts). */
-    public static final double FORCED_FLOATING_BOOST = 1.30;
     /** Smooth outer coast ramp width inside the ragged circular coast (blocks, scaled with radius). */
     public static final double OUTER_COAST_WIDTH = 45.0;
     /** Ragged coast base radius before multi-octave noise (blocks, scaled with radius). */
@@ -76,6 +75,8 @@ public final class AnchorLayout {
         {Kind.SEA, -400.0, -650.0},
         {Kind.SEA, -590.0, -520.0},
         {Kind.SEA, -370.0, -500.0},
+        // Central clean-sea gulf south-west of the Floating Islands pocket (sea biome only, no islands).
+        {Kind.SEA, 150.0, -260.0},
         // Left: Swamp and far-left Volcano.
         {Kind.SWAMP, -540.0, -250.0},
         {Kind.SWAMP, -390.0, -350.0},
@@ -112,7 +113,7 @@ public final class AnchorLayout {
     // deformed Voronoi borders (no extra sites/fragments). Anchored constrained biomes get room for one large landmark.
     private static final double BIAS_ARCH = -9000.0;
     private static final double BIAS_VOLCANO = 0.0;
-    private static final double BIAS_FLOATING = 3500.0;
+    private static final double BIAS_FLOATING = 9000.0;
     private static final double BIAS_LAYERED = 34000.0;
     private static final double BIAS_MOUNTAINS = 24000.0;
     private static final double BIAS_PLAINS = 0.0;
@@ -121,7 +122,7 @@ public final class AnchorLayout {
     private static final double BIAS_TUNDRA = 0.0;
     private static final double BIAS_FLOWER = 10000.0;
     private static final double BIAS_FLOWER_EXTRA = 3000.0;
-    private static final double BIAS_SEA = 0.0;
+    private static final double BIAS_SEA = 8000.0;
     private static final double LAKE_PROTECT_BIAS = 19000.0;
 
     private static double biasForKind(Kind kind) {
@@ -219,8 +220,8 @@ public final class AnchorLayout {
     }
 
     /**
-     * Extra boost for the anchor-world Mountains massif and Floating Islands cluster. The boost ramps in from 1.0 at
-     * the minimum radius 200 up to 1.30 at radius 300+, so tiny worlds keep enough room for both guaranteed landmarks.
+     * Extra size boost for the guaranteed anchor-world Mountains massif, ramping from 1.0 at the minimum radius 200
+     * to 1.30 at radius 300+. (Floating Islands use normal full size, see FloatingIslandsField.)
      */
     public static double forcedLandmarkBoost() {
         AnchorLayout layout = BiomeBorderField.anchorLayout();

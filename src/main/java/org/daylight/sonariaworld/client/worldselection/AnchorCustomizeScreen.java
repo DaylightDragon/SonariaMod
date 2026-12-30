@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import org.daylight.sonariaworld.neoforge.worldgen.AnchorSonariaChunkGenerator;
 
-/** "Customize" screen for the anchored circular world: choose circle diameter (default 600, minimum 300). */
+/** "Customize" screen for the anchored circular world: choose circle diameter (default 800, minimum 400). */
 public final class AnchorCustomizeScreen extends Screen {
     private static final int CONTENT_WIDTH = 320;
     private static final int MIN_DIAMETER = AnchorSonariaChunkGenerator.MIN_RADIUS * 2;
