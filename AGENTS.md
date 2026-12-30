@@ -1049,3 +1049,14 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   Smoke seed16: standalone 7/7, combined 7/7, anchors 20/20 PROBE_OK, 0 errors. Temp probes: `OasisVoxelRender`,
   `OasisProbe`, `OasisAnchorCheck`, `OasisSmokeFind`, `OasisBoundaryProbe`, `OasisMatStats`, packs
   `smoke_packs/oasis_{standalone,combined,anchor}`, runner `run_oasis_smoke.ps1`.
+- **Oasis overhead canopy, cross bridges, climbable outward sails (latest, docs 20.23):** `OasisField.Shell` curved
+  rock sheets: two erosion-holed canopy sails (A-F at +34*scale+arch, secondary random cross pair at +31*scale+arch;
+  widths 14/10*scale, holes 8/6, end margins, 4-neighbor pruning) + two climbable ramp wings from E and C (flat hold
+  past deck pad then ~0.3 slope outward to ground at radius 76*scale, `plazaRadius 84*scale`, anchor fit `(avail-4)/95`
+  min .30). Two randomized diagonal cross-center +28 bridges (`D-C`,`D-B`,`E-C`) + high +42 sky bridge A->F with F
+  raised to height 52 and new +42 sky deck; support placement avoids pond/path; spiral stairs only on D/A/B generated
+  after all bridges with phase search avoiding bridge vertical conflicts (16/16 decks standalone/anchor, rampVisited
+  8/8); tower cuts kept clear of peaks (floating 0-4 tiny blocks vs 26-block chunks). `OasisSkyProbe`: standalone
+  72.8% basin overhead coverage (pond 82.6%), anchor 61.1% (pond 58.5%). Smoke seed16 standalone 7/7, combined 7/7,
+  anchor 20/20 PROBE_OK, 0 errors. Temp probes: `OasisSkyProbe` + updated `OasisVoxelRender/OasisProbe/OasisSmokeFind`,
+  smoke packs/runner as above.

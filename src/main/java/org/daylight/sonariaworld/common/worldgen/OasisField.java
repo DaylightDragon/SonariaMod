@@ -63,6 +63,7 @@ public final class OasisField {
     public static final byte KIND_STAIR = 2;
     public static final byte KIND_BRIDGE = 3;
     public static final byte KIND_SHELF = 4;
+    public static final byte KIND_SHELL = 5;
 
     private static final long SITE_SALT = 0x0A51F1E1L;
     private static final long NOISE_SALT = 0x0A515EEDL;
@@ -365,6 +366,117 @@ public final class OasisField {
         }
     }
 
+    /**
+     * Analytic curved rock sheet ("sail"): canopy/arch sheet with eroded holes, or a curved walkable ramp wing
+     * descending from a tower deck to the plaza ground. Evaluated per column in planColumn and merged with pads
+     * and primitives.
+     */
+    public static final class Shell {
+        public final boolean ramp;
+        public final double ax, az, bx, bz, dx, dz, chord, nx, nz, bow;
+        public final double yStart, yEnd, arch, holdT, wEnd, wMid, thickEnd, thickMid, crown;
+        public final double phase, phase2;
+        final double[] holes; // {t0, vFrac (-1..1 of wMid), rt blocks, rv blocks} groups of 4
+
+        Shell(boolean ramp, double ax, double az, double bx, double bz, double bow,
+              double yStart, double yEnd, double arch, double holdT, double wEnd, double wMid,
+              double thickEnd, double thickMid, double crown, double phase, double phase2, double[] holes) {
+            this.ramp = ramp;
+            this.ax = ax;
+            this.az = az;
+            this.bx = bx;
+            this.bz = bz;
+            double ddx = bx - ax;
+            double ddz = bz - az;
+            double len = Math.max(1.0e-6, Math.hypot(ddx, ddz));
+            this.chord = len;
+            this.dx = ddx / len;
+            this.dz = ddz / len;
+            this.nx = -this.dz;
+            this.nz = this.dx;
+            this.bow = bow;
+            this.yStart = yStart;
+            this.yEnd = yEnd;
+            this.arch = arch;
+            this.holdT = holdT;
+            this.wEnd = wEnd;
+            this.wMid = wMid;
+            this.thickEnd = thickEnd;
+            this.thickMid = thickMid;
+            this.crown = crown;
+            this.phase = phase;
+            this.phase2 = phase2;
+            this.holes = holes == null ? new double[0] : holes;
+        }
+
+        /** Evaluates this shell at a block column; writes {loBlock, hiBlock} into out and returns true if solid. */
+        public boolean eval(double px, double pz, int[] out) {
+            double along = (px - this.ax) * this.dx + (pz - this.az) * this.dz;
+            double t = along / this.chord;
+            if (t < 0.0 || t > 1.0) {
+                return false;
+            }
+            double camber = this.bow * 4.0 * t * (1.0 - t);
+            double cx = this.ax + this.dx * along + this.nx * camber;
+            double cz = this.az + this.dz * along + this.nz * camber;
+            double v = (px - cx) * this.nx + (pz - cz) * this.nz;
+            double wBase = this.wEnd + (this.wMid - this.wEnd) * Math.pow(Math.sin(Math.PI * t), 0.65);
+            if (wBase <= 0.4) {
+                return false;
+            }
+            double edge = 1.0 + (this.ramp ? 0.04 : 0.11) * Math.sin(along * 0.35 + this.phase)
+                + (this.ramp ? 0.02 : 0.06) * Math.sin(v * 0.55 + this.phase2);
+            double q = Math.abs(v) / (wBase * Math.max(0.5, edge));
+            if (q >= 1.0) {
+                return false;
+            }
+            if (!this.ramp) {
+                for (int i = 0; i + 3 < this.holes.length; i += 4) {
+                    double dt = t * this.chord - this.holes[i] * this.chord;
+                    double dv = v - this.holes[i + 1] * this.wMid;
+                    double e = (dt * dt) / (this.holes[i + 2] * this.holes[i + 2])
+                        + (dv * dv) / (this.holes[i + 3] * this.holes[i + 3]);
+                    if (e < 1.0) {
+                        return false;
+                    }
+                }
+            }
+            double topY;
+            if (this.ramp) {
+                if (t <= this.holdT) {
+                    topY = this.yStart;
+                } else {
+                    double u = (t - this.holdT) / (1.0 - this.holdT);
+                    topY = this.yStart + (this.yEnd - this.yStart) * u;
+                }
+            } else {
+                topY = this.yStart + (this.yEnd - this.yStart) * t + this.arch * Math.sin(Math.PI * t);
+            }
+            topY -= this.crown * q * q;
+            int hi = (int) Math.floor(topY + 1.0e-6);
+            double thick = this.thickEnd + (this.thickMid - this.thickEnd) * Math.sin(Math.PI * t);
+            thick *= 1.0 - 0.45 * q * q;
+            int hblocks = Math.max(1, (int) Math.round(thick));
+            int lo = hi - hblocks + 1;
+            if (hi < lo) {
+                return false;
+            }
+            out[0] = lo;
+            out[1] = hi;
+            return true;
+        }
+
+        /** Distance from a point to the curved centreline, used to keep outer spires out of ramp wings. */
+        public double distanceToCenterline(double px, double pz) {
+            double along = clamp((px - this.ax) * this.dx + (pz - this.az) * this.dz, 0.0, this.chord);
+            double t = along / this.chord;
+            double camber = this.bow * 4.0 * t * (1.0 - t);
+            double cx = this.ax + this.dx * along + this.nx * camber;
+            double cz = this.az + this.dz * along + this.nz * camber;
+            return Math.hypot(px - cx, pz - cz);
+        }
+    }
+
     public record TowerInfo(double x, double z, double baseRadius, double trunkRadius, double deckRadius,
                             double height, int topY, int[] deckTops) {
     }
@@ -394,6 +506,7 @@ public final class OasisField {
         final PrimitiveSculpt.Cut[] cuts;
         public final Pad[] pads;
         public final PondLobe[] pondLobes;
+        public final Shell[] shells;
         public final TowerInfo[] towers;
         public final DeckInfo[] decks;
         public final SupportInfo[] supports;
@@ -413,9 +526,9 @@ public final class OasisField {
              double reach, double influenceRadius, double basinRadius, double plazaRadius, double zoneRadius,
              double entryAngle,
              PrimitiveSculpt.Prim[] prims, PrimitiveSculpt.Cut[] cuts, Pad[] pads, PondLobe[] pondLobes,
-             TowerInfo[] towers, DeckInfo[] decks, SupportInfo[] supports, double[] pathX, double[] pathZ,
-             double pathHalfWidth, double fallX, double fallZ, int fallTopY, int topEstimate, int peakStartY,
-             double warpAmp, double wxPhase, double wzPhase) {
+             Shell[] shells, TowerInfo[] towers, DeckInfo[] decks, SupportInfo[] supports, double[] pathX,
+             double[] pathZ, double pathHalfWidth, double fallX, double fallZ, int fallTopY, int topEstimate,
+             int peakStartY, double warpAmp, double wxPhase, double wzPhase) {
             this.cellX = cellX;
             this.cellZ = cellZ;
             this.forced = forced;
@@ -434,6 +547,7 @@ public final class OasisField {
             this.cuts = cuts;
             this.pads = pads;
             this.pondLobes = pondLobes;
+            this.shells = shells;
             this.towers = towers;
             this.decks = decks;
             this.supports = supports;
@@ -675,15 +789,15 @@ public final class OasisField {
                 return null;
             }
             double avail = layout.fitRadius(forced[0], forced[1]);
-            double scale = clamp((avail - 4.0) / 90.0, 0.36, 1.04);
+            double scale = clamp((avail - 4.0) / 95.0, 0.30, 1.04);
             Random rng = new Random(mix(mix(this.seed, SITE_SALT, cellX, cellZ), 0x51A70A51L, 0L, 0L));
             Site site = new SiteBuilder(cellX, cellZ, forced[0], forced[1], scale, true, rng).build();
             if (site == null) {
                 return null;
             }
             // Refuse a forced site that would be sliced by its biome border: shrink once and retry.
-            if (site.reach + 7.0 * site.scale > avail && scale > 0.36) {
-                double fit = Math.max(0.36, ((avail - 4.0) * 0.90) / 90.0);
+            if (site.reach + 7.0 * site.scale > avail && scale > 0.30) {
+                double fit = Math.max(0.30, ((avail - 4.0) * 0.90) / 95.0);
                 Site fitted = new SiteBuilder(cellX, cellZ, forced[0], forced[1], Math.min(scale, fit), true,
                     new Random(mix(mix(this.seed, SITE_SALT, cellX, cellZ), 0x51A70A51L, 0L, 0L))).build();
                 if (fitted != null) {
@@ -912,15 +1026,43 @@ public final class OasisField {
                 }
             }
         }
+        List<int[]> shellSpans = new ArrayList<>();
+        int[] scratch = new int[2];
+        int[] scratch2 = new int[2];
+        for (Shell shell : site.shells) {
+            if (shell.eval(px, pz, scratch)) {
+                // Prune tiny detached shell islands (1-4 blocks left between erosion holes / near edges).
+                int neighbours = 0;
+                if (shell.eval(px + 1.0, pz, scratch2)) neighbours++;
+                if (shell.eval(px - 1.0, pz, scratch2)) neighbours++;
+                if (shell.eval(px, pz + 1.0, scratch2)) neighbours++;
+                if (shell.eval(px, pz - 1.0, scratch2)) neighbours++;
+                if (shell.eval(px + 2.0, pz, scratch2)) neighbours++;
+                if (shell.eval(px - 2.0, pz, scratch2)) neighbours++;
+                if (shell.eval(px, pz + 2.0, scratch2)) neighbours++;
+                if (shell.eval(px, pz - 2.0, scratch2)) neighbours++;
+                if (neighbours < 4) {
+                    continue;
+                }
+                int lo = Math.max(groundTop + 1, scratch[0]);
+                int hi = scratch[1];
+                if (hi >= lo) {
+                    shellSpans.add(new int[]{lo, hi, KIND_SHELL});
+                }
+            }
+        }
         // Merge intervals (rock intervals sorted, pads sorted) with one-block tolerance so neighbouring steps and
         // attached shelves weld together without filling wide gaps.
-        List<int[]> all = new ArrayList<>(rockSpans.size() + padSpans.size());
+        List<int[]> all = new ArrayList<>(rockSpans.size() + padSpans.size() + shellSpans.size());
         for (int i = 0; i < rockSpans.size(); i++) {
             int[] s = rockSpans.get(i);
             all.add(new int[]{s[0], s[1], i < rockKinds.size() ? rockKinds.get(i) : KIND_ROCK});
         }
         for (int[] p : padSpans) {
             all.add(new int[]{p[0], p[1], p[2]});
+        }
+        for (int[] sh : shellSpans) {
+            all.add(new int[]{sh[0], sh[1], sh[2]});
         }
         all.sort((a, b) -> Integer.compare(a[0], b[0]));
         int count = all.size();
@@ -1153,8 +1295,8 @@ public final class OasisField {
     public int structureMaterial(Site site, int x, int y, int z, int lo, int hi, byte kind) {
         boolean top = y == hi;
         if (top) {
-            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF) {
-                // Walkable decks/bridges/shelves: pale smooth sandstone paving with mossy patches near the basin.
+            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF || kind == KIND_SHELL) {
+                // Walkable decks/bridges/shelves/shell tops: pale smooth sandstone paving with mossy patches near ground.
                 double n = this.noise.noise2(x * 0.09 + 21.3, z * 0.09 - 7.7);
                 if (y <= site.groundY + Math.max(6, (int) (10 * site.scale)) && n > 0.18) {
                     return n > 0.42 ? MOSS : GRASS;
@@ -1171,7 +1313,8 @@ public final class OasisField {
             return this.structureStrata(x, y, z);
         }
         int depth = hi - y;
-        if (depth == 1 && (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF || kind == KIND_STAIR)) {
+        if (depth == 1 && (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF || kind == KIND_STAIR
+            || kind == KIND_SHELL)) {
             // Thin smooth lip right under a walkable cap; the bulk below stays striped.
             return (this.noise.noise2(x * 0.08 + 4.0, z * 0.08 - 9.0) > 0.0)
                 ? SMOOTH_RED_SANDSTONE : RED_SANDSTONE;
@@ -1203,6 +1346,7 @@ public final class OasisField {
         final List<TowerInfo> outerPillars = new ArrayList<>();
         final List<DeckInfo> decks = new ArrayList<>();
         final List<SupportInfo> supports = new ArrayList<>();
+        final List<Shell> shells = new ArrayList<>();
         final int gy;
         double entryAngle;
         double reach;
@@ -1314,7 +1458,7 @@ public final class OasisField {
             double[] relAngles = {0.55, 1.45, 2.30, 3.18, 4.10, 5.65};
             double[] ringR = {43.0, 48.0, 34.0, 41.0, 46.0, 46.0};
             double[] baseR = {9.4, 8.6, 11.4, 9.6, 9.0, 7.6};
-            double[] heights = {50.0, 44.0, 70.0, 54.0, 46.0, 38.0};
+            double[] heights = {50.0, 44.0, 70.0, 54.0, 46.0, 52.0};
             int[][] deckLevels = {{14, 28}, {14, 28}, {14, 28, 42}, {14, 28}, {14, 28}, {14}};
 
             for (int i = 0; i < relAngles.length; i++) {
@@ -1340,6 +1484,9 @@ public final class OasisField {
             this.buildOuterBridge(towers.get(4).x(), towers.get(4).z(), outer3[0], outer3[1], deck28, 0.95,
                 new double[]{0.30, 0.70});
 
+            // Sky deck on tower F (+42) reachable by the high diagonal sky bridge from tower A.
+            this.buildSkyDeck(towers.get(5));
+
             // Bridges between neighbouring towers at matching deck levels (L1 ring circuit + three higher spans).
             int[][] bridges = {
                 {0, 1, 14}, {1, 2, 14}, {2, 3, 14}, {3, 4, 14}, {4, 5, 14},
@@ -1349,7 +1496,35 @@ public final class OasisField {
                 this.buildBridge(b[0], b[1], b[2]);
             }
 
-            // Outer free-standing spires (silhouette ring, never blocking the entry path).
+            // Diagonal cross-center bridges: two randomized +28 spans crossing above the basin and one high
+            // +42 sky bridge from tower A to the new F sky deck.
+            int[][] crossPairs = {{0, 4}, {0, 3}, {1, 4}}; // D-C, D-B, E-C: all cross near the basin center
+            int first = rng.nextInt(crossPairs.length);
+            int second = (first + 1 + rng.nextInt(crossPairs.length - 1)) % crossPairs.length;
+            int[][] picked = {crossPairs[first], crossPairs[second]};
+            for (int[] pair : picked) {
+                TowerInfo ta = towers.get(pair[0]);
+                TowerInfo tb = towers.get(pair[1]);
+                this.buildOuterBridge(ta.x(), ta.z(), tb.x(), tb.z(), deck28, 1.12,
+                    new double[]{0.18 + rng.nextDouble() * 0.05, 0.82 - rng.nextDouble() * 0.05});
+            }
+            int deck42 = gy + Math.max(7, (int) Math.round(42.0 * sc));
+            TowerInfo towerA = towers.get(2);
+            TowerInfo towerF = towers.get(5);
+            this.buildOuterBridge(towerA.x(), towerA.z(), towerF.x(), towerF.z(), deck42, 1.15,
+                new double[]{0.14, 0.86});
+
+            // Spiral stairs on the towers that need them (D, A, B); phased after all bridges are known. E and C
+            // use ramp wings to reach L1 and their L2 decks are connected through the D-E / B-C high bridges.
+            this.buildTowerStairs(towers.get(0));
+            this.buildTowerStairs(towers.get(2));
+            this.buildTowerStairs(towers.get(3));
+
+            // Curved canopy shells and climbable outward ramp wings.
+            this.buildCanopyShells(picked);
+            this.buildRampWings();
+
+            // Outer free-standing spires (silhouette ring, never blocking the entry path or the ramp wings).
             this.buildOuterSpires();
 
             // Cuts: big windows, clustered noise-eaten bites, scalloped shelf rims (pads stay intact).
@@ -1388,7 +1563,7 @@ public final class OasisField {
             double pathHalfWidth = 3.0 * sc;
 
             double basinR = 26.0 * sc;
-            double plazaR = 62.0 * sc;
+            double plazaR = 84.0 * sc;
             double reachFinal = reach + 2.2 * sc;
             double influenceR = Math.max(reachFinal + 8.0 * sc, plazaR + 10.0 * sc);
             double zoneR = reachFinal + 7.0 * sc;
@@ -1399,9 +1574,10 @@ public final class OasisField {
 
             return new Site(cellX, cellZ, forced, cx, cz, gy, sc, reachFinal, influenceR, basinR, plazaR, zoneR,
                 entryAngle, prims.toArray(new PrimitiveSculpt.Prim[0]), cuts.toArray(new PrimitiveSculpt.Cut[0]),
-                pads.toArray(new Pad[0]), lobes.toArray(new PondLobe[0]), towers.toArray(new TowerInfo[0]),
-                decks.toArray(new DeckInfo[0]), supports.toArray(new SupportInfo[0]), pathX, pathZ, pathHalfWidth,
-                fallX, fallZ, fallTopY, topEstimate, peakStart, warpAmp, wxPhase, wzPhase);
+                pads.toArray(new Pad[0]), lobes.toArray(new PondLobe[0]), shells.toArray(new Shell[0]),
+                towers.toArray(new TowerInfo[0]), decks.toArray(new DeckInfo[0]),
+                supports.toArray(new SupportInfo[0]), pathX, pathZ, pathHalfWidth, fallX, fallZ, fallTopY,
+                topEstimate, peakStart, warpAmp, wxPhase, wzPhase);
         }
 
         void buildTower(int index, double tx, double tz, double canonicalBaseR, double canonicalHeight,
@@ -1521,20 +1697,45 @@ public final class OasisField {
                 }
             }
 
-            // Spiral stair from ground (gy+1) to the highest deck, hugging the OUTSIDE rim of the stacked decks:
-            // its inner strips overlap each table while the outer part stays open, so steps can climb past the
-            // deck slabs and land on top from the rim instead of being swallowed under them.
-            // Only multi-level towers get their own stair; single-deck towers are reached through the bridge ring.
-            int maxDeckTop = deckTopArr[deckTopArr.length - 1];
+            // Spiral stairs are generated after all bridges (see buildTowerStairs) so their phase can avoid
+            // bridge exits; E/C use ramp wings instead and reach their upper decks through L2 bridges.
+            towers.add(new TowerInfo(tx, tz, br, tr, deckR, topH, gy + topH, deckTopArr));
+        }
+
+        /** Spiral stairs for a multi-level tower, phased to avoid vertical collisions with bridge exits. */
+        void buildTowerStairs(TowerInfo tower) {
+            double sc = this.s;
+            double tx = tower.x();
+            double tz = tower.z();
+            int[] deckTops = tower.deckTops();
+            int maxDeckTop = deckTops[deckTops.length - 1];
             int rise = maxDeckTop - gy;
-            if (rise > 0 && deckLevels.length >= 2) {
-                int nPads = Math.min(MAX_STAIRS, 2 * rise);
-                double sr = maxPadR + 0.2 * sc;
-                double spacing = 1.5 * sc;
-                double dTheta = spacing / sr;
-                double dir = rng.nextBoolean() ? 1.0 : -1.0;
+            if (rise <= 0) {
+                return;
+            }
+            int nPads = Math.min(MAX_STAIRS, 2 * rise);
+            double maxPadR = 0.0;
+            for (DeckInfo dk : decks) {
+                if (Math.hypot(dk.x() - tx, dk.z() - tz) < 1.0) {
+                    maxPadR = Math.max(maxPadR, dk.radius());
+                }
+            }
+            if (maxPadR <= 0.0) {
+                maxPadR = tower.deckRadius() + 2.8 * sc;
+            }
+            double sr = maxPadR + 0.2 * sc;
+            double spacing = 1.5 * sc;
+            double dTheta = spacing / sr;
+            double halfW = 2.6 * sc;
+            double halfL = 1.55 * sc;
+            double bestDir = 1.0;
+            double bestStart = 0.0;
+            int bestConflicts = Integer.MAX_VALUE;
+            for (int attempt = 0; attempt < 36; attempt++) {
+                double dir = (attempt & 1) == 0 ? 1.0 : -1.0;
                 double start = rng.nextDouble() * Math.PI * 2.0;
-                for (int i = 0; i < nPads; i++) {
+                int conflicts = 0;
+                for (int i = 0; i < nPads && conflicts < bestConflicts; i++) {
                     double th = start + dir * dTheta * i;
                     int tb = gy + 1 + (i / 2);
                     if (tb > maxDeckTop) {
@@ -1542,10 +1743,154 @@ public final class OasisField {
                     }
                     double px = tx + Math.cos(th) * sr;
                     double pz = tz + Math.sin(th) * sr;
-                    addPad(px, pz, tb, 2, 2.6 * sc, 1.55 * sc, th, 4.0, KIND_STAIR);
+                    for (Pad other : pads) {
+                        if (other.kind != KIND_BRIDGE) {
+                            continue;
+                        }
+                        double need = other.boundRadius + 0.7 * halfL + halfW;
+                        if (Math.hypot(px - other.cx, pz - other.cz) > need) {
+                            continue;
+                        }
+                        // Blocks a bridge walkway whose feet/headroom would be covered by this stair pad or by
+                        // the bridge arch/blob below a nearby bridge deck.
+                        if (tb >= other.topBlock - (int) Math.ceil(6.0 * sc) && tb <= other.topBlock + 3) {
+                            conflicts++;
+                            break;
+                        }
+                    }
+                }
+                if (conflicts < bestConflicts) {
+                    bestConflicts = conflicts;
+                    bestDir = dir;
+                    bestStart = start;
+                    if (conflicts == 0) {
+                        break;
+                    }
                 }
             }
-            towers.add(new TowerInfo(tx, tz, br, tr, deckR, topH, gy + topH, deckTopArr));
+            for (int i = 0; i < nPads; i++) {
+                double th = bestStart + bestDir * dTheta * i;
+                int tb = gy + 1 + (i / 2);
+                if (tb > maxDeckTop) {
+                    tb = maxDeckTop;
+                }
+                double px = tx + Math.cos(th) * sr;
+                double pz = tz + Math.sin(th) * sr;
+                addPad(px, pz, tb, 2, halfW, halfL, th, 4.0, KIND_STAIR);
+            }
+        }
+
+        void addShell(Shell shell) {
+            this.shells.add(shell);
+            if (shell.ramp) {
+                trackReach(shell.ax, shell.az, shell.wMid);
+                trackReach(shell.bx, shell.bz, shell.wEnd + 1.0 * s);
+                if (shell.yStart > this.topEstimate) {
+                    this.topEstimate = (int) Math.ceil(shell.yStart);
+                }
+                return;
+            }
+            double mx = (shell.ax + shell.bx) * 0.5 + shell.nx * shell.bow;
+            double mz = (shell.az + shell.bz) * 0.5 + shell.nz * shell.bow;
+            double half = Math.hypot(shell.bx - shell.ax, shell.bz - shell.az) * 0.5;
+            trackReach(mx, mz, half + shell.wMid + 2.0 * s);
+            trackReach(shell.ax, shell.az, shell.wEnd + 1.0 * s);
+            trackReach(shell.bx, shell.bz, shell.wEnd + 1.0 * s);
+            double top = Math.max(shell.yStart, shell.yEnd) + shell.arch + 2.0;
+            if (top > this.topEstimate) {
+                this.topEstimate = (int) Math.ceil(top);
+            }
+        }
+
+        double[] makeShellHoles(int count, double chord, double wMid, double fromT, double toT) {
+            double[] holes = new double[count * 4];
+            for (int i = 0; i < count; i++) {
+                double baseT = fromT + (toT - fromT) * (i + 0.5) / count;
+                double t0 = clamp(baseT + (rng.nextDouble() * 2.0 - 1.0) * (toT - fromT) / (count * 3.0), 0.22, 0.78);
+                double vf = (i % 2 == 0 ? 1.0 : -1.0) * (0.05 + 0.25 * rng.nextDouble());
+                double rt = (5.2 + 3.0 * rng.nextDouble()) * s;
+                double rv = (2.9 + 2.0 * rng.nextDouble()) * s;
+                holes[i * 4] = t0;
+                holes[i * 4 + 1] = vf;
+                holes[i * 4 + 2] = rt;
+                holes[i * 4 + 3] = rv;
+            }
+            return holes;
+        }
+
+        void buildSkyDeck(TowerInfo tower) {
+            double sc = this.s;
+            int deckTop = gy + Math.max(7, (int) Math.round(42.0 * sc));
+            double padR = tower.deckRadius() + 2.8 * sc;
+            addPad(tower.x(), tower.z(), deckTop, 3, padR, padR, rng.nextDouble() * Math.PI * 0.5, 2.7, KIND_DECK);
+            double tr = tower.trunkRadius();
+            double bellyR = Math.max(tr * 0.85, padR - 3.0 * sc);
+            double halfThick = (1.7 + 0.6 * rng.nextDouble()) * sc;
+            addPrim(PrimitiveSculpt.disc(tower.x(), deckTop - 1.35 * sc - halfThick, tower.z(), bellyR,
+                bellyR * 0.95, halfThick, rng.nextDouble() * Math.PI, 0.0, 0.0,
+                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0), bellyR + 0.5 * sc, deckTop + 1.0);
+            decks.add(new DeckInfo(tower.x(), tower.z(), deckTop, padR, 42));
+        }
+
+        void buildCanopyShells(int[][] pickedPairs) {
+            double sc = this.s;
+            // Big weathered canopy sail spanning A-F across the pond center, pierced by large erosion holes.
+            TowerInfo a = towers.get(2);
+            TowerInfo f = towers.get(5);
+            double bow1 = (rng.nextBoolean() ? 1.0 : -1.0) * (4.0 + 3.0 * rng.nextDouble()) * sc;
+            double y1 = gy + 34.0 * sc;
+            double chord1 = Math.hypot(f.x() - a.x(), f.z() - a.z());
+            double wMid1 = 14.0 * sc;
+            double[] holes1 = makeShellHoles(8, chord1, wMid1, 0.24, 0.76);
+            addShell(new Shell(false, a.x(), a.z(), f.x(), f.z(), bow1, y1, y1, 4.0 * sc, 0.0,
+                7.0 * sc, wMid1, Math.max(2.0, 2.8 * sc), Math.max(3.2, 5.2 * sc), 2.0 * sc,
+                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, holes1));
+            // Secondary curved canopy sail along one of the cross-center axes, above the +28 bridges.
+            int[] pair = pickedPairs[rng.nextInt(pickedPairs.length)];
+            TowerInfo ta = towers.get(pair[0]);
+            TowerInfo tb = towers.get(pair[1]);
+            double bow2 = (rng.nextBoolean() ? 1.0 : -1.0) * (3.0 + 2.5 * rng.nextDouble()) * sc;
+            double y2 = gy + 31.0 * sc;
+            double chord2 = Math.hypot(tb.x() - ta.x(), tb.z() - ta.z());
+            double wMid2 = 10.0 * sc;
+            double[] holes2 = makeShellHoles(6, chord2, wMid2, 0.24, 0.76);
+            addShell(new Shell(false, ta.x(), ta.z(), tb.x(), tb.z(), bow2, y2, y2, 3.2 * sc, 0.0,
+                5.5 * sc, wMid2, Math.max(1.8, 2.5 * sc), Math.max(2.8, 4.4 * sc), 1.8 * sc,
+                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, holes2));
+        }
+
+        void buildRampWings() {
+            double sc = this.s;
+            int deck14 = gy + Math.max(7, (int) Math.round(14.0 * sc));
+            this.buildRampWing(towers.get(1), deck14);
+            this.buildRampWing(towers.get(4), deck14);
+        }
+
+        void buildRampWing(TowerInfo tower, int deckTop) {
+            double sc = this.s;
+            double ang = Math.atan2(tower.z() - cz, tower.x() - cx);
+            double groundAng = ang - 0.80 + (rng.nextDouble() * 2.0 - 1.0) * 0.05;
+            double groundR = 76.0 * sc;
+            double gx = cx + Math.cos(groundAng) * groundR;
+            double gz = cz + Math.sin(groundAng) * groundR;
+            double chord = Math.hypot(gx - tower.x(), gz - tower.z());
+            double padR = tower.deckRadius() + 2.8 * sc;
+            double holdT = clamp((padR + 1.5 * sc) / Math.max(1.0, chord), 0.10, 0.34);
+            // Bow the wing outward so it sweeps around the plaza instead of cutting toward the basin.
+            double dx = (gx - tower.x()) / chord;
+            double dz = (gz - tower.z()) / chord;
+            double nx = -dz;
+            double nz = dx;
+            double midX = (tower.x() + gx) * 0.5;
+            double midZ = (tower.z() + gz) * 0.5;
+            double bowAmt = (6.0 + 3.0 * rng.nextDouble()) * sc;
+            double side1 = Math.hypot(midX + nx * bowAmt - cx, midZ + nz * bowAmt - cz);
+            double side2 = Math.hypot(midX - nx * bowAmt - cx, midZ - nz * bowAmt - cz);
+            double bow = side1 >= side2 ? bowAmt : -bowAmt;
+            addShell(new Shell(true, tower.x(), tower.z(), gx, gz, bow, deckTop, gy, 0.0, holdT,
+                6.5 * sc, 9.0 * sc, Math.max(1.8, 2.4 * sc), Math.max(2.5, 4.5 * sc), 1.25 * sc,
+                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, null));
+            supports.add(new SupportInfo(gx, gz, 3.0 * sc));
         }
 
         void buildSpringPillar() {
@@ -1683,6 +2028,23 @@ public final class OasisField {
                 double t = t0;
                 double px = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * mx + t * t * bx;
                 double pz = (1 - t) * (1 - t) * az + 2 * t * (1 - t) * mz + t * t * bz;
+                double minPondQ = 1.0;
+                for (int tries = 0; tries < 8; tries++) {
+                    minPondQ = 1.0;
+                    for (PondLobe lobe : lobes) {
+                        minPondQ = Math.min(minPondQ, lobe.q(px - cx - lobe.ox, pz - cz - lobe.oz));
+                    }
+                    if (minPondQ >= 1.32 && distToPath(px, pz) >= 5.5 * sc) {
+                        break;
+                    }
+                    double dir = t < 0.5 ? -1.0 : 1.0;
+                    t = clamp(t + dir * 0.05, 0.06, 0.94);
+                    px = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * mx + t * t * bx;
+                    pz = (1 - t) * (1 - t) * az + 2 * t * (1 - t) * mz + t * t * bz;
+                }
+                if (minPondQ < 1.18 || distToPath(px, pz) < 5.0 * sc) {
+                    continue; // keep the pond and the entry track clear of support columns
+                }
                 double sr = (3.4 + 0.9 * rng.nextDouble()) * sc;
                 double topY = deckTop - 1.8 * sc;
                 double ph = rng.nextDouble() * Math.PI * 2.0;
@@ -1821,6 +2183,12 @@ public final class OasisField {
                         double need = t.deckRadius() + br * 1.55 + 2.0 * sc;
                         clearance = Math.min(clearance, Math.hypot(px - t.x(), pz - t.z()) - need);
                     }
+                    for (Shell shell : shells) {
+                        if (shell.ramp) {
+                            clearance = Math.min(clearance,
+                                shell.distanceToCenterline(px, pz) - (shell.wMid + br * 1.5 + 3.0 * sc));
+                        }
+                    }
                     if (clearance > 0.0) {
                         double ph = rng.nextDouble() * Math.PI * 2.0;
                         double topR = (0.65 + 0.3 * rng.nextDouble()) * sc;
@@ -1868,7 +2236,9 @@ public final class OasisField {
             int windows = (!slender && height > 42.0 * sc) ? 2 : 1;
             double lastWy = -9999.0;
             for (int w = 0; w < windows; w++) {
-                double wy = gy + height * (w == 0 ? 0.56 + 0.08 * rng.nextDouble() : 0.72 + 0.08 * rng.nextDouble());
+                double winRy = (2.4 + 1.0 * rng.nextDouble()) * sc;
+                double winRz = (2.2 + 0.9 * rng.nextDouble()) * sc;
+                double wy = gy + height * (w == 0 ? 0.46 + 0.08 * rng.nextDouble() : 0.60 + 0.06 * rng.nextDouble());
                 for (int guard = 0; guard < 5; guard++) {
                     boolean bad = Math.abs(wy - lastWy) < 7.0 * sc;
                     for (int d : deckTops) {
@@ -1880,12 +2250,15 @@ public final class OasisField {
                     if (!bad) {
                         break;
                     }
-                    wy += 4.5 * sc;
+                    wy += 4.0 * sc;
                 }
-                wy = clamp(wy, gy + 8.0 * sc, topY - 5.0 * sc);
+                // Keep cuts clear of the tapered peak / top crown so no peak cap can be severed and float.
+                double maxWy = gy + height * 0.60 - winRy * 1.3;
+                if (windows > 1) {
+                    maxWy = gy + height * 0.68 - winRy * 1.3;
+                }
+                wy = clamp(wy, gy + 8.0 * sc, Math.max(gy + 8.0 * sc, maxWy));
                 lastWy = wy;
-                double winRy = (2.7 + 1.2 * rng.nextDouble()) * sc;
-                double winRz = (2.3 + 1.0 * rng.nextDouble()) * sc;
                 double winAng = rng.nextDouble() * Math.PI;
                 addCut(tx, wy, tz, tr * 2.25, winRy, winRz, winAng);
             }
@@ -1894,7 +2267,7 @@ public final class OasisField {
             int clusters = (!slender && height > 30.0 * sc) ? 2 : 1;
             for (int c = 0; c < clusters; c++) {
                 double baseAng = rng.nextDouble() * Math.PI * 2.0;
-                double cy = gy + height * (0.24 + 0.44 * rng.nextDouble());
+                double cy = gy + height * (0.20 + 0.28 * rng.nextDouble());
                 boolean adjusted = true;
                 for (int guard = 0; guard < 5 && adjusted; guard++) {
                     adjusted = false;

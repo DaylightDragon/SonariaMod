@@ -2842,3 +2842,33 @@ Supersedes the radius/feature-size notes in 20.8:
   top/mid, oasis biome), combined `all_biomes` 7/7, Anchor `anchors` 20/20 (Oasis 8 + grove/mountain/volcano/plateau/
   floating/lake2/river/outer sea/tundra1-3 regressions all pass, 0 errors/warnings). Temp probes: `OasisVoxelRender`,
   `OasisProbe`, `OasisFind`, `OasisAnchorCheck`, `OasisSmokeFind`, `OasisBoundaryProbe`, `OasisMatStats`.
+
+### 20.23 Oasis overhead canopy, cross-center bridges and climbable outward ramp sails
+
+- Fixed the empty sky above the central pond: added `Shell` (analytic curved rock sheet) to `OasisField`, with two
+  modes: canopy sails with erosion holes (evaluated per column, merged before stairwell clearance cuts, materials use
+  `KIND_SHELL` pale/mossy paving) and walkable ramp wings. Big canopy sail A-F at `y=ground+34*scale +
+  4*scale*sin(pi t)`, half-width `14*scale`, thickness ~5 blocks, bow ±(4..7)*scale, 8 oval holes; secondary canopy
+  along a random cross pair (D-C/D-B/E-C) at `+31*scale + 3.2*scale*sin`, width `10*scale`, 6 holes. Holes kept away
+  from sail ends (t 0.22..0.78); a 4-neighbor + 2-step shell pruning filter removes tiny detached shell islands.
+- Added two randomized diagonal cross-center bridges at `+28` (`D-C`, `D-B`, `E-C` candidates, 2 picked per site,
+  wider deck `1.12x`) plus a high `+42` sky bridge `A -> F`; tower F raised to canonical height 52 and gets a new
+  `+42` sky deck (`DeckInfo level 42`). Cross bridges use `buildOuterBridge` with pond/path-aware support placement
+  (supports shifted away from `pondQ<1.32`/entry track, skipped if still unsafe) and the same blob arch + flared
+  column construction.
+- Added two climbable outward ramp wings (`Shell(ramp=true)`) from towers E and C (stair-free towers whose L2 decks
+  connect via D-E / B-C high bridges): at L1 `+14` the sheet holds flat past the deck pad (`holdT=(padR+1.5s)/chord`)
+  then descends gently (~0.30-0.35 slope, 16-20°) curving outward to ground at radius `76*scale`. Spiral stairs are
+  now generated only on towers D, A, B **after all bridges exist**, choosing direction/start phase from up to 36
+  candidates to avoid vertical collisions with bridge exits (`OasisProbe` reports `rampVisited=8/8`).
+  `plazaRadius` increased `62*scale -> 84*scale` (flat floor under ramp ends); influence is
+  `max(reach+2.2s+8s, plaza+10s)`, anchor fit scale `(avail-4)/95` (min `0.30`); anchor r400 purity stays 1.000.
+- Tower cuts kept clear of tapered peaks (windows capped at 0.60/0.68 of height, clusters in lower 20-48%): large
+  severed peak chunks (26 blocks) are gone, leaving only 0-4 single-block cut debris. All 16 decks (12 tower + 3 outer
+  pillar + F sky deck) are reachable in standalone cell(-2,-1) and anchor seed16; seeds 16/12345/99/7 and several
+  standalone cells checked: 16/16 decks, ramps 8/8 visited.
+- Sky coverage (`OasisSkyProbe`, any overhead span at >= ground+20*scale within basin disk): standalone cell(-2,-1)
+  72.8% covered (47.7% canopy shells), pond 82.6%; anchor seed16 61.1% (45.4% shells), pond 58.5%; combined site
+  cell(-13,-1) ~70-80%, leaving large erosion openings for light/view. Dedicated-server smokes re-run after this pass,
+  seed16: standalone `oasis` 7/7, combined `all_biomes` 7/7, Anchor `anchors` 20/20 PROBE_OK, 0 errors/warnings.
+  Temp probes: `OasisSkyProbe` plus updated `OasisVoxelRender`/`OasisProbe`/`OasisSmokeFind`.
