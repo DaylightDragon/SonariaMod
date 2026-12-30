@@ -109,7 +109,10 @@ public final class NeoForgeNetwork {
         context.enqueueWork(() -> {
             CreatureRuntime runtime = CreatureRuntimeManager.runtime(player.getId());
             if (runtime != null && runtime.startAttack()) {
-                PlayerMorphService.triggerAttackAnimation(player, runtime.definition().attackAnimation());
+                String attackAnimation = runtime.attackAnimation();
+                if (attackAnimation != null) {
+                    PlayerMorphService.triggerAttackAnimation(player, attackAnimation);
+                }
             }
         });
     }

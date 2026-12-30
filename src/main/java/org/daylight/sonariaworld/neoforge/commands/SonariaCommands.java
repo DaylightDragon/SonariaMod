@@ -267,12 +267,17 @@ public final class SonariaCommands {
         }
         CreatureRuntime runtime = CreatureRuntimeManager.getOrCreate(player, CreatureDefinitions.getOrThrow(species));
         if (!runtime.startAttack()) {
-            source.sendFailure(Component.literal("This species has no attack animation"));
+            source.sendFailure(Component.literal("This species has no attack hitbox"));
             return 0;
         }
-        PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
-            new TriggerAnimationPayload(player.getId(), runtime.definition().attackAnimation()));
-        source.sendSuccess(() -> Component.literal("Attack started: " + runtime.definition().attackAnimation()), false);
+        String attackAnimation = runtime.attackAnimation();
+        if (attackAnimation != null) {
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
+                new TriggerAnimationPayload(player.getId(), attackAnimation));
+        }
+        source.sendSuccess(() -> Component.literal(attackAnimation != null
+            ? "Attack started: " + attackAnimation
+            : "Attack started (fallback timing, no animation)"), false);
         return 1;
     }
 

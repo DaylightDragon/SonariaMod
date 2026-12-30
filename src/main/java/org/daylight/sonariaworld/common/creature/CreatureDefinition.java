@@ -154,8 +154,12 @@ public final class CreatureDefinition {
                 String attackAnim = object.has("attack_animation")
                     ? object.get("attack_animation").getAsString()
                     : attackAnimation;
-                float activeFrom = object.has("active_from") ? object.get("active_from").getAsFloat() : 0.0f;
-                float activeTo = object.has("active_to") ? object.get("active_to").getAsFloat() : Float.MAX_VALUE;
+                float activeFrom = object.has("active_from")
+                    ? object.get("active_from").getAsFloat()
+                    : (kind == HitboxKind.ATTACK ? CreatureRuntime.FALLBACK_ATTACK_ACTIVE_FROM_SECONDS : 0.0f);
+                float activeTo = object.has("active_to")
+                    ? object.get("active_to").getAsFloat()
+                    : (kind == HitboxKind.ATTACK ? CreatureRuntime.FALLBACK_ATTACK_ACTIVE_TO_SECONDS : Float.MAX_VALUE);
                 hitboxes.add(new HitboxDefinition(hitboxId, bone, origin, size, rotation, pivot, kind, damage, attackAnim, activeFrom, activeTo));
             }
         }

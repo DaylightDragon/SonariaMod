@@ -98,6 +98,9 @@ public final class PlayerMorphService {
     }
 
     public static void triggerAttackAnimation(Player player, String animation) {
+        if (animation == null) {
+            return;
+        }
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, new TriggerAnimationPayload(player.getId(), animation));
     }
 

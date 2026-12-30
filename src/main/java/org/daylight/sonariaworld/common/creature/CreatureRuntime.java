@@ -19,6 +19,11 @@ import java.util.Set;
  * Evaluates animations and hitboxes independently of rendering.
  */
 public final class CreatureRuntime {
+    /** Fallback attack timing used when a species has no usable attack animation clip. */
+    public static final float FALLBACK_ATTACK_DURATION_SECONDS = 0.5f;
+    public static final float FALLBACK_ATTACK_ACTIVE_FROM_SECONDS = 0.15f;
+    public static final float FALLBACK_ATTACK_ACTIVE_TO_SECONDS = 0.45f;
+
     private final int ownerEntityId;
     private CreatureDefinition definition;
     private SkeletonPose pose;
@@ -79,6 +84,19 @@ public final class CreatureRuntime {
         return attackTime;
     }
 
+    /** Clip played by the current/last attack, or {@code null} when the fallback timing is used. */
+    public String attackAnimation() {
+        return attackAnimation;
+    }
+
+    private boolean hasUsableAttackAnimation() {
+        if (this.attackAnimation == null) {
+            return false;
+        }
+        AnimationClip clip = definition.animation(this.attackAnimation);
+        return clip != null && clip.lengthSeconds() > 0.0;
+    }
+
     public boolean hasActiveAttack() {
         if (!attacking) {
             return false;
@@ -93,15 +111,21 @@ public final class CreatureRuntime {
 
     public boolean startAttack() {
         String clipName = definition.attackAnimation();
-        if (clipName == null || definition.animation(clipName) == null) {
+        AnimationClip clip = clipName == null ? null : definition.animation(clipName);
+        boolean hasClip = clip != null && clip.lengthSeconds() > 0.0;
+        // Allow attacks without an animation clip when the species has at least one ATTACK hitbox; the
+        // runtime then uses the fallback duration/active window and keeps the base idle/walk animation.
+        if (!hasClip && definition.attackboxes().isEmpty()) {
             return false;
         }
         this.forcedAnimation = null;
         this.attacking = true;
         this.attackTime = 0;
-        this.attackAnimation = clipName;
+        this.attackAnimation = hasClip ? clipName : null;
         this.alreadyHit.clear();
-        this.currentAnimation = clipName;
+        if (hasClip) {
+            this.currentAnimation = clipName;
+        }
         return true;
     }
 
@@ -133,11 +157,17 @@ public final class CreatureRuntime {
         this.moving = moving;
         if (attacking) {
             attackTime += deltaSeconds;
-            AnimationClip attackClip = definition.animation(attackAnimation);
+            AnimationClip attackClip = attackAnimation == null ? null : definition.animation(attackAnimation);
             double length = attackClip == null ? 0.0 : attackClip.lengthSeconds();
-            currentAnimation = attackAnimation;
-            animationTime = attackTime;
-            if (length <= 0 || attackTime > length) {
+            if (attackClip != null && length > 0.0) {
+                currentAnimation = attackAnimation;
+                animationTime = attackTime;
+            } else {
+                // No usable clip: run the normal idle/walk animation while the fallback attack timer advances.
+                tickBaseAnimation(deltaSeconds, moving);
+                length = FALLBACK_ATTACK_DURATION_SECONDS;
+            }
+            if (attackTime > length) {
                 attacking = false;
                 attackTime = 0;
             }
@@ -146,21 +176,25 @@ public final class CreatureRuntime {
             currentAnimation = forcedAnimation;
             animationTime = forcedAnimationTime;
         } else {
-            String clipName = moving && definition.walkAnimation() != null
-                ? definition.walkAnimation()
-                : definition.defaultAnimation();
-            if (clipName != null && definition.animation(clipName) != null) {
-                if (!clipName.equals(currentAnimation) && !attacking) {
-                    // Switching from walk to idle: keep phase continuous only when timestamps are compatible.
-                    currentAnimation = clipName;
-                }
-                animationTime += deltaSeconds;
-            }
+            tickBaseAnimation(deltaSeconds, moving);
         }
 
         AnimationClip clip = currentAnimation == null ? null : definition.animation(currentAnimation);
         this.pose = SkeletonPose.evaluate(definition.model(), clip, animationTime);
         rebuildHitboxes(rootTransform);
+    }
+
+    private void tickBaseAnimation(float deltaSeconds, boolean moving) {
+        String clipName = moving && definition.walkAnimation() != null
+            ? definition.walkAnimation()
+            : definition.defaultAnimation();
+        if (clipName != null && definition.animation(clipName) != null) {
+            if (!clipName.equals(currentAnimation)) {
+                // Switching from walk to idle: keep phase continuous only when timestamps are compatible.
+                currentAnimation = clipName;
+            }
+            animationTime += deltaSeconds;
+        }
     }
 
     private void rebuildHitboxes(Transform rootTransform) {
@@ -174,8 +208,10 @@ public final class CreatureRuntime {
             Obb obb = hitbox.toWorldObb(boneWorld, root);
             boolean active = false;
             if (hitbox.kind() == HitboxKind.ATTACK) {
+                boolean clipMatches = !attacking || !hasUsableAttackAnimation()
+                    || hitbox.attackAnimation() == null || hitbox.attackAnimation().equals(currentAnimation);
                 active = attacking
-                    && (hitbox.attackAnimation() == null || hitbox.attackAnimation().equals(currentAnimation))
+                    && clipMatches
                     && attackTime >= hitbox.activeFromSeconds()
                     && attackTime <= hitbox.activeToSeconds();
             }

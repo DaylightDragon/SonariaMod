@@ -13,6 +13,10 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   token is `0`); production behaviour is unchanged. Dedicated dev server already uses `online-mode=false`.
 - `/sonaria` currently has no permission gate: all players (not only ops) can run it and all subcommands
   (`SonariaCommands.register` root literal has no `.requires(...)`).
+- Creature attacks work without an animation clip if the species has an ATTACK hitbox: `CreatureRuntime.startAttack()`
+  uses fallback duration `0.5s` and active window `0.15..0.45s` (`FALLBACK_ATTACK_*` constants; ATTACK hitboxes with
+  missing `active_from/to` default to those values), keeps idle/walk playing, and skips `TriggerAnimationPayload` when
+  the resolved clip is null. Species with a valid clip (Olatua `attack.bite`) still use it normally.
 - Commit completed work. Keep the working tree clean after commits.
 - Quick compile: `.\gradlew.bat :26.4-neoforge:compileJava -x createMinecraftArtifacts --console=plain --no-daemon`.
   If a dev client is holding `versions/26.4-neoforge/build/moddev/artifacts/minecraft-patched-26.4.0.34-beta.jar`,
