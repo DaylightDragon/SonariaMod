@@ -2938,3 +2938,27 @@ Supersedes the radius/feature-size notes in 20.8:
   (48.0% shell), pond 87.7%; combined 72.7% (56.7% shell), pond 91.5%. Smoked seed16 standalone `oasis` 7/7, combined
   `all_biomes` 7/7 and Anchor `anchors` 20/20 PROBE_OK with refreshed `OasisSmokeFind` deck coords; 0 errors/warnings.
   Renders `oasis_v10_top.png`, `oasis_v10_close_y35.png`, `oasis_v10_anchor_close.png`, `oasis_v10_anchor_top.png`.
+
+### 20.26 Oasis canopy rebuild as smooth dome/saddle rock masses; checkerboard only on roof tops
+
+- Replaced the flat `Shell` canopy sails ("stretched checker planes") with a new `Canopy` field built like Flower Cave's
+  domes/saddles: a curved chain of 5-6 broad lobed ellipsoid domes (secondary pair 4-5) across each tower pair, 3-4
+  (secondary 2-3) irregular side-lobe domes for a scalloped outline, and broad smooth saddle webs between consecutive
+  domes. Domes use two radius harmonics + 2 noise octaves in polar lobe, curved top/bottom via sqrt(1-q^2), top/bottom
+  noise bumps; canopy uses the same domain-warp field as the rock primitives so roofs merge smoothly with tower
+  trunks. Canopy centres sit at gy+(_34.8..37.0)*scale with `ryTop 2.4..3.6*scale`, `ryBot 3.1..4.4*scale` and bottoms
+  clamped >= gy+31*scale (clearance over +28*scale bridges). Explicit erosion holes are lobed vertical ellipsoid cuts
+  (`3-5` primary / `2-3` secondary, `rx 2.5..4.5*scale`, `rz 2.9..5.1*scale`, `ry 6.5..8.9*scale`) with 3rd/5th
+  harmonic rim wobble and noise, cutting clean openings through the roof thickness. Intervals are unioned with 2-block
+  tolerance and carved by the holes per column. `Site.shells` now only contains the two walkable ramp wings.
+- Checkerboard scope fixed: only `KIND_ROOF` (canopy) **top** blocks get the 2x2 `SMOOTH_SANDSTONE` /
+  `CUT_RED_SANDSTONE` checker paving. Roof underside is natural mossy red/smooth sandstone + strata bands; roof
+  interior is normal strata. Ramp shells (`KIND_SHELL`) use normal smooth sandstone/sandstone walkable paving with
+  moss near ground and have **no** checkerboard. `OasisChunkGenerator` ceiling lights/hanging roots include `KIND_ROOF`.
+- Verified (`OasisProbe`): 16/16 decks and 8/8 ramps across all 8 anchor seeds + standalone/combined cells; floating
+  fragments 0-4 tiny blocks (max size 3). `OasisSkyProbe` (total overhead / roof-kind / pond): standalone basin 67.6%
+  covered (roof 40.0%), pond 89.5%; anchor 75.5% (roof 45.0%), pond 86.9%; combined 71.3% (roof 44.1%), pond 80.4%;
+  2 ramps, 2 ramp shells, 20-22 supports. `OasisAnchorCheck` purity 1.000; dedicated-server smokes seed16 standalone
+  `oasis` 7/7, combined `all_biomes` 7/7, Anchor `anchors` 20/20 PROBE_OK, 0 errors/warnings (refreshed deck coords
+  standalone (36,87,-21), anchor (166,78,36), combined (-7827,86,-241)). Renders `oasis_v11_top.png`,
+  `oasis_v11_close_y35.png`, `oasis_v11_anchor_close.png`, `oasis_v11_low.png`.

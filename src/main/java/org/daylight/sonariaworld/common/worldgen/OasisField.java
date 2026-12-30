@@ -64,6 +64,7 @@ public final class OasisField {
     public static final byte KIND_BRIDGE = 3;
     public static final byte KIND_SHELF = 4;
     public static final byte KIND_SHELL = 5;
+    public static final byte KIND_ROOF = 6;
 
     private static final long SITE_SALT = 0x0A51F1E1L;
     private static final long NOISE_SALT = 0x0A515EEDL;
@@ -524,6 +525,228 @@ public final class OasisField {
         }
     }
 
+    /**
+     * Thick organic rock canopy built from smooth-blended dome blobs, saddle webs and lobed vertical erosion holes
+     * (same construction family as Flower Cave's domes/saddles). This replaces the earlier thin planar "shell sails"
+     * that read as stretched straight checkerboard planes.
+     */
+    public static final class Canopy {
+        public static final class Dome {
+            final double cx, cy, cz, rx, rz, ryTop, ryBot;
+            final double cos, sin, phase, phase2;
+
+            Dome(double cx, double cy, double cz, double rx, double rz, double ryTop, double ryBot,
+                 double angle, double phase, double phase2) {
+                this.cx = cx;
+                this.cy = cy;
+                this.cz = cz;
+                this.rx = rx;
+                this.rz = rz;
+                this.ryTop = ryTop;
+                this.ryBot = ryBot;
+                this.cos = Math.cos(angle);
+                this.sin = Math.sin(angle);
+                this.phase = phase;
+                this.phase2 = phase2;
+            }
+        }
+
+        public static final class Saddle {
+            final double x0, z0, x1, z1, width, topA, topB, botA, botB, bulge, phase;
+
+            Saddle(double x0, double z0, double x1, double z1, double width,
+                   double topA, double topB, double botA, double botB, double bulge, double phase) {
+                this.x0 = x0;
+                this.z0 = z0;
+                this.x1 = x1;
+                this.z1 = z1;
+                this.width = width;
+                this.topA = topA;
+                this.topB = topB;
+                this.botA = botA;
+                this.botB = botB;
+                this.bulge = bulge;
+                this.phase = phase;
+            }
+        }
+
+        public static final class Hole {
+            final double cx, cy, cz, rx, ry, rz;
+            final double cos, sin, phase, phase2;
+
+            Hole(double cx, double cy, double cz, double rx, double ry, double rz, double angle,
+                 double phase, double phase2) {
+                this.cx = cx;
+                this.cy = cy;
+                this.cz = cz;
+                this.rx = rx;
+                this.ry = ry;
+                this.rz = rz;
+                this.cos = Math.cos(angle);
+                this.sin = Math.sin(angle);
+                this.phase = phase;
+                this.phase2 = phase2;
+            }
+        }
+
+        final Dome[] domes;
+        final Saddle[] saddles;
+        final Hole[] holes;
+        final double warpAmp, wxPhase, wzPhase;
+
+        public Canopy(Dome[] domes, Saddle[] saddles, Hole[] holes,
+                      double warpAmp, double wxPhase, double wzPhase) {
+            this.domes = domes;
+            this.saddles = saddles;
+            this.holes = holes;
+            this.warpAmp = warpAmp;
+            this.wxPhase = wxPhase;
+            this.wzPhase = wzPhase;
+        }
+
+        /** Appends solid roof intervals {loBlock, hiBlock} at a world column after smooth union and hole carving. */
+        public void evaluate(double px, double pz, ArchDesertField.SeedNoise noise, List<int[]> out) {
+            if (this.domes.length == 0) {
+                return;
+            }
+            double wx = px + this.warpAmp * noise.noise2(px * 0.042 + this.wxPhase, pz * 0.042 + this.wzPhase)
+                + 0.35 * this.warpAmp * noise.noise2(px * 0.13 - this.wzPhase, pz * 0.13 + this.wxPhase);
+            double wz = pz + this.warpAmp * noise.noise2(px * 0.042 - this.wzPhase + 17.0,
+                pz * 0.042 + this.wxPhase - 9.0)
+                + 0.35 * this.warpAmp * noise.noise2(px * 0.13 + this.wxPhase, pz * 0.13 - this.wzPhase);
+            List<int[]> spans = new ArrayList<>(this.domes.length + this.saddles.length);
+            for (Dome d : this.domes) {
+                double dx = wx - d.cx;
+                double dz = wz - d.cz;
+                double u = dx * d.cos + dz * d.sin;
+                double v = -dx * d.sin + dz * d.cos;
+                double q = Math.sqrt((u / d.rx) * (u / d.rx) + (v / d.rz) * (v / d.rz));
+                if (q > 1.5) {
+                    continue;
+                }
+                double theta = Math.atan2(v / d.rz, u / d.rx);
+                double lobe = 1.0 + 0.10 * Math.sin(3.0 * theta + d.phase)
+                    + 0.06 * Math.sin(5.0 * theta + d.phase2)
+                    + 0.075 * noise.noise2(wx * 0.065 + d.phase, wz * 0.065 - d.phase2)
+                    + 0.040 * noise.noise2(wx * 0.170 - d.phase2, wz * 0.170 + d.phase);
+                double qo = q / Math.max(0.66, lobe);
+                if (qo >= 1.0) {
+                    continue;
+                }
+                double root = Math.sqrt(Math.max(0.0, 1.0 - qo * qo));
+                double topN = 0.34 * noise.noise2(wx * 0.10 + d.phase, wz * 0.10 - d.phase2);
+                double botN = 0.26 * noise.noise2(wx * 0.13 - d.phase2, wz * 0.13 + d.phase);
+                double top = d.cy + d.ryTop * root + topN;
+                double bot = d.cy - d.ryBot * root + botN;
+                int hi = (int) Math.floor(top - 0.5 + 1.0e-6);
+                int lo = (int) Math.ceil(bot - 0.5 - 1.0e-6);
+                if (hi >= lo) {
+                    spans.add(new int[]{lo, hi});
+                }
+            }
+            for (Saddle s : this.saddles) {
+                double vx = s.x1 - s.x0;
+                double vz = s.z1 - s.z0;
+                double len2 = vx * vx + vz * vz;
+                if (len2 < 1.0e-6) {
+                    continue;
+                }
+                double sdx = wx - s.x0;
+                double sdz = wz - s.z0;
+                double t = (sdx * vx + sdz * vz) / len2;
+                if (t <= 0.0 || t >= 1.0) {
+                    continue;
+                }
+                double cross = Math.abs(sdx * vz - sdz * vx) / Math.sqrt(len2);
+                double lobe = 1.0 + 0.09 * Math.sin(2.0 * Math.PI * t + s.phase)
+                    + 0.05 * noise.noise2(wx * 0.075 + s.phase, wz * 0.075 - s.phase);
+                double w = s.width * Math.max(0.72, lobe);
+                if (cross >= w) {
+                    continue;
+                }
+                double rd = cross / w;
+                double u = Math.sqrt(Math.max(0.0, 1.0 - rd * rd));
+                double ts = t * t * (3.0 - 2.0 * t);
+                double topC = s.topA + (s.topB - s.topA) * ts + s.bulge * Math.sin(Math.PI * t);
+                double botC = s.botA + (s.botB - s.botA) * ts - 0.25 * s.bulge * Math.sin(Math.PI * t);
+                double mid = 0.5 * (topC + botC);
+                double half = 0.5 * (topC - botC) * Math.pow(u, 0.62);
+                double n = 0.30 * noise.noise2(wx * 0.11 + s.phase, wz * 0.11 + s.phase);
+                int hi = (int) Math.floor(mid + half + n - 0.5 + 1.0e-6);
+                int lo = (int) Math.ceil(mid - half + n - 0.5 - 1.0e-6);
+                if (hi >= lo) {
+                    spans.add(new int[]{lo, hi});
+                }
+            }
+            if (spans.isEmpty()) {
+                return;
+            }
+            spans.sort((a, b) -> Integer.compare(a[0], b[0]));
+            List<int[]> merged = new ArrayList<>(spans.size());
+            int curLo = spans.get(0)[0];
+            int curHi = spans.get(0)[1];
+            for (int i = 1; i < spans.size(); i++) {
+                int[] sp = spans.get(i);
+                if (sp[0] <= curHi + 2) {
+                    if (sp[1] > curHi) {
+                        curHi = sp[1];
+                    }
+                } else {
+                    merged.add(new int[]{curLo, curHi});
+                    curLo = sp[0];
+                    curHi = sp[1];
+                }
+            }
+            merged.add(new int[]{curLo, curHi});
+            for (Hole h : this.holes) {
+                double dx = wx - h.cx;
+                double dz = wz - h.cz;
+                double u = dx * h.cos + dz * h.sin;
+                double v = -dx * h.sin + dz * h.cos;
+                double q = Math.sqrt((u / h.rx) * (u / h.rx) + (v / h.rz) * (v / h.rz));
+                if (q > 1.45) {
+                    continue;
+                }
+                double theta = Math.atan2(v / h.rz, u / h.rx);
+                double lobe = 1.0 + 0.13 * Math.sin(3.0 * theta + h.phase)
+                    + 0.08 * Math.sin(5.0 * theta + h.phase2)
+                    + 0.08 * noise.noise2(wx * 0.09 + h.phase, wz * 0.09 - h.phase2);
+                double qo = q / Math.max(0.62, lobe);
+                if (qo >= 1.0) {
+                    continue;
+                }
+                double half = h.ry * Math.sqrt(Math.max(0.0, 1.0 - qo * qo));
+                int hlo = (int) Math.floor(h.cy - half - 0.5 + 1.0e-6);
+                int hhi = (int) Math.floor(h.cy + half - 0.5 - 1.0e-6);
+                if (hhi < hlo) {
+                    continue;
+                }
+                List<int[]> next = new ArrayList<>(merged.size() + 2);
+                for (int[] m : merged) {
+                    if (hhi < m[0] || hlo > m[1]) {
+                        next.add(m);
+                    } else {
+                        if (hlo > m[0]) {
+                            next.add(new int[]{m[0], hlo - 1});
+                        }
+                        if (hhi < m[1]) {
+                            next.add(new int[]{hhi + 1, m[1]});
+                        }
+                    }
+                }
+                merged = next;
+                if (merged.isEmpty()) {
+                    return;
+                }
+            }
+            for (int[] m : merged) {
+                if (m[1] >= m[0]) {
+                    out.add(m);
+                }
+            }
+        }
+    }
+
     public record TowerInfo(double x, double z, double baseRadius, double trunkRadius, double deckRadius,
                             double height, int topY, int[] deckTops) {
     }
@@ -554,6 +777,7 @@ public final class OasisField {
         public final Pad[] pads;
         public final PondLobe[] pondLobes;
         public final Shell[] shells;
+        public final Canopy canopy;
         public final TowerInfo[] towers;
         public final DeckInfo[] decks;
         public final SupportInfo[] supports;
@@ -573,7 +797,7 @@ public final class OasisField {
              double reach, double influenceRadius, double basinRadius, double plazaRadius, double zoneRadius,
              double entryAngle,
              PrimitiveSculpt.Prim[] prims, PrimitiveSculpt.Cut[] cuts, Pad[] pads, PondLobe[] pondLobes,
-             Shell[] shells, TowerInfo[] towers, DeckInfo[] decks, SupportInfo[] supports, double[] pathX,
+             Shell[] shells, Canopy canopy, TowerInfo[] towers, DeckInfo[] decks, SupportInfo[] supports, double[] pathX,
              double[] pathZ, double pathHalfWidth, double fallX, double fallZ, int fallTopY, int topEstimate,
              int peakStartY, double warpAmp, double wxPhase, double wzPhase) {
             this.cellX = cellX;
@@ -595,6 +819,7 @@ public final class OasisField {
             this.pads = pads;
             this.pondLobes = pondLobes;
             this.shells = shells;
+            this.canopy = canopy;
             this.towers = towers;
             this.decks = decks;
             this.supports = supports;
@@ -1099,9 +1324,22 @@ public final class OasisField {
                 }
             }
         }
+        List<int[]> roofSpans = new ArrayList<>();
+        if (site.canopy != null) {
+            List<int[]> rawRoof = new ArrayList<>();
+            site.canopy.evaluate(px, pz, this.noise, rawRoof);
+            for (int[] r : rawRoof) {
+                int lo = Math.max(groundTop + 1, r[0]);
+                int hi = r[1];
+                if (hi >= lo) {
+                    roofSpans.add(new int[]{lo, hi, KIND_ROOF});
+                }
+            }
+        }
         // Merge intervals (rock intervals sorted, pads sorted) with one-block tolerance so neighbouring steps and
         // attached shelves weld together without filling wide gaps.
-        List<int[]> all = new ArrayList<>(rockSpans.size() + padSpans.size() + shellSpans.size());
+        List<int[]> all = new ArrayList<>(rockSpans.size() + padSpans.size() + shellSpans.size()
+            + roofSpans.size());
         for (int i = 0; i < rockSpans.size(); i++) {
             int[] s = rockSpans.get(i);
             all.add(new int[]{s[0], s[1], i < rockKinds.size() ? rockKinds.get(i) : KIND_ROCK});
@@ -1111,6 +1349,9 @@ public final class OasisField {
         }
         for (int[] sh : shellSpans) {
             all.add(new int[]{sh[0], sh[1], sh[2]});
+        }
+        for (int[] rf : roofSpans) {
+            all.add(new int[]{rf[0], rf[1], rf[2]});
         }
         all.sort((a, b) -> Integer.compare(a[0], b[0]));
         int count = all.size();
@@ -1342,20 +1583,23 @@ public final class OasisField {
     /** Material of a structure span block at {@code y} between {@code lo..hi} of the given span kind. */
     public int structureMaterial(Site site, int x, int y, int z, int lo, int hi, byte kind) {
         boolean top = y == hi;
-        if (kind == KIND_SHELL) {
-            // Canopy/ramp shells get a 2x2-block checkerboard tile paving on both the upper surface and the
-            // underside, so roofs read as distinct patterned sheets from above and from the basin below.
-            int tile = ((Math.floorDiv(x, 2) + Math.floorDiv(z, 2)) & 1);
+        if (kind == KIND_ROOF) {
+            // Only the upper roof canopy surface gets the requested checkerboard colour paving; the underside stays
+            // natural striped sandstone/moss so it doesn't turn the whole basin into a checkerboard ceiling.
             if (top) {
+                int tile = ((Math.floorDiv(x, 2) + Math.floorDiv(z, 2)) & 1);
                 return tile == 0 ? SMOOTH_SANDSTONE : CUT_RED_SANDSTONE;
             }
             if (y == lo) {
-                return tile == 0 ? SANDSTONE : RED_SANDSTONE;
+                double n = this.noise.noise2(x * 0.085 + 11.3, z * 0.085 - 23.7);
+                return n > 0.22 ? MOSS : (n > -0.08 ? SMOOTH_RED_SANDSTONE : RED_SANDSTONE);
             }
+            return this.structureStrata(x, y, z);
         }
         if (top) {
-            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF) {
-                // Walkable decks/bridges/shelves tops: pale smooth sandstone paving with mossy patches near ground.
+            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF || kind == KIND_SHELL) {
+                // Walkable decks/bridges/shelves/ramp tops: pale smooth sandstone paving with mossy patches near
+                // ground. Ramp shells intentionally have NO checkerboard (checker is roof-top only).
                 double n = this.noise.noise2(x * 0.09 + 21.3, z * 0.09 - 7.7);
                 if (y <= site.groundY + Math.max(6, (int) (10 * site.scale)) && n > 0.18) {
                     return n > 0.42 ? MOSS : GRASS;
@@ -1434,6 +1678,10 @@ public final class OasisField {
         final List<DeckInfo> decks = new ArrayList<>();
         final List<SupportInfo> supports = new ArrayList<>();
         final List<Shell> shells = new ArrayList<>();
+        final List<Canopy.Dome> canopyDomes = new ArrayList<>();
+        final List<Canopy.Saddle> canopySaddles = new ArrayList<>();
+        final List<Canopy.Hole> canopyHoles = new ArrayList<>();
+        Canopy canopy;
         final List<DeckSpec> deckSpecs = new ArrayList<>();
         final java.util.Map<Long, Double> landingAngles = new java.util.HashMap<>();
         final java.util.Map<Integer, Double> rampAngles = new java.util.HashMap<>();
@@ -1615,8 +1863,9 @@ public final class OasisField {
             this.buildOuterBridge(towerA.x(), towerA.z(), towerF.x(), towerF.z(), deck42, 1.15,
                 new double[]{0.14, 0.86});
 
-            // Curved canopy shells and climbable outward ramp wings (ramp directions are recorded for deck pads).
-            this.buildCanopyShells(picked);
+            // Thick organic rock canopies (smooth dome/saddle blobs with lobed erosion holes) and climbable outward
+            // ramp wings (ramp directions are recorded for deck pads).
+            this.buildCanopies(picked);
             this.buildRampWings();
 
             // Spiral stairs on the towers that need them (D, A, B); phased after all bridges are known and with
@@ -1678,7 +1927,7 @@ public final class OasisField {
 
             return new Site(cellX, cellZ, forced, cx, cz, gy, sc, reachFinal, influenceR, basinR, plazaR, zoneR,
                 entryAngle, prims.toArray(new PrimitiveSculpt.Prim[0]), cuts.toArray(new PrimitiveSculpt.Cut[0]),
-                pads.toArray(new Pad[0]), lobes.toArray(new PondLobe[0]), shells.toArray(new Shell[0]),
+                pads.toArray(new Pad[0]), lobes.toArray(new PondLobe[0]), shells.toArray(new Shell[0]), this.canopy,
                 towers.toArray(new TowerInfo[0]), decks.toArray(new DeckInfo[0]),
                 supports.toArray(new SupportInfo[0]), pathX, pathZ, pathHalfWidth, fallX, fallZ, fallTopY,
                 topEstimate, peakStart, warpAmp, wxPhase, wzPhase);
@@ -2015,49 +2264,127 @@ public final class OasisField {
                 deckTop, 42, true));
         }
 
-        void buildCanopyShells(int[][] pickedPairs) {
-            double sc = this.s;
-            // Big weathered canopy sail spanning A-F across the pond center; shape, width, arch and holes vary.
-            TowerInfo a = towers.get(2);
-            TowerInfo f = towers.get(5);
-            double bow1 = (rng.nextBoolean() ? 1.0 : -1.0) * (3.0 + 5.0 * rng.nextDouble()) * sc;
-            double y1 = gy + (33.0 + rng.nextDouble() * 2.0) * sc;
-            double chord1 = Math.hypot(f.x() - a.x(), f.z() - a.z());
-            double wMid1 = (11.5 + 4.5 * rng.nextDouble()) * sc;
-            double arch1 = (2.4 + 2.8 * rng.nextDouble()) * sc;
-            double crown1 = (1.2 + 1.2 * rng.nextDouble()) * sc;
-            double wp1 = 0.35 + 0.45 * rng.nextDouble();
-            double skew1 = (rng.nextDouble() * 2.0 - 1.0) * 0.24;
-            double wing1 = 0.16 + 0.26 * rng.nextDouble();
-            double edge1 = 0.12 + 0.10 * rng.nextDouble();
-            double ef1 = 2.0 + 1.5 * rng.nextDouble();
-            int holesCount1 = 4 + rng.nextInt(3);
-            double[] holes1 = makeShellHoles(holesCount1, chord1, wMid1, 0.24, 0.76);
-            addShell(new Shell(false, a.x(), a.z(), f.x(), f.z(), bow1, y1, y1, arch1, 0.0,
-                6.0 * sc, wMid1, Math.max(2.0, 2.5 * sc), Math.max(3.0, (4.2 + 1.0 * rng.nextDouble()) * sc),
-                crown1, wp1, skew1, wing1, edge1, ef1,
-                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, holes1));
-            // Secondary curved canopy along a different pair with an independently randomized silhouette.
+        void buildCanopies(int[][] pickedPairs) {
+            // Main organic rock canopy spanning A-F across the pond center, plus a secondary canopy along a
+            // randomized cross-center pair. Each canopy is a smooth cluster of thick dome blobs, saddle webs and
+            // lobed erosion holes (Flower-Cave-like dome/saddle construction) instead of a thin planar sheet.
+            this.addCanopyPair(towers.get(2), towers.get(5), true);
             int[] pair = pickedPairs[rng.nextInt(pickedPairs.length)];
-            TowerInfo ta = towers.get(pair[0]);
-            TowerInfo tb = towers.get(pair[1]);
-            double bow2 = (rng.nextBoolean() ? 1.0 : -1.0) * (2.0 + 5.0 * rng.nextDouble()) * sc;
-            double y2 = gy + (29.5 + 2.0 * rng.nextDouble()) * sc;
-            double chord2 = Math.hypot(tb.x() - ta.x(), tb.z() - ta.z());
-            double wMid2 = (7.5 + 4.5 * rng.nextDouble()) * sc;
-            double arch2 = (1.8 + 2.4 * rng.nextDouble()) * sc;
-            double crown2 = (1.0 + 1.1 * rng.nextDouble()) * sc;
-            double wp2 = 0.40 + 0.55 * rng.nextDouble();
-            double skew2 = (rng.nextDouble() * 2.0 - 1.0) * 0.26;
-            double wing2 = 0.14 + 0.28 * rng.nextDouble();
-            double edge2 = 0.11 + 0.11 * rng.nextDouble();
-            double ef2 = 1.9 + 1.6 * rng.nextDouble();
-            int holesCount2 = 3 + rng.nextInt(2);
-            double[] holes2 = makeShellHoles(holesCount2, chord2, wMid2, 0.24, 0.76);
-            addShell(new Shell(false, ta.x(), ta.z(), tb.x(), tb.z(), bow2, y2, y2, arch2, 0.0,
-                4.8 * sc, wMid2, Math.max(1.8, 2.2 * sc), Math.max(2.6, (3.6 + 1.0 * rng.nextDouble()) * sc),
-                crown2, wp2, skew2, wing2, edge2, ef2,
-                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0, holes2));
+            this.addCanopyPair(towers.get(pair[0]), towers.get(pair[1]), false);
+            this.canopy = new Canopy(
+                this.canopyDomes.toArray(new Canopy.Dome[0]),
+                this.canopySaddles.toArray(new Canopy.Saddle[0]),
+                this.canopyHoles.toArray(new Canopy.Hole[0]),
+                this.warpAmp, this.wxPhase, this.wzPhase);
+            for (Canopy.Dome d : this.canopyDomes) {
+                this.trackReach(d.cx, d.cz, Math.max(d.rx, d.rz) * 1.40);
+                int top = (int) Math.ceil(d.cy + d.ryTop + 4.0 * this.s);
+                if (top > this.topEstimate) {
+                    this.topEstimate = top;
+                }
+            }
+            for (Canopy.Saddle sd : this.canopySaddles) {
+                this.trackReach(sd.x0, sd.z0, sd.width * 1.35);
+                this.trackReach(sd.x1, sd.z1, sd.width * 1.35);
+            }
+        }
+
+        void addCanopyPair(TowerInfo a, TowerInfo b, boolean primary) {
+            double sc = this.s;
+            double ax = a.x();
+            double az = a.z();
+            double bx = b.x();
+            double bz = b.z();
+            double dx = bx - ax;
+            double dz = bz - az;
+            double chord = Math.hypot(dx, dz);
+            if (chord < 8.0) {
+                return;
+            }
+            double chordAngle = Math.atan2(dz, dx);
+            double nx = -dz / chord;
+            double nz = dx / chord;
+            double bowSign = rng.nextBoolean() ? 1.0 : -1.0;
+            double bow = bowSign * (primary ? (2.2 + 4.5 * rng.nextDouble()) : (1.8 + 4.0 * rng.nextDouble())) * sc;
+            double halfWidth = (primary ? (10.2 + 2.6 * rng.nextDouble()) : (8.4 + 2.4 * rng.nextDouble())) * sc;
+            double baseCy = gy + (primary ? (35.8 + 1.2 * rng.nextDouble()) : (34.8 + 1.2 * rng.nextDouble())) * sc;
+            double arch = (primary ? (1.4 + 1.2 * rng.nextDouble()) : (1.2 + 1.1 * rng.nextDouble())) * sc;
+            int mainCount = primary ? 5 + rng.nextInt(2) : 4 + rng.nextInt(2);
+            double[] dcx = new double[mainCount];
+            double[] dcz = new double[mainCount];
+            double[] dcy = new double[mainCount];
+            double[] drx = new double[mainCount];
+            double[] dryT = new double[mainCount];
+            double[] dryB = new double[mainCount];
+            for (int i = 0; i < mainCount; i++) {
+                double f = (i + 0.5) / mainCount;
+                double t = clamp(0.06 + 0.88 * f + (rng.nextDouble() * 2.0 - 1.0) * 0.035, 0.04, 0.96);
+                double lat = bow * 4.0 * t * (1.0 - t)
+                    + (rng.nextDouble() * 2.0 - 1.0) * (primary ? 1.5 : 1.2) * sc;
+                dcx[i] = ax + dx * t + nx * lat;
+                dcz[i] = az + dz * t + nz * lat;
+                double taper = 0.72 + 0.28 * Math.sin(Math.PI * t);
+                drx[i] = halfWidth * (0.75 + 0.30 * rng.nextDouble()) * taper;
+                double drz = (chord / mainCount) * (0.95 + 0.40 * rng.nextDouble()) * (primary ? 0.88 : 0.92);
+                dryT[i] = (2.4 + 1.2 * rng.nextDouble()) * sc * (0.84 + 0.32 * Math.sin(Math.PI * t));
+                dryB[i] = (3.1 + 1.3 * rng.nextDouble()) * sc;
+                dcy[i] = baseCy + arch * Math.sin(Math.PI * t) + (rng.nextDouble() * 2.0 - 1.0) * 0.7 * sc;
+                if (dcy[i] - dryB[i] < gy + 31.0 * sc) {
+                    dcy[i] = gy + 31.0 * sc + dryB[i];
+                }
+                double angle = chordAngle + Math.PI * 0.5 + (rng.nextDouble() * 2.0 - 1.0) * 0.45;
+                this.canopyDomes.add(new Canopy.Dome(dcx[i], dcy[i], dcz[i], drx[i], drz, dryT[i], dryB[i],
+                    angle, rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0));
+            }
+            // Irregular side lobes make the canopy outline scalloped rather than a clean oval.
+            int sideCount = primary ? 3 + rng.nextInt(2) : 2 + rng.nextInt(2);
+            for (int k = 0; k < sideCount; k++) {
+                double t = 0.14 + 0.72 * rng.nextDouble();
+                double side = rng.nextBoolean() ? 1.0 : -1.0;
+                double lat = bow * 4.0 * t * (1.0 - t) + side * halfWidth * (0.42 + 0.28 * rng.nextDouble());
+                double sx = ax + dx * t + nx * lat;
+                double sz = az + dz * t + nz * lat;
+                double srx = (4.2 + 2.2 * rng.nextDouble()) * sc;
+                double srz = (3.8 + 2.1 * rng.nextDouble()) * sc;
+                double sryT = (1.8 + 0.9 * rng.nextDouble()) * sc;
+                double sryB = (2.5 + 1.1 * rng.nextDouble()) * sc;
+                double scy = baseCy + arch * Math.sin(Math.PI * t)
+                    + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc;
+                if (scy - sryB < gy + 31.2 * sc) {
+                    scy = gy + 31.2 * sc + sryB;
+                }
+                this.canopyDomes.add(new Canopy.Dome(sx, scy, sz, srx, srz, sryT, sryB,
+                    rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0,
+                    rng.nextDouble() * Math.PI * 2.0));
+            }
+            // Broad smooth saddle webs merging consecutive domes into one continuous vaulted mass.
+            for (int i = 0; i + 1 < mainCount; i++) {
+                double width = Math.min(drx[i], drx[i + 1]) * 0.90;
+                double topA = dcy[i] + dryT[i] * 0.60;
+                double topB = dcy[i + 1] + dryT[i + 1] * 0.60;
+                double botA = dcy[i] - dryB[i] * 0.60;
+                double botB = dcy[i + 1] - dryB[i + 1] * 0.60;
+                double bulge = (0.6 + 1.2 * rng.nextDouble()) * sc;
+                this.canopySaddles.add(new Canopy.Saddle(dcx[i], dcz[i], dcx[i + 1], dcz[i + 1], width,
+                    topA, topB, botA, botB, bulge, rng.nextDouble() * Math.PI * 2.0));
+            }
+            // Intentional large erosion holes (lobed vertical ellipsoids cutting through the roof thickness).
+            int holeCount = primary ? 3 + rng.nextInt(2) : 2 + rng.nextInt(2);
+            for (int h = 0; h < holeCount; h++) {
+                double f = (h + 0.5) / holeCount;
+                double t = clamp(0.17 + 0.66 * f + (rng.nextDouble() * 2.0 - 1.0) * 0.05, 0.14, 0.86);
+                double lat = bow * 4.0 * t * (1.0 - t)
+                    + (rng.nextDouble() * 2.0 - 1.0) * halfWidth * 0.42;
+                double hx = ax + dx * t + nx * lat;
+                double hz = az + dz * t + nz * lat;
+                double hrx = (2.5 + 2.0 * rng.nextDouble()) * sc;
+                double hrz = (2.9 + 2.2 * rng.nextDouble()) * sc;
+                double hry = (6.5 + 2.4 * rng.nextDouble()) * sc;
+                double hcy = baseCy + arch * Math.sin(Math.PI * t);
+                this.canopyHoles.add(new Canopy.Hole(hx, hcy, hz, hrx, hry, hrz,
+                    rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0,
+                    rng.nextDouble() * Math.PI * 2.0));
+            }
         }
 
         void buildRampWings() {

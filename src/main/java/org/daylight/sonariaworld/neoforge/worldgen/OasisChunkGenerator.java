@@ -361,7 +361,8 @@ public final class OasisChunkGenerator extends ChunkGenerator {
                             setBlock(chunk, sections, lx, yy, lz, HANGING_ROOTS);
                         }
                     }
-                    if ((plan.spanKind[s] == OasisField.KIND_ROCK || plan.spanKind[s] == OasisField.KIND_SHELL)
+                    if ((plan.spanKind[s] == OasisField.KIND_ROCK || plan.spanKind[s] == OasisField.KIND_SHELL
+                        || plan.spanKind[s] == OasisField.KIND_ROOF)
                         && hr > 0.982 && lo > plan.groundY + 8) {
                         BlockState light = hash01(seed, x, lo, z + 71) > 0.45 ? OCHRE_LIGHT : SHROOM_LIGHT;
                         setBlock(chunk, sections, lx, lo, lz, light);

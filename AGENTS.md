@@ -1080,3 +1080,11 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   4-6/3-4 irregular lobed holes. Probes: 8 anchor seeds + cells 16/16 decks, ramps 8/8, floating 0-4 tiny; purity
   1.000; sky standalone 74.3%/pond87.6%, anchor 71.3%/87.7%, combined 72.7%/91.5%; smokes standalone 7/7, combined
   7/7, anchor 20/20 with refreshed coords.
+- **Oasis smooth dome/saddle canopies + roof-only checkerboard (latest, docs 20.26):** replaced planar `Shell` canopy
+  sails with `Canopy` dome/saddle blobs (Flower-Cave-like): 5-6+4-5 main lobed ellipsoid domes along each tower-pair
+  chord, 3-4/2-3 side lobes, saddle webs between consecutive domes, 3-5/2-3 lobed vertical ellipsoid erosion holes;
+  same warp field as rock prims, union tolerance 2, bottoms >= gy+31sc above +28sc bridges; `site.shells` now only
+  2 ramp wings. Checkerboard (`SMOOTH_SANDSTONE`/`CUT_RED_SANDSTONE` 2x2) applies ONLY to `KIND_ROOF` tops; roof
+  underside natural moss/red sandstone + strata; ramps `KIND_SHELL` normal smooth paving (no checker). Probes:
+  16/16 decks, ramps 8/8, floating 0-4 tiny; sky total/roof/pond standalone 67.6/40.0/89.5%, anchor 75.5/45.0/86.9%,
+  combined 71.3/44.1/80.4%; purity 1.000; smokes standalone 7/7, combined 7/7, anchor 20/20 (deck coords refreshed).
