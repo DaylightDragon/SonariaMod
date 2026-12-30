@@ -46,6 +46,9 @@ dependencies {
     interfaceInjectionData("com.geckolib:geckolib-neoforge-${sc.current.version}:$geckolib")
 }
 
+val clientName = providers.gradleProperty("clientName").orElse("Dev").get()
+val client2Name = providers.gradleProperty("client2Name").orElse("Player2").get()
+
 neoForge {
     version = sc.properties["deps.neo_loader"]
 
@@ -59,6 +62,17 @@ neoForge {
         register("client") {
             gameDirectory = file("../../run/")
             client()
+            programArgument("--username")
+            programArgument(clientName)
+        }
+
+        // Second local dev client (different nickname and separate game directory so it can run next to runClient).
+        // Override the nickname with -Pclient2Name=YourNick if needed.
+        register("client2") {
+            gameDirectory = file("../../run2/")
+            client()
+            programArgument("--username")
+            programArgument(client2Name)
         }
 
         register("server") {
@@ -81,6 +95,14 @@ java {
 }
 
 tasks {
+    // Make username changes invalidate ModDev's cached launch arguments.
+    matching { it.name == "prepareClientRun" }.configureEach {
+        inputs.property("clientName", clientName)
+    }
+    matching { it.name == "prepareClient2Run" }.configureEach {
+        inputs.property("client2Name", client2Name)
+    }
+
     processResources {
         fun MutableMap<String, String>.register(key: String, value: String) {
             inputs.property(key, value)
