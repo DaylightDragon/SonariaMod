@@ -1003,7 +1003,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   to lake edge). Smoke regenerated; known `plains2_solid` probe point landed in ocean-routed chunk near channel,
   `flower_second_floor_air` benign cave plant. Temp probes `RedwoodsHighMtnProbe`, `HighlandWestProbe`,
   `HighlandCenterProbe`.
-- **Massive active Anchor Tundra ridge chain (latest, docs 20.20):** `TundraField.computeRidge` in anchor world
+- **Massive active Anchor Tundra ridge chain (docs 20.20):** `TundraField.computeRidge` in anchor world
   (`anchor != null && borderGrid > 0`) uses `ridgeScale = min(1.15, featureScale*2.25)` (0.90 at r400 vs old 0.40)
   for halfLen, step, summitExtra, profile widths, halfWid (clamped 24..96) and shelf params; yaw aligned near east-west
   `(roll*2-1)*0.22` rad, bend 0.10; normal worlds unchanged. Seed16 r400 3 overlapping ridges centered
@@ -1011,5 +1011,15 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   cols: rockCols 77.9%, max topSolid 133, avg top 95.9 -> long continuous snow-capped mega-ridge. Renders
   `tundra_anchor_top_a.png`, `tundra_anchor_side.png`. AnchorRadiusProbe 8 seeds r400/r200 all 15/15; server smoke
   tundra1/2/3_solid pass (known plains2 ocean-routed + flower plant checks missing), 0 errors.
+- **Mountains blobs fixed/stabilized (latest, docs 20.21):** `PrimitiveSculpt` BLOB evaluator had ry/rz (vertical vs
+  horizontal) swapped (`v/p.b`, vertical `p.c`); fixed to `v/p.c`, vertical `p.b`, slope from p.b (affects shared
+  Mountains + Floating Islands). `MountainsField.Builder.stabilizeProtrusions()` runs after all massif/crag builders:
+  large BLOBs not grounded via `groundedColumn(appendSpans)` and low (`bottom-baseTop <= 15*scale`) get a flared cone
+  root to ground (topR>=2.2*scale, ~52% min radius, bottomScale 1.45-1.70); high blobs get two inward/down bridge
+  lobes (32%/58% toward centre, y -0.55ry/-1.1ry, radii 0.84/0.72) never touching ground; low large DISC shelves
+  (gap 2.5..18.75*scale, r>=4*scale) get outer-rim cone buttress. Verified AnchorRadiusProbe 8 seeds r400/r200 15/15,
+  purity 16/504/777 r400 1.000 (seed16 M center 167.9,-89.5 reach33.2 top131), FloatingSizeProbe r400 clusters OK,
+  anchor smoke mount/floating/tundra pass (known 36/38). Temp `MountainsAnchorRender`, `MountainsVoxelRender` renders
+  `mtn_anchor_new_zoom.png`, `mtn_nat_new.png`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

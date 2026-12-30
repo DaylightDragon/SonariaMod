@@ -307,12 +307,12 @@ final class PrimitiveSculpt {
                 }
                 side = false;
             } else {
-                // BLOB: lobed ellipsoid.
-                double q = Math.sqrt((u / p.a) * (u / p.a) + (v / p.b) * (v / p.b));
+                // BLOB: lobed ellipsoid. Params are a=rx (u), b=ry (vertical), c=rz (v).
+                double q = Math.sqrt((u / p.a) * (u / p.a) + (v / p.c) * (v / p.c));
                 if (q > 1.42) {
                     continue;
                 }
-                double theta = Math.atan2(v / p.b, u / p.a);
+                double theta = Math.atan2(v / p.c, u / p.a);
                 double lobe = 1.0 + 0.09 * Math.sin(3.0 * theta + p.phase)
                     + 0.055 * Math.sin(5.0 * theta + p.phase2)
                     + 0.075 * noise.noise2(wx * 0.12 + p.phase2, wz * 0.12 - p.phase);
@@ -320,7 +320,7 @@ final class PrimitiveSculpt {
                 if (qq >= 1.0) {
                     continue;
                 }
-                double half = p.c * Math.sqrt(Math.max(0.0, 1.0 - qq * qq))
+                double half = p.b * Math.sqrt(Math.max(0.0, 1.0 - qq * qq))
                     * (1.0 + 0.14 * noise.noise2(wx * 0.15 + p.phase2, wz * 0.15 + p.phase));
                 double cy = p.cy + 0.35 * noise.noise2(wx * 0.12 + p.phase, wz * 0.12 + p.phase2)
                     + dx * p.tx + dz * p.tz;
@@ -333,7 +333,7 @@ final class PrimitiveSculpt {
                     continue;
                 }
                 double qSafe = Math.min(qq, 0.985);
-                double slope = (p.c / Math.max(1.0, 0.5 * (p.a + p.b)))
+                double slope = (p.b / Math.max(1.0, 0.5 * (p.a + p.c)))
                     * (qSafe / Math.sqrt(Math.max(1.0e-4, 1.0 - qSafe * qSafe)));
                 side = slope > 1.0;
             }

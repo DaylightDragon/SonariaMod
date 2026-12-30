@@ -307,6 +307,7 @@ public final class MountainsField {
                 case 2 -> this.buildDome(fb, rng);
                 default -> this.buildRingCrown(fb, rng);
             }
+            fb.stabilizeProtrusions();
             double warpAmp = 1.9 + 0.8 * rugged;
             double reach = fb.reach + warpAmp * 1.6 + 3.0;
             if (forced == null && this.borderGrid > 0) {
@@ -363,6 +364,7 @@ public final class MountainsField {
                 case 2 -> this.buildDome(fb, rng);
                 default -> this.buildRingCrown(fb, rng);
             }
+            fb.stabilizeProtrusions();
             double warpAmp = 1.9 + 0.8 * rugged;
             double reach = fb.reach + warpAmp * 1.6 + 3.0;
             Site site = new Site(cellX, cellZ, cx, cz, type, true, reach, fb.topEstimate,
@@ -499,6 +501,7 @@ public final class MountainsField {
                 case 1 -> this.buildCragSpire(fb, rng);
                 default -> this.buildCragBoulders(fb, rng);
             }
+            fb.stabilizeProtrusions();
             double warpAmp = 0.9 + 0.4 * rugged;
             double reach = fb.reach + warpAmp * 1.4 + 2.0;
             if (this.overlapsMassif(cx, cz, reach)) {
@@ -899,6 +902,107 @@ public final class MountainsField {
                     (rng.nextDouble() * 2.0 - 1.0) * 0.025, (rng.nextDouble() * 2.0 - 1.0) * 0.025);
                 a += dir * (0.52 + rng.nextDouble() * 0.28);
             }
+        }
+
+        /**
+         * Post-build pass fixing floating rounded parts: low overhanging blobs/shelves get a flared rock
+         * buttress down to the ground; high detached bulges get lower connecting lobes that merge them smoothly
+         * into the mountain body (never touching the ground).
+         */
+        void stabilizeProtrusions() {
+            int original = this.prims.size();
+            List<PrimitiveSculpt.Prim> source = new ArrayList<>(this.prims.subList(0, original));
+            double lowBand = 15.0 * this.scale;
+            double minBlobR = 2.8 * this.scale;
+            for (PrimitiveSculpt.Prim p : source) {
+                if (p.kind == PrimitiveSculpt.BLOB) {
+                    double rx = p.a, ry = p.b, rz = p.c;
+                    if (Math.max(rx, rz) < minBlobR) {
+                        continue;
+                    }
+                    double bottom = p.cy - ry;
+                    double above = bottom - this.baseTop;
+                    if (above <= 1.5) {
+                        continue;
+                    }
+                    if (this.groundedColumn(p.cx, p.cz, bottom)) {
+                        continue;
+                    }
+                    if (above <= lowBand) {
+                        // Low floating sphere/bulge: flared rock root straight down to the ground.
+                        double topR = Math.max(2.2 * this.scale, Math.min(rx, rz) * 0.52);
+                        this.cone(p.cx, p.cz, bottom + ry * 0.55, topR, topR * 0.86,
+                            1.45 + this.rng.nextDouble() * 0.25, this.baseTop - 4.0,
+                            (this.rng.nextDouble() * 2.0 - 1.0) * 0.6 * this.scale,
+                            (this.rng.nextDouble() * 2.0 - 1.0) * 0.6 * this.scale);
+                    } else {
+                        // Higher bulge: bridge smoothly from the mountain body underneath (never to ground).
+                        double dx = this.cx - p.cx;
+                        double dz = this.cz - p.cz;
+                        double len = Math.hypot(dx, dz);
+                        if (len < 1.0e-4) {
+                            dx = 1.0;
+                            dz = 0.0;
+                            len = 1.0;
+                        }
+                        double ux = dx / len;
+                        double uz = dz / len;
+                        for (int k = 1; k <= 2; k++) {
+                            double t = k == 1 ? 0.32 : 0.58;
+                            double ox = p.cx + ux * rx * t;
+                            double oz = p.cz + uz * rz * t;
+                            double oy = p.cy - ry * (0.55 + 0.55 * (k - 1)) - 0.8 * this.scale;
+                            double sx = rx * (k == 1 ? 0.84 : 0.72);
+                            double sy = ry * (k == 1 ? 0.85 : 0.72);
+                            double sz = rz * (k == 1 ? 0.84 : 0.72);
+                            this.blob(ox, oy, oz, sx, sy, sz, p.phase + k * 0.8);
+                        }
+                    }
+                } else if (p.kind == PrimitiveSculpt.DISC) {
+                    double rx = p.a, rz = p.b, halfThick = p.c;
+                    if (Math.max(rx, rz) < 4.0 * this.scale) {
+                        continue;
+                    }
+                    double bottom = p.cy - halfThick;
+                    double above = bottom - this.baseTop;
+                    if (above <= 2.5 || above > lowBand * 1.25) {
+                        continue;
+                    }
+                    // Low wide shelf: support the outer rim with a flared rock root.
+                    double outX = p.cx - this.cx;
+                    double outZ = p.cz - this.cz;
+                    double len = Math.hypot(outX, outZ);
+                    if (len < 1.0e-4) {
+                        double a = this.rng.nextDouble() * Math.PI * 2.0;
+                        outX = Math.cos(a);
+                        outZ = Math.sin(a);
+                    } else {
+                        outX /= len;
+                        outZ /= len;
+                    }
+                    double rr = Math.min(rx, rz) * 0.42;
+                    double topR = Math.max(2.2 * this.scale, rr * 0.48);
+                    this.cone(p.cx + outX * rr * 0.55, p.cz + outZ * rr * 0.55,
+                        bottom + halfThick * 1.1, topR, topR * 0.88,
+                        1.50 + this.rng.nextDouble() * 0.25, this.baseTop - 4.0,
+                        (this.rng.nextDouble() * 2.0 - 1.0) * 0.6 * this.scale,
+                        (this.rng.nextDouble() * 2.0 - 1.0) * 0.6 * this.scale);
+                }
+            }
+        }
+
+        private boolean groundedColumn(double wx, double wz, double upToY) {
+            List<int[]> spans = new ArrayList<>();
+            PrimitiveSculpt.appendSpans(this.prims.toArray(new PrimitiveSculpt.Prim[0]),
+                this.cuts.toArray(new PrimitiveSculpt.Cut[0]), 0.0, 0.0, 0.0, MountainsField.this.noise,
+                (int) Math.floor(wx), (int) Math.floor(wz), this.baseTop, spans);
+            int need = (int) Math.floor(upToY);
+            for (int[] sp : spans) {
+                if (sp[0] <= this.baseTop + 4 && sp[1] >= need - 2) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void footBoulders(double radius, int count) {

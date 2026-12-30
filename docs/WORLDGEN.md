@@ -2630,7 +2630,7 @@ Supersedes the radius/feature-size notes in 20.8:
   benign cave plant); lake/downstream probe above; `AnchorRadiusProbe` seed16 r400 15/15; `RedwoodsHighMtnProbe`
   footprint inside Redwoods. Temp probes: `RedwoodsHighMtnProbe`, `HighlandWestProbe`, `HighlandCenterProbe`.
 
-### 20.20 Massive active Tundra ridge chain in Anchor World (latest)
+### 20.20 Massive active Tundra ridge chain in Anchor World
 
 - **Anchor-only Tundra boost (`TundraField.computeRidge`):** when an anchor layout is active (`anchorWorld =
   anchor != null && borderGrid > 0`), ridge scale uses `ridgeScale = min(1.15, featureScale * 2.25)` instead of
@@ -2650,6 +2650,35 @@ Supersedes the radius/feature-size notes in 20.8:
   `tundra1/2/3_solid` pass; known missing checks unchanged: ocean-routed `plains2_solid` probe point and benign
   `flower_second_floor_air` cave plant); 0 server errors. Normal all_biomes/standalone Tundra untouched because the
   boost requires an active anchor layout.
+
+### 20.21 Mountains: fixed swapped blob axes and grounded/smoothly bridged protrusions (latest)
+
+- **BLOB ellipsoid axis fix (`PrimitiveSculpt`):** `PrimitiveSculpt.blob(x,y,z,rx,ry,rz,...)` stores `a=rx`,
+  `b=ry`, `c=rz`, but the BLOB evaluator was using `v / p.b` and vertical half `p.c` — i.e. swapped `ry` (vertical)
+  and `rz` (horizontal depth). That turned intended flat/attached bulge ellipsoids into tall/radially protruding
+  spheroids that read as floating rounded parts under mountain shelves. Evaluator now uses `a=rx` (u),
+  `c=rz` (v), `b=ry` (vertical half) and slopes from `p.b`; applies to both Mountains and Floating Islands (shared
+  primitive code; floating island layout/probes still pass).
+- **Post-build protrusion stabilization (`MountainsField.Builder.stabilizeProtrusions`, run for normal/anchor
+  massifs and crags):** for original BLOB primitives with max horizontal radius >= `2.8*scale`, skip if embedded
+  (`bottom <= baseTop+1.5`) or if the blob centre column is already connected to ground in the current prim/cut
+  stack (`groundedColumn` via `PrimitiveSculpt.appendSpans`). Otherwise:
+  - **Low floating blobs** (`bottom - baseTop <= 15*scale`): add a flared cone rock root from `baseTop-4` up into the
+    blob (`topR >= 2.2*scale`, ~52% of min horizontal radius, bottomScale 1.45-1.70, slight top tilt) so rounded
+    parts at the base reach the ground instead of hanging in air.
+  - **Higher bulges**: never touch the ground; add two lower/inward bridging lobes (toward mountain centre at 32%/58%
+    of radius, dropping to `cy-0.55*ry` and `cy-1.1*ry`, radii 0.84/0.72 scale) so they merge smoothly under the bulge
+    into the mountain body (Flower-Cave-style blob blending).
+  - **Low large DISC shelves** (`max(rx,rz)>=4*scale`, bottom 2.5..1.25*15*scale above ground): add a flared cone
+    buttress under the outer rim (`offset 0.55*0.42*min(rx,rz)`, top radius >=2.2*scale) so low overhanging table
+    shelves are visibly supported; high caps/shelves are left alone.
+- **Verification:** `AnchorRadiusProbe` 8 seeds r400/r200 all 15/15; `AnchorFootprintPurity` 16/504/777 r400
+  purity 1.000 (seed16 M center `(167.9,-89.5)` avail32.1 reach33.2 top131; seed777 top raised 182->194 with
+  support/fit variant); `FloatingSizeProbe` r400 still shows 2-island clusters (main radius 8.6-15.1 across seeds);
+  anchor smoke regenerated (mount1/floating/tundra checks pass; known 36/38 due ocean-routed plains2 probe point and
+  benign flower cave plant). Temp renderers: `MountainsAnchorRender` (anchor mountain `mtn_anchor_new_zoom.png`),
+  `MountainsVoxelRender` (natural massif `mtn_nat_new.png`) show grounded bases and blended bulges without floating
+  blob parts.
 
 ## 21. Change history highlights (worldgen)
 
