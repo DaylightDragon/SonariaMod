@@ -2415,7 +2415,7 @@ Supersedes the radius/feature-size notes in 20.8:
   PROBE_OK. New temp tools: `AnchorPtsGen`, `AnchorFootprintPurity`, `AnchorLakeMap`, `AnchorLandmarkFit`,
   `OverlapProbe`, `FloatingFixProbe`, `FloatingSiteProbe`, `SeaCheck`.
 
-### 20.13 Anchor default 800, clean inner-sea anchors and full-size floating islands (latest)
+### 20.13 Anchor default 800, clean inner-sea anchors and full-size floating islands
 
 - **Default diameter 800:** `AnchorLayout.DEFAULT_RADIUS` 300 -> **400** (default circle diameter **800** blocks;
   min diameter 400 / radius 200 and max diameter 10000 / radius 5000 unchanged). `AnchorSonariaChunkGenerator.DEFAULT_RADIUS`,
@@ -2465,6 +2465,43 @@ Supersedes the radius/feature-size notes in 20.8:
   top favours MOSS/GRASS/PODZOL/coarse dirt. Smoke expectations regenerated dynamically: anchor second_floor_block is
   podzol (standalone grass_block) instead of stone/mossy cobble; dedicated-server smokes after the ring/greenery pass
   pass standalone 18/18, combined 19/19 and default anchor (radius400) 38/38 PROBE_OK with 0 errors.
+
+### 20.14 Thin organic clean-sea channel, smaller Redwoods and fitted capped Volcano (latest)
+
+- **Thin clean-sea channel (`Kind.SEA_CHANNEL`):** 11 canonical polyline nodes
+  `(-340,-560),(-235,-465),(-195,-380),(-180,-280),(-200,-190),(-235,-115),(-300,-70),(-400,-40),(-520,-30),(-620,-40),(-690,80)`
+  connect the central/upper clean-sea bay around Swamp's east/south side to the left sea at the
+  Volcano/Redwoods border (the sketch's "no water here" zone). They are **not** Voronoi sites:
+  `AnchorLayout.channelWeight()` adds an explicit smooth strait tube used by `biomeIndexAt`
+  (`>= OCEAN_BIOME_MIN_WEIGHT` -> `sea`), `fillWeights` (`out[6]` max with the channel weight, land groups
+  multiplied by `1-channelW`), and `borderDistance` (conservative widest-shoreline clearance).
+  Nominal half-width `SEA_CHANNEL_HALF_WIDTH=36` canonical (14.4 blocks at radius400), multiplied by a
+  multi-octave width factor `0.48..1.48` (half-width clamped at >=12 canonical) plus a 5-octave ragged shoreline
+  (canonical amplitudes 7/4.8/3.2/2/1.2, scaled with radius). The strait therefore alternates narrow 10-15-block
+  passages and wider 25-35-block pools instead of a constant-width ruler strip. `ChannelProbe2` walks the whole
+  polyline: 427/427 samples are `sea` with water level 62 (`ChannelWaterProbe`: 379/379 level 62); narrow core
+  cross-sections are 12-26 blocks, junction ends merge into the clean-sea bays. No floating islands spawn in `sea`.
+- **Smaller Redwoods:** `BIAS_REDWOODS` `-3000 -> -22000` trims the oversized lower-center forest while keeping all
+  four Redwoods sites and landmarks. Seed16 radius400 shares after channel + bias: sea 23.61% incl outer ocean
+  (inner clean sea ~9.9%; `AnchorCleanSeaProbe` 9.4-10.5% across 8 seeds), arch 10.43, volcano 3.86, floating 1.63,
+  flower 9.04, layered 3.54, mountains 2.62, plains 10.74, redwoods 16.01 (was 18.55), swamp 5.75, tundra 12.76.
+- **Volcano fills its anchor biome; fits only shrink:** Volcano now joins `refineForcedCenter`. Anchor-world forced
+  volcanoes fit `radius = min(fullRadius(84..110), avail/1.12)` with height and craterDepth scaled by the same
+  ratio, so the cone fills the available biome in compact worlds but never exceeds the natural all-biomes size
+  in large ones. Seed16 radius400 volcano center `(-318.9,-16.0)`, rimTop 112, radius 35 -> 42; radius1000 radius
+  84; radius2000 radius 94 (capped at natural 84..110, never 500). Other anchor fits are capped at natural full
+  scale: Mountains `scale <= scaleRoll*(0.92+0.20*rugged)` (was up to 2.6), Layered `radius <= 108` (was 120),
+  Flower `targetScale <= 2.16` (was 2.30). The default radius400 largest-fit choices are unchanged (seed16 flower
+  scale1.12, layered radius45.0, mountain reach34.6).
+- **Verification:** `AnchorRadiusProbe` 8 seeds x radius400/200 all 15/15; `AnchorFootprintPurity`
+  seed16/504/777 radius400 purity 1.000 (seed16: M centre `(181,2,-100.0)` avail34.9 reach34.6 top135; L centre
+  `(225,0,-211.8)` avail45.9 radius45.0 levels5 step8 top124; F centre `(228.6,176.9)` avail75.4 scale1.12
+  reach90.8 top101); `FlowerCheck 16 400`: second-floor ring 752 cols, 752/752 reachable, 106 stair states.
+  Dedicated-server default anchor smoke regenerated (`AnchorPtsGen` + `FlowerSmokeFind anchor 16 400`):
+  20 base checks + 18 flower checks = 38/38 `PROBE_OK`, 0 errors/warnings. Temp probes: `ChannelProbe2`,
+  `ChannelWaterProbe`, `ChannelWidthStats`, `AnchorLandmarkProbe`, `VolcanoFitScan`, `FloatingAnchorProbe`,
+  `LakeDiag`. (`AnchorRadiusProbe` floating match distance updated 30 -> 40 because `forcedAnchorCenter` shifts the
+  seed16 cluster 32 blocks to a wider sea spot.)
 
 ## 21. Change history highlights (worldgen)
 

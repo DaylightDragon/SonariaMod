@@ -307,7 +307,7 @@ public final class LayeredPlateauField {
         double[] factors = {1.05, 0.98, 0.91, 0.84, 0.77, 0.70, 0.63, 0.56, 0.50, 0.44, 0.39, 0.34, 0.30, 0.26, 0.22};
         PlateauSite smallest = null;
         for (int attempt = 0; attempt < factors.length; attempt++) {
-            double radius = Math.max(7.0, Math.min(120.0, avail * factors[attempt]));
+            double radius = Math.max(7.0, Math.min(108.0, avail * factors[attempt]));
             SiteRandom rng = new SiteRandom(mix(baseSeed, 0x51A7E5L + attempt * 0x9E3779B9L, 0L, 0L));
             double aspect = 0.66 + rng.nextDouble() * 0.62;
             double yaw = rng.nextDouble() * Math.PI;

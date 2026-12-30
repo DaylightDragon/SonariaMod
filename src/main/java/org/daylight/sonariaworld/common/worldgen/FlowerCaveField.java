@@ -574,7 +574,8 @@ public final class FlowerCaveField {
                 // Fit one large Flower Cave complex into the available anchor biome space (footprint radius is
                 // roughly 61 blocks per unit scale). Huge non-anchor biomes keep the normal x2 natural scale.
                 double avail = anchor != null ? anchor.fitRadius(forced[0], forced[1]) : 70.0;
-                double targetScale = Math.max(0.55, Math.min(2.30, avail * 0.94 / 61.0));
+                double naturalMaxScale = 2.0 * 1.08;
+                double targetScale = Math.max(0.55, Math.min(naturalMaxScale, avail * 0.94 / 61.0));
                 scale = targetScale * (0.96 + rng.nextDouble() * 0.06);
             } else {
                 scale = 2.0 * Math.max(rawFeatureScale, 0.76) * (0.94 + rng.nextDouble() * 0.14);

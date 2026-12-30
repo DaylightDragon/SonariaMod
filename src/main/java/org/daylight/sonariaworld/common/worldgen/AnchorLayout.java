@@ -15,7 +15,7 @@ import java.util.Set;
 public final class AnchorLayout {
     public enum Kind {
         ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, FLOWER_CAVE,
-        FLOWER_CAVE_EXTRA, LAYERED_EXTRA, MOUNTAINS_EXTRA, SEA
+        FLOWER_CAVE_EXTRA, LAYERED_EXTRA, MOUNTAINS_EXTRA, SEA, SEA_CHANNEL
     }
 
     /** Canonical layout radius; biome target coordinates are defined in this radius-1000 space. */
@@ -77,6 +77,20 @@ public final class AnchorLayout {
         {Kind.SEA, -370.0, -500.0},
         // Central clean-sea gulf south-west of the Floating Islands pocket (sea biome only, no islands).
         {Kind.SEA, 150.0, -260.0},
+        // Narrow clean-sea channel polyline from the Plains/clean-sea border down around Swamp's east/south
+        // side toward Volcano/Redwoods (the reference sketch's "no water at all here" zone). These points are
+        // polyline nodes of an explicit SEA_CHANNEL tube, not Voronoi sites; see channelWeight().
+        {Kind.SEA_CHANNEL, -340.0, -560.0},
+        {Kind.SEA_CHANNEL, -235.0, -465.0},
+        {Kind.SEA_CHANNEL, -195.0, -380.0},
+        {Kind.SEA_CHANNEL, -180.0, -280.0},
+        {Kind.SEA_CHANNEL, -200.0, -190.0},
+        {Kind.SEA_CHANNEL, -235.0, -115.0},
+        {Kind.SEA_CHANNEL, -300.0, -70.0},
+        {Kind.SEA_CHANNEL, -400.0, -40.0},
+        {Kind.SEA_CHANNEL, -520.0, -30.0},
+        {Kind.SEA_CHANNEL, -620.0, -40.0},
+        {Kind.SEA_CHANNEL, -690.0, 80.0},
         // Left: Swamp and far-left Volcano.
         {Kind.SWAMP, -540.0, -250.0},
         {Kind.SWAMP, -390.0, -350.0},
@@ -117,12 +131,14 @@ public final class AnchorLayout {
     private static final double BIAS_LAYERED = 34000.0;
     private static final double BIAS_MOUNTAINS = 24000.0;
     private static final double BIAS_PLAINS = 0.0;
-    private static final double BIAS_REDWOODS = -3000.0;
+    private static final double BIAS_REDWOODS = -22000.0;
     private static final double BIAS_SWAMP = 0.0;
     private static final double BIAS_TUNDRA = 0.0;
     private static final double BIAS_FLOWER = 10000.0;
     private static final double BIAS_FLOWER_EXTRA = 3000.0;
     private static final double BIAS_SEA = 8000.0;
+    private static final double SEA_CHANNEL_HALF_WIDTH = 36.0;
+    private static final double SEA_CHANNEL_FADE = 0.58;
     private static final double LAKE_PROTECT_BIAS = 19000.0;
 
     private static double biasForKind(Kind kind) {
@@ -139,6 +155,7 @@ public final class AnchorLayout {
             case FLOWER_CAVE -> BIAS_FLOWER;
             case FLOWER_CAVE_EXTRA -> BIAS_FLOWER_EXTRA;
             case SEA -> BIAS_SEA;
+            case SEA_CHANNEL -> 0.0;
         };
     }
 
@@ -161,6 +178,8 @@ public final class AnchorLayout {
     private final double[][] pairLen;
     private final ArchDesertField.SeedNoise noise;
     private final LakeAnchor[] lakes;
+    private final double[] channelX;
+    private final double[] channelZ;
     private final double[] riverX;
     private final double[] riverZ;
     private final double[][] plainsStructures;
@@ -170,7 +189,8 @@ public final class AnchorLayout {
     private long[][] forcedCellZ;
 
     private AnchorLayout(long seed, double radius, int n, double[] cx, double[] cz, int[] owner, int[] group,
-                         double[] bias, LakeAnchor[] lakes, double[] riverX, double[] riverZ, double[][] plainsStructures,
+                         double[] bias, LakeAnchor[] lakes, double[] channelX, double[] channelZ,
+                         double[] riverX, double[] riverZ, double[][] plainsStructures,
                          double[][] forcedX, double[][] forcedZ, long[][] forcedCellX, long[][] forcedCellZ) {
         this.seed = seed;
         this.radius = radius;
@@ -189,6 +209,8 @@ public final class AnchorLayout {
         }
         this.noise = new ArchDesertField.SeedNoise(seed ^ WARP_SALT);
         this.lakes = lakes;
+        this.channelX = channelX;
+        this.channelZ = channelZ;
         this.riverX = riverX;
         this.riverZ = riverZ;
         this.plainsStructures = plainsStructures;
@@ -243,6 +265,7 @@ public final class AnchorLayout {
         List<Integer> forceMaskList = new ArrayList<>();
         List<Double> biasList = new ArrayList<>();
         List<double[]> centers = new ArrayList<>();
+        List<double[]> channelList = new ArrayList<>();
         Random jitter = new Random(seed ^ JITTER_SALT);
         for (Object[] def : BASE_SITES) {
             Kind kind = (Kind) def[0];
@@ -255,6 +278,10 @@ public final class AnchorLayout {
             }
             double x = (Double) def[1] * s + jx;
             double z = (Double) def[2] * s + jz;
+            if (kind == Kind.SEA_CHANNEL) {
+                channelList.add(new double[]{x, z});
+                continue;
+            }
             centers.add(new double[]{x, z});
             int g = BiomeBorderField.groupForOwner(index);
             ownerList.add(new int[]{index, g});
@@ -311,10 +338,16 @@ public final class AnchorLayout {
             plainsStructures[i][1] = b[1] * s + (featureRng.nextDouble() * 2.0 - 1.0) * SITE_JITTER * s;
         }
 
+        double[] channelX = new double[channelList.size()];
+        double[] channelZ = new double[channelList.size()];
+        for (int i = 0; i < channelList.size(); i++) {
+            channelX[i] = channelList.get(i)[0];
+            channelZ[i] = channelList.get(i)[1];
+        }
         // Build the layout first so constrained anchor landmarks can refine their centres to the largest
         // inscribed circle inside their biome region and size themselves to the available space.
-        AnchorLayout layout = new AnchorLayout(seed, radius, n, cx, cz, owner, group, bias, lakes, riverX, riverZ,
-            plainsStructures, new double[FORCED_KIND_COUNT][], new double[FORCED_KIND_COUNT][],
+        AnchorLayout layout = new AnchorLayout(seed, radius, n, cx, cz, owner, group, bias, lakes,
+            channelX, channelZ, riverX, riverZ, plainsStructures, new double[FORCED_KIND_COUNT][], new double[FORCED_KIND_COUNT][],
             new long[FORCED_KIND_COUNT][], new long[FORCED_KIND_COUNT][]);
 
         // Pre-assign one unique feature-grid cell to every forced anchor. At default radius every anchor already
@@ -329,9 +362,9 @@ public final class AnchorLayout {
             if (kind >= 0) {
                 double fx = cx[i];
                 double fz = cz[i];
-                if (kind == 0 || kind == 2 || kind == 6) {
-                    // Mountains, Layered Plateau and Flower Cave: one large landmark fitted into the available
-                    // biome space of the constrained circular world.
+                if (kind == 0 || kind == 1 || kind == 2 || kind == 6) {
+                    // Mountains, Volcano, Layered Plateau and Flower Cave: one large landmark fitted into the
+                    // available biome space of the constrained circular world.
                     double[] fitted = layout.refineForcedCenter(owner[i], fx, fz);
                     fx = fitted[0];
                     fz = fitted[1];
@@ -582,7 +615,7 @@ public final class AnchorLayout {
             case SWAMP -> BiomeBorderField.swampIndex();
             case TUNDRA -> BiomeBorderField.tundraIndex();
             case FLOWER_CAVE, FLOWER_CAVE_EXTRA -> BiomeBorderField.flowerCaveIndex();
-            case SEA -> BiomeBorderField.seaIndex();
+            case SEA, SEA_CHANNEL -> BiomeBorderField.seaIndex();
         };
     }
 
@@ -747,6 +780,67 @@ public final class AnchorLayout {
         return best < 0 ? -1 : this.owner[best];
     }
 
+    /** Shortest distance from (x,z) to the SEA_CHANNEL polyline in physical blocks. */
+    private double channelDistance(double x, double z) {
+        int count = this.channelX.length;
+        if (count == 0) {
+            return Double.MAX_VALUE;
+        }
+        if (count == 1) {
+            return Math.hypot(x - this.channelX[0], z - this.channelZ[0]);
+        }
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i + 1 < count; i++) {
+            double ax = this.channelX[i];
+            double az = this.channelZ[i];
+            double bx = this.channelX[i + 1];
+            double bz = this.channelZ[i + 1];
+            double vx = bx - ax;
+            double vz = bz - az;
+            double len2 = vx * vx + vz * vz;
+            double t = len2 < 1.0e-9 ? 0.0 : ((x - ax) * vx + (z - az) * vz) / len2;
+            t = Math.max(0.0, Math.min(1.0, t));
+            double d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+            if (d < best) {
+                best = d;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Smooth clean-sea weight of the narrow channel tube at (x,z): 1 in the core, fading smoothly to 0 at its
+     * edge. Width varies slowly along the strait and the shoreline uses multi-octave noise matching the ragged
+     * anchor biome borders, so it reads as an organic strait rather than a constant-width ruler strip.
+     */
+    private double channelWeight(double x, double z) {
+        if (this.channelX.length == 0) {
+            return 0.0;
+        }
+        double cx = x / this.scale;
+        double cz = z / this.scale;
+        // Width variation along the channel: alternating narrow straits and wider pools (48%..148% of the
+        // nominal half-width) keep it organic and thin overall.
+        double widthNoise = 0.82 + 1.15 * this.noise.noise2(cx * 0.030 + 4.7, cz * 0.030 - 8.1)
+            + 0.55 * this.noise.noise2(cx * 0.080 - 2.4, cz * 0.080 + 5.6)
+            + 0.25 * this.noise.noise2(cx * 0.190 + 9.3, cz * 0.190 - 1.2);
+        double widthFactor = Math.max(0.48, Math.min(1.48, widthNoise));
+        // Ragged shoreline: multi-octave lobes and notches matching the anchor biome border style. Noise is added
+        // to the half-width in canonical space, clamped so the strait never pinches shut.
+        double edgeCanonical = 7.0 * this.noise.noise2(cx * 0.024 + 11.3, cz * 0.024 - 4.7)
+            + 4.8 * this.noise.noise2(cx * 0.055 - 3.1, cz * 0.055 + 8.2)
+            + 3.2 * this.noise.noise2(cx * 0.12 + 7.4, cz * 0.12 - 2.9)
+            + 2.0 * this.noise.noise2(cx * 0.27 - 5.6, cz * 0.27 + 6.3)
+            + 1.2 * this.noise.noise2(cx * 0.58 + 1.8, cz * 0.58 - 8.8);
+        double half = Math.max(12.0, SEA_CHANNEL_HALF_WIDTH * widthFactor + edgeCanonical) * this.scale;
+        double d = channelDistance(x, z);
+        if (d >= half) {
+            return 0.0;
+        }
+        double t = Math.max(0.0, Math.min(1.0, (half - d) / (half * SEA_CHANNEL_FADE)));
+        return t * t * (3.0 - 2.0 * t);
+    }
+
     /** Full/smooth (fine=true) or chunk-route low-frequency (fine=false) anchor biome at a world column. */
     public int biomeIndexAt(double x, double z, boolean fine) {
         if (this.n == 0) {
@@ -757,6 +851,9 @@ public final class AnchorLayout {
         double coastR = outerCoastRadius(x, z);
         if (r >= coastR) {
             return sea >= 0 ? sea : this.owner[0];
+        }
+        if (sea >= 0 && this.channelWeight(x, z) >= BiomeBorderField.OCEAN_BIOME_MIN_WEIGHT) {
+            return sea;
         }
         double[] wp = new double[2];
         warp(x, z, fine, wp);
@@ -802,6 +899,7 @@ public final class AnchorLayout {
             }
             return;
         }
+        double channelW = this.channelWeight(x, z);
         double[] wp = new double[2];
         warp(x, z, false, wp);
         double[] d1 = new double[1];
@@ -814,15 +912,18 @@ public final class AnchorLayout {
         if (group == 6) {
             double w = Math.max(innerOceanWeight(margin), outerW);
             if (out.length > 6) {
-                out[6] = w;
+                out[6] = Math.max(w, channelW);
             }
             return;
         }
         if (out.length > 6 && outerW > 0.0) {
             out[6] = outerW;
         }
+        if (channelW > 0.0 && out.length > 6) {
+            out[6] = Math.max(out[6], channelW);
+        }
         if (group >= 0 && group < out.length) {
-            out[group] = landWeight(margin) * (1.0 - outerW);
+            out[group] = landWeight(margin) * (1.0 - outerW) * (1.0 - channelW);
         }
     }
 
@@ -849,7 +950,16 @@ public final class AnchorLayout {
             return 0.0;
         }
         double margin = ownerMargin(first, wp[0], wp[1], d1[0]);
-        return Math.max(0.0, Math.min(margin, outerDist));
+        double best = Math.min(margin, outerDist);
+        if (this.channelX.length > 0) {
+            // Conservative edge for clearance checks: account for the widest (1.48x) noisy shoreline.
+            double channelEdge = channelDistance(x, z)
+                - (SEA_CHANNEL_HALF_WIDTH * 1.48 + 18.0) * this.scale;
+            if (channelEdge < best) {
+                best = Math.max(0.0, channelEdge);
+            }
+        }
+        return Math.max(0.0, best);
     }
 
     // ------------------------------------------------------------------------------------------

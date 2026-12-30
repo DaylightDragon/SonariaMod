@@ -2025,15 +2025,34 @@ public final class VolcanoField {
                 return null;
             }
         }
-        double featureScale = AnchorLayout.featureScale();
-        double radius = (84.0 + rng.nextDouble() * 26.0) * featureScale;
+        double radiusRoll = rng.nextDouble();
         double aspect = 0.88 + rng.nextDouble() * 0.24;
         double angle = rng.nextDouble() * Math.PI;
-        double height = (64.0 + rng.nextDouble() * 28.0) * featureScale;
+        double heightRoll = rng.nextDouble();
         double craterR = 0.19 + rng.nextDouble() * 0.05;
         double rimW = 0.05 + rng.nextDouble() * 0.03;
-        double craterDepth = (12.0 + rng.nextDouble() * 4.0) * featureScale;
+        double craterDepthRoll = rng.nextDouble();
         double hollowR = 0.62 + rng.nextDouble() * 0.08;
+        double featureScale = AnchorLayout.featureScale();
+        double fullRadius = 84.0 + radiusRoll * 26.0;
+        double fullHeight = 64.0 + heightRoll * 28.0;
+        double fullCraterDepth = 12.0 + craterDepthRoll * 4.0;
+        double radius;
+        double height;
+        double craterDepth;
+        if (forced != null && BiomeBorderField.isAnchorWorld() && anchor != null) {
+            // Anchor World: fill the available volcano biome while shrinking only as much as needed for the
+            // footprint to stay inside it; never grow beyond the natural all-biomes cone size in large worlds.
+            double avail = Math.max(10.0, anchor.fitRadius(centerX, centerZ));
+            radius = Math.min(fullRadius, avail / 1.12);
+            double sizeFactor = radius / fullRadius;
+            height = fullHeight * sizeFactor;
+            craterDepth = fullCraterDepth * sizeFactor;
+        } else {
+            radius = fullRadius * featureScale;
+            height = fullHeight * featureScale;
+            craterDepth = fullCraterDepth * featureScale;
+        }
         return new VolcanoSite(cellX, cellZ, centerX, centerZ, radius, aspect, Math.cos(angle),
             Math.sin(angle), height, craterR, craterR + rimW, craterDepth, hollowR, rng);
     }

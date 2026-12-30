@@ -351,7 +351,10 @@ public final class MountainsField {
             // Draw the same leading shape rolls as the natural path; only the base scale is fitted externally.
             double scaleRoll = 0.92 + rng.nextDouble() * 0.42;
             int type = rng.nextInt(4);
-            double scale = avail * factor / 70.0 * scaleRoll * (0.92 + 0.20 * rugged);
+            double naturalScale = scaleRoll * (0.92 + 0.20 * rugged);
+            // Fit only shrinks: fill the available anchor biome up to, but never beyond, the natural full-size
+            // all-biomes massif scale (large circular worlds keep normal mountain sizes).
+            double scale = Math.min(naturalScale, avail * factor / 70.0 * scaleRoll * (0.92 + 0.20 * rugged));
             scale = Math.max(0.08, Math.min(2.6, scale));
             Builder fb = new Builder(cx, cz, baseH, scale, rng);
             switch (type) {
