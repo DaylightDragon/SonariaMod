@@ -75,8 +75,6 @@ public final class AnchorLayout {
         {Kind.SEA, -400.0, -650.0},
         {Kind.SEA, -590.0, -520.0},
         {Kind.SEA, -370.0, -500.0},
-        // Central clean-sea gulf south-west of the Floating Islands pocket (sea biome only, no islands).
-        {Kind.SEA, 150.0, -260.0},
         // Narrow clean-sea channel polyline from the Plains/clean-sea border down around Swamp's east/south
         // side toward Volcano/Redwoods (the reference sketch's "no water at all here" zone). These points are
         // polyline nodes of an explicit SEA_CHANNEL tube, not Voronoi sites; see channelWeight().
@@ -127,9 +125,9 @@ public final class AnchorLayout {
     // deformed Voronoi borders (no extra sites/fragments). Anchored constrained biomes get room for one large landmark.
     private static final double BIAS_ARCH = -9000.0;
     private static final double BIAS_VOLCANO = 0.0;
-    private static final double BIAS_FLOATING = 9000.0;
+    private static final double BIAS_FLOATING = -3000.0;
     private static final double BIAS_LAYERED = 34000.0;
-    private static final double BIAS_MOUNTAINS = 24000.0;
+    private static final double BIAS_MOUNTAINS = 16000.0;
     private static final double BIAS_PLAINS = 0.0;
     private static final double BIAS_REDWOODS = -22000.0;
     private static final double BIAS_SWAMP = 0.0;

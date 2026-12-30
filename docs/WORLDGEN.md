@@ -2466,7 +2466,7 @@ Supersedes the radius/feature-size notes in 20.8:
   podzol (standalone grass_block) instead of stone/mossy cobble; dedicated-server smokes after the ring/greenery pass
   pass standalone 18/18, combined 19/19 and default anchor (radius400) 38/38 PROBE_OK with 0 errors.
 
-### 20.14 Long organic clean-sea strait, smaller Redwoods and fitted capped Volcano (latest)
+### 20.14 Long organic clean-sea strait, smaller Redwoods and fitted capped Volcano
 
 - **Long clean-sea strait (`Kind.SEA_CHANNEL`):** 11 canonical polyline nodes
   `(-340,-560),(-235,-465),(-195,-380),(-180,-280),(-200,-190),(-235,-115),(-300,-70),(-400,-40),(-520,-30),(-620,-40),(-690,80)`
@@ -2504,6 +2504,35 @@ Supersedes the radius/feature-size notes in 20.8:
   `ChannelWaterProbe`, `ChannelWidthStats`, `AnchorLandmarkProbe`, `VolcanoFitScan`, `FloatingAnchorProbe`,
   `LakeDiag`. (`AnchorRadiusProbe` floating match distance updated 30 -> 40 because `forcedAnchorCenter` shifts the
   seed16 cluster 32 blocks to a wider sea spot.)
+
+### 20.15 Remove central clean-sea anchor, compact floating pocket and revive dried rivers (latest)
+
+- **Central clean-sea anchor removed:** deleted `{Kind.SEA, 150.0, -260.0}` (the gulf left/below Floating Islands in
+  the reference sketch); the former central bay is now land (Plains/Arch/Mountains depending on seed) and `sea` is
+  only the upper-left inlet + the long organic strait around Swamp. Because the gulf previously helped keep the
+  Floating pocket open, the power-diagram biases were retuned: `BIAS_FLOATING 9000 -> -3000` and
+  `BIAS_MOUNTAINS 24000 -> 16000` (keeping the pocket compact around its own anchor without Mountains swallowing
+  it at small radii). Seed16 radius400 shares: sea 20.75% incl outer ocean (inner clean sea ~7.0%, 6.8-7.6% across
+  8 seeds), arch 11.98, volcano 3.64, floating 2.28, flower 8.72, layered 3.73, mountains 2.24, plains 11.93,
+  redwoods 16.71, swamp 5.27, tundra 12.76. Floating anchor islands stay full-size: seed16/12345/99 r400 main
+  top radius 13.8/15.1/11.2, and `AnchorRadiusProbe` 8 seeds x r400/r200 all 15/15 (including the previously tiny
+  seed99/42 r200 pockets); `AnchorFootprintPurity` 16/504/777 r400 purity 1.000; `ChannelProbe2` still 427/427 sea
+  with level 62, `ChannelWaterProbe` 379/379 level 62.
+- **Dried special river fixed (`AnchorWaterPlan` + `AnchorFeatureCarver`):** the guaranteed central river was
+  carved as a dry gravel/sand bed because sample spacing (4 blocks) exceeded the scaled channel half-width
+  (`(2.7 +/- 0.9) * 0.4 = 0.7-1.4` blocks at r400), and `carveRiver` measured distance to the nearest discrete
+  sample point rather than the polyline, leaving almost no `dist < half` water columns. Fixes: `RIVER_SPACING`
+  4 -> 2; width `(3.4 + 0.65 sin + 0.40 sin) * clamp(layout.scale(), 0.85, 1.5)` (physical half-width ~2.0-3.8
+  blocks at r400, ~4-7.5 block wide channel); `carveRiver` now uses continuous segment projection with interpolated
+  `waterY` and `halfWidth` for every column, so the channel is unbroken through bends and chunks.
+- **Verification:** dedicated-server seed16 r400 anchor world probe (`RiverPointGen` + mcfunction checks): 12/12
+  land samples along the special river (Plains/Redwoods/Tundra, y62-79) are `minecraft:water`; natural shared
+  `RiverField` channels 3/4 water at sampled points (the single dry probe `(-80,-264)` is inside the protected forced
+  Plains mega-rock footprint, `PlainsField.protectedColumn=true`, not a river bug). Default anchor smoke regenerated
+  (`AnchorPtsGen` + `FlowerSmokeFind anchor 16 400`): 20 base + 18 flower = 38/38 `PROBE_OK`, 0 errors/warnings;
+  `FlowerCheck 16 400` second ring 816 cols / 816 reachable / 106 stair states. Temp probes: `RiverPointGen`,
+  `RiverProbe`, `DryNaturalProbe`, `FloatingAnchorProbe2`, `ChannelProbe2/ChannelWaterProbe`.
+  Existing worlds keep already-generated dry chunks; a new world (or ungenerated regions) is required to see the fix.
 
 ## 21. Change history highlights (worldgen)
 

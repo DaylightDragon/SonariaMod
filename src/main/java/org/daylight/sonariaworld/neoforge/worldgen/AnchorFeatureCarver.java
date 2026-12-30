@@ -219,26 +219,41 @@ public final class AnchorFeatureCarver {
                 if (z < river.minZ() || z > river.maxZ()) {
                     continue;
                 }
-                double bestD2 = Double.MAX_VALUE;
-                int bestI = -1;
-                for (int i = 0; i < n; i++) {
-                    double dx = x + 0.5 - xs[i];
-                    double dz = z + 0.5 - zs[i];
-                    double d = dx * dx + dz * dz;
-                    if (d < bestD2) {
-                        bestD2 = d;
-                        bestI = i;
-                    }
-                }
-                if (bestI < 0) {
+                if (n <= 0) {
                     continue;
                 }
+                double bestD2 = Double.MAX_VALUE;
+                double bestWater = wy[0];
+                double bestHalf = hw[0];
+                if (n == 1) {
+                    double dx = x + 0.5 - xs[0];
+                    double dz = z + 0.5 - zs[0];
+                    bestD2 = dx * dx + dz * dz;
+                } else {
+                    // Distance to the continuous polyline (not discrete samples) with interpolated width/water
+                    // level, so the channel is unbroken even at sharp bends and in compact worlds.
+                    for (int i = 0; i + 1 < n; i++) {
+                        double ax = xs[i], az = zs[i];
+                        double vx = xs[i + 1] - ax, vz = zs[i + 1] - az;
+                        double len2 = vx * vx + vz * vz;
+                        double t = len2 < 1.0e-9 ? 0.0 : ((x + 0.5 - ax) * vx + (z + 0.5 - az) * vz) / len2;
+                        t = Math.max(0.0, Math.min(1.0, t));
+                        double qx = ax + vx * t, qz = az + vz * t;
+                        double dx = x + 0.5 - qx, dz = z + 0.5 - qz;
+                        double d2 = dx * dx + dz * dz;
+                        if (d2 < bestD2) {
+                            bestD2 = d2;
+                            bestWater = wy[i] + (wy[i + 1] - wy[i]) * t;
+                            bestHalf = hw[i] + (hw[i + 1] - hw[i]) * t;
+                        }
+                    }
+                }
                 double dist = Math.sqrt(bestD2);
-                double half = hw[bestI];
+                double half = bestHalf;
                 if (dist >= half + 5.2) {
                     continue;
                 }
-                int centerWater = (int) Math.floor(wy[bestI]);
+                int centerWater = (int) Math.floor(bestWater);
                 if (FloatingIslandsField.combinedWaterLevel(seed, x, z) != Integer.MIN_VALUE) {
                     continue;
                 }

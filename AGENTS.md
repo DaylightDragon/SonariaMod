@@ -920,7 +920,7 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `AnchorRadiusProbe`, `FlowerCheck/Batch/SmokeFind/VoxelRender/Slices/AnchorArea/CombinedStats/RingProbe`, `OverlapProbe`,
   `FloatingFixProbe`, `FloatingPocketProbe`, `FloatingSizeProbe`, `AnchorCleanSeaProbe`, `SeaCheck`; reference
   images in temp `flower_refs` (never commit).
-- **Long organic clean-sea strait, smaller Redwoods, fitted/capped landmarks (latest, docs 20.14):**
+- **Long organic clean-sea strait, smaller Redwoods, fitted/capped landmarks (docs 20.14):**
   `AnchorLayout.Kind.SEA_CHANNEL` is an 11-node canonical polyline `(-340,-560),(-235,-465),(-195,-380),(-180,-280),(-200,-190),(-235,-115),(-300,-70),(-400,-40),(-520,-30),(-620,-40),(-690,80)` from the clean-sea bay
   around Swamp's east/south side to the left sea at Volcano/Redwoods; it is NOT a Voronoi site. `channelWeight()`
   adds the strait in `biomeIndexAt` (`>= OCEAN_BIOME_MIN_WEIGHT` -> sea), `fillWeights` (`out[6]` max,
@@ -939,5 +939,20 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `FlowerCheck 16 400` ring 752 cols/752 reachable/106 stair states; regenerated anchor smoke 20+18 = 38/38
   PROBE_OK, 0 errors. Temp probes `ChannelProbe2`, `ChannelWaterProbe`, `ChannelWidthStats`, `AnchorLandmarkProbe`,
   `VolcanoFitScan`, `FloatingAnchorProbe`, `LakeDiag`.
+- **No central sea anchor, compact floating pocket, revived rivers (latest, docs 20.15):**
+  Removed `{Kind.SEA, 150,-260}` (former central gulf left/below Floating now land: Plains/Arch/Mountains);
+  retuned `BIAS_FLOATING 9000 -> -3000`, `BIAS_MOUNTAINS 24000 -> 16000` to keep the compact Floating pocket and
+  avoid Mountains swallowing it at r200. Seed16 r400 shares: sea 20.75% (inner clean sea ~7.0%, 6.8-7.6% over 8
+  seeds), arch 11.98, volcano 3.64, floating 2.28, flower 8.72, layered 3.73, mountains 2.24, plains 11.93,
+  redwoods 16.71, swamp 5.27, tundra 12.76. Anchor floating main top radius 13.8/15.1/11.2 (seed16/12345/99);
+  `AnchorRadiusProbe` 8 seeds r400/r200 15/15 (all pass), `AnchorFootprintPurity` 16/504/777 r400 purity 1.000,
+  `ChannelProbe2` 427/427 sea level 62. Dried special river fixed: `AnchorWaterPlan.RIVER_SPACING` 4 -> 2,
+  width `(3.4+0.65sin+0.40sin)*clamp(scale,0.85,1.5)` (half ~2.0-3.8 blocks at r400), and
+  `AnchorFeatureCarver.carveRiver` uses continuous segment projection with interpolated `waterY`/`halfWidth`
+  instead of nearest sample points (old 4-block point spacing > 1.4-block half-width left the bed dry).
+  Dedicated-server probe: 12/12 land points along special river water; natural `RiverField` channels 3/4 water
+  (one dry point was inside protected forced Plains mega rock). Regenerated anchor smoke 20+18 = 38/38 PROBE_OK,
+  0 errors; `FlowerCheck 16 400` ring 816/816 reachable, 106 stair states. Temp probes `RiverPointGen`, `RiverProbe`,
+  `DryNaturalProbe`, `FloatingAnchorProbe2`. Existing worlds keep old dry chunks; create a new world.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.

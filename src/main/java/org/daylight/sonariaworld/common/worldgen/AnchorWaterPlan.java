@@ -4,7 +4,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Pure-Java analytic plan for the guaranteed anchored river (path samples + smoothed water levels). */
 public final class AnchorWaterPlan {
-    private static final int RIVER_SPACING = 4;
+    private static final int RIVER_SPACING = 2;
     private static final ConcurrentHashMap<RiverCacheKey, RiverPlan> RIVER_CACHE = new ConcurrentHashMap<>();
 
     private record RiverCacheKey(long seed, double radius) {
@@ -93,10 +93,12 @@ public final class AnchorWaterPlan {
         double[] waterY = new double[n];
         double[] halfW = new double[n];
         double minX = Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+        // River width scales with the circle size but keeps a readable minimum in compact 800-diameter worlds.
+        double widthScale = Math.max(0.85, Math.min(1.5, layout.scale()));
         for (int i = 0; i < n; i++) {
             waterY[i] = Math.max(FloatingIslandsField.WATER_Y, Math.floor(smooth[i]));
-            halfW[i] = (2.7 + 0.55 * Math.sin(i * 0.27 + layout.seed() * 0.001) + 0.35 * Math.sin(i * 0.11 + 1.7))
-                * layout.scale();
+            halfW[i] = (3.4 + 0.65 * Math.sin(i * 0.27 + layout.seed() * 0.001) + 0.40 * Math.sin(i * 0.11 + 1.7))
+                * widthScale;
             minX = Math.min(minX, xs[i]);
             maxX = Math.max(maxX, xs[i]);
             minZ = Math.min(minZ, zs[i]);
