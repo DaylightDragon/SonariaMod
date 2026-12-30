@@ -137,7 +137,7 @@ public final class AnchorLayout {
     private static final double BIAS_FLOWER = 10000.0;
     private static final double BIAS_FLOWER_EXTRA = 3000.0;
     private static final double BIAS_SEA = 8000.0;
-    private static final double SEA_CHANNEL_HALF_WIDTH = 36.0;
+    private static final double SEA_CHANNEL_HALF_WIDTH = 58.0;
     private static final double SEA_CHANNEL_FADE = 0.58;
     private static final double LAKE_PROTECT_BIAS = 19000.0;
 
@@ -809,35 +809,61 @@ public final class AnchorLayout {
     }
 
     /**
-     * Smooth clean-sea weight of the narrow channel tube at (x,z): 1 in the core, fading smoothly to 0 at its
-     * edge. Width varies slowly along the strait and the shoreline uses multi-octave noise matching the ragged
-     * anchor biome borders, so it reads as an organic strait rather than a constant-width ruler strip.
+     * Smooth clean-sea weight of the sea channel at (x,z): 1 in the core, fading smoothly to 0 at its edge.
+     * The channel is a long strait with distinctly varying width along its course (narrow passages alternating
+     * with broad bays) and a multi-octave ragged shoreline matching the anchor biome border style.
      */
     private double channelWeight(double x, double z) {
         if (this.channelX.length == 0) {
             return 0.0;
         }
-        double cx = x / this.scale;
-        double cz = z / this.scale;
-        // Width variation along the channel: alternating narrow straits and wider pools (48%..148% of the
-        // nominal half-width) keep it organic and thin overall.
-        double widthNoise = 0.82 + 1.15 * this.noise.noise2(cx * 0.030 + 4.7, cz * 0.030 - 8.1)
-            + 0.55 * this.noise.noise2(cx * 0.080 - 2.4, cz * 0.080 + 5.6)
-            + 0.25 * this.noise.noise2(cx * 0.190 + 9.3, cz * 0.190 - 1.2);
-        double widthFactor = Math.max(0.48, Math.min(1.48, widthNoise));
-        // Ragged shoreline: multi-octave lobes and notches matching the anchor biome border style. Noise is added
-        // to the half-width in canonical space, clamped so the strait never pinches shut.
-        double edgeCanonical = 7.0 * this.noise.noise2(cx * 0.024 + 11.3, cz * 0.024 - 4.7)
-            + 4.8 * this.noise.noise2(cx * 0.055 - 3.1, cz * 0.055 + 8.2)
-            + 3.2 * this.noise.noise2(cx * 0.12 + 7.4, cz * 0.12 - 2.9)
-            + 2.0 * this.noise.noise2(cx * 0.27 - 5.6, cz * 0.27 + 6.3)
-            + 1.2 * this.noise.noise2(cx * 0.58 + 1.8, cz * 0.58 - 8.8);
-        double half = Math.max(12.0, SEA_CHANNEL_HALF_WIDTH * widthFactor + edgeCanonical) * this.scale;
-        double d = channelDistance(x, z);
-        if (d >= half) {
+        // Distance to the polyline and arc-length position of the closest point (physical blocks).
+        double best = Double.MAX_VALUE;
+        double bestAlong = 0.0;
+        double alongAcc = 0.0;
+        for (int i = 0; i + 1 < this.channelX.length; i++) {
+            double ax = this.channelX[i];
+            double az = this.channelZ[i];
+            double bx = this.channelX[i + 1];
+            double bz = this.channelZ[i + 1];
+            double vx = bx - ax;
+            double vz = bz - az;
+            double len = Math.hypot(vx, vz);
+            if (len < 1.0e-9) {
+                continue;
+            }
+            double t = ((x - ax) * vx + (z - az) * vz) / (len * len);
+            t = Math.max(0.0, Math.min(1.0, t));
+            double d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+            if (d < best) {
+                best = d;
+                bestAlong = alongAcc + len * t;
+            }
+            alongAcc += len;
+        }
+        if (best == Double.MAX_VALUE) {
             return 0.0;
         }
-        double t = Math.max(0.0, Math.min(1.0, (half - d) / (half * SEA_CHANNEL_FADE)));
+        double cx = x / this.scale;
+        double cz = z / this.scale;
+        double along = bestAlong / this.scale;
+        // Width varies distinctly along the strait: narrow passages (~48%) alternate with broad bays (~178%).
+        double widthNoise = 0.98
+            + 0.54 * this.noise.noise2(along * 0.0125 + 3.7, 1.9)
+            + 0.30 * this.noise.noise2(along * 0.0310 - 5.2, 7.4)
+            + 0.16 * this.noise.noise2(along * 0.0820 + 8.6, 4.1);
+        double widthFactor = Math.max(0.48, Math.min(1.78, widthNoise));
+        // Ragged shoreline: large bays/peninsulas plus smaller notches, clamped so the strait never pinches shut.
+        double edgeCanonical = 11.0 * this.noise.noise2(cx * 0.022 + 11.3, cz * 0.022 - 4.7)
+            + 7.0 * this.noise.noise2(cx * 0.052 - 3.1, cz * 0.052 + 8.2)
+            + 4.5 * this.noise.noise2(cx * 0.115 + 7.4, cz * 0.115 - 2.9)
+            + 2.6 * this.noise.noise2(cx * 0.26 - 5.6, cz * 0.26 + 6.3)
+            + 1.4 * this.noise.noise2(cx * 0.56 + 1.8, cz * 0.56 - 8.8);
+        double half = Math.max(22.0, SEA_CHANNEL_HALF_WIDTH * widthFactor + edgeCanonical) * this.scale;
+        if (best >= half) {
+            return 0.0;
+        }
+        double t = Math.max(0.0, Math.min(1.0, (half - best) / (half * SEA_CHANNEL_FADE)));
         return t * t * (3.0 - 2.0 * t);
     }
 
@@ -952,9 +978,9 @@ public final class AnchorLayout {
         double margin = ownerMargin(first, wp[0], wp[1], d1[0]);
         double best = Math.min(margin, outerDist);
         if (this.channelX.length > 0) {
-            // Conservative edge for clearance checks: account for the widest (1.48x) noisy shoreline.
+            // Conservative edge for clearance checks: account for the widest (1.78x) noisy shoreline.
             double channelEdge = channelDistance(x, z)
-                - (SEA_CHANNEL_HALF_WIDTH * 1.48 + 18.0) * this.scale;
+                - (SEA_CHANNEL_HALF_WIDTH * 1.78 + 26.0) * this.scale;
             if (channelEdge < best) {
                 best = Math.max(0.0, channelEdge);
             }

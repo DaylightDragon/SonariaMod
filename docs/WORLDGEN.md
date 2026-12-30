@@ -2466,25 +2466,27 @@ Supersedes the radius/feature-size notes in 20.8:
   podzol (standalone grass_block) instead of stone/mossy cobble; dedicated-server smokes after the ring/greenery pass
   pass standalone 18/18, combined 19/19 and default anchor (radius400) 38/38 PROBE_OK with 0 errors.
 
-### 20.14 Thin organic clean-sea channel, smaller Redwoods and fitted capped Volcano (latest)
+### 20.14 Long organic clean-sea strait, smaller Redwoods and fitted capped Volcano (latest)
 
-- **Thin clean-sea channel (`Kind.SEA_CHANNEL`):** 11 canonical polyline nodes
+- **Long clean-sea strait (`Kind.SEA_CHANNEL`):** 11 canonical polyline nodes
   `(-340,-560),(-235,-465),(-195,-380),(-180,-280),(-200,-190),(-235,-115),(-300,-70),(-400,-40),(-520,-30),(-620,-40),(-690,80)`
   connect the central/upper clean-sea bay around Swamp's east/south side to the left sea at the
   Volcano/Redwoods border (the sketch's "no water here" zone). They are **not** Voronoi sites:
-  `AnchorLayout.channelWeight()` adds an explicit smooth strait tube used by `biomeIndexAt`
+  `AnchorLayout.channelWeight()` adds an explicit smooth sea strait used by `biomeIndexAt`
   (`>= OCEAN_BIOME_MIN_WEIGHT` -> `sea`), `fillWeights` (`out[6]` max with the channel weight, land groups
   multiplied by `1-channelW`), and `borderDistance` (conservative widest-shoreline clearance).
-  Nominal half-width `SEA_CHANNEL_HALF_WIDTH=36` canonical (14.4 blocks at radius400), multiplied by a
-  multi-octave width factor `0.48..1.48` (half-width clamped at >=12 canonical) plus a 5-octave ragged shoreline
-  (canonical amplitudes 7/4.8/3.2/2/1.2, scaled with radius). The strait therefore alternates narrow 10-15-block
-  passages and wider 25-35-block pools instead of a constant-width ruler strip. `ChannelProbe2` walks the whole
-  polyline: 427/427 samples are `sea` with water level 62 (`ChannelWaterProbe`: 379/379 level 62); narrow core
-  cross-sections are 12-26 blocks, junction ends merge into the clean-sea bays. No floating islands spawn in `sea`.
+  The nominal half-width is `SEA_CHANNEL_HALF_WIDTH=58` canonical (23.2 blocks at radius400). Width is driven by
+  the arc-length position along the polyline: a multi-octave 1D noise factor `0.48..1.78` alternates narrow
+  passages with broad bays, plus a 5-octave ragged 2D shoreline (canonical amplitudes 11/7/4.5/2.6/1.4, scaled with
+  radius), with a minimum half-width clamp of 22 canonical so the strait stays connected. `ChannelProbe2` walks
+  the whole polyline: 427/427 samples are `sea` with water level 62 (`ChannelWaterProbe`: 379/379 level 62);
+  cross-sections vary from ~25-block narrow passages to ~60-100-block bays/junction mouths (max 126 at the bay).
+  No floating islands spawn in `sea`.
 - **Smaller Redwoods:** `BIAS_REDWOODS` `-3000 -> -22000` trims the oversized lower-center forest while keeping all
-  four Redwoods sites and landmarks. Seed16 radius400 shares after channel + bias: sea 23.61% incl outer ocean
-  (inner clean sea ~9.9%; `AnchorCleanSeaProbe` 9.4-10.5% across 8 seeds), arch 10.43, volcano 3.86, floating 1.63,
-  flower 9.04, layered 3.54, mountains 2.62, plains 10.74, redwoods 16.01 (was 18.55), swamp 5.75, tundra 12.76.
+  four Redwoods sites and landmarks. Seed16 radius400 shares after channel + bias: sea 24.76% incl outer ocean
+  (inner clean sea ~11.0%; `AnchorCleanSeaProbe` 10.5-11.7% across 8 seeds, seaAll 23.5-26.2%), arch 10.43,
+  volcano 3.71, floating 1.63, flower 9.04, layered 3.54, mountains 2.62, plains 10.60, redwoods 15.81 (was 18.55),
+  swamp 5.08, tundra 12.76.
 - **Volcano fills its anchor biome; fits only shrink:** Volcano now joins `refineForcedCenter`. Anchor-world forced
   volcanoes fit `radius = min(fullRadius(84..110), avail/1.12)` with height and craterDepth scaled by the same
   ratio, so the cone fills the available biome in compact worlds but never exceeds the natural all-biomes size

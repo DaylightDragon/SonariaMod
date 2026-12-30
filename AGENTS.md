@@ -920,17 +920,18 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `AnchorRadiusProbe`, `FlowerCheck/Batch/SmokeFind/VoxelRender/Slices/AnchorArea/CombinedStats/RingProbe`, `OverlapProbe`,
   `FloatingFixProbe`, `FloatingPocketProbe`, `FloatingSizeProbe`, `AnchorCleanSeaProbe`, `SeaCheck`; reference
   images in temp `flower_refs` (never commit).
-- **Thin clean-sea channel, smaller Redwoods, fitted/capped landmarks (latest, docs 20.14):**
+- **Long organic clean-sea strait, smaller Redwoods, fitted/capped landmarks (latest, docs 20.14):**
   `AnchorLayout.Kind.SEA_CHANNEL` is an 11-node canonical polyline `(-340,-560),(-235,-465),(-195,-380),(-180,-280),(-200,-190),(-235,-115),(-300,-70),(-400,-40),(-520,-30),(-620,-40),(-690,80)` from the clean-sea bay
   around Swamp's east/south side to the left sea at Volcano/Redwoods; it is NOT a Voronoi site. `channelWeight()`
-  adds the strait tube in `biomeIndexAt` (`>= OCEAN_BIOME_MIN_WEIGHT` -> sea), `fillWeights` (`out[6]` max,
-  land weights * `1-channelW`), and conservative `borderDistance`. `SEA_CHANNEL_HALF_WIDTH=36` canonical (14.4 blocks
-  at r400), width factor `0.48..1.48` from multi-octave noise (half >=12 canonical) plus 5-octave ragged shoreline
-  (canonical 7/4.8/3.2/2/1.2 * scale) so wide/narrow pools alternate organically. `ChannelProbe2` full polyline
-  427/427 `sea`+water level 62, `ChannelWaterProbe` 379/379 level 62; core widths ~12-26 blocks. `BIAS_REDWOODS`
-  `-3000 -> -22000`; seed16 r400 shares: sea 23.61% (inner clean sea ~9.9%, 9.4-10.5% over 8 seeds), arch 10.43,
-  volcano 3.86, floating 1.63, flower 9.04, layered 3.54, mountains 2.62, plains 10.74, redwoods 16.01 (was 18.55),
-  swamp 5.75, tundra 12.76. Volcano joins `refineForcedCenter`; anchor forced volcano fits
+  adds the strait in `biomeIndexAt` (`>= OCEAN_BIOME_MIN_WEIGHT` -> sea), `fillWeights` (`out[6]` max,
+  land weights * `1-channelW`), and conservative `borderDistance`. `SEA_CHANNEL_HALF_WIDTH=58` canonical (23.2 blocks
+  at r400), width factor `0.48..1.78` driven by arc-length noise along the polyline (min half 22 canonical) plus
+  5-octave ragged shoreline (canonical 11/7/4.5/2.6/1.4 * scale) so narrow passages alternate with broad sea bays.
+  `ChannelProbe2` full polyline 427/427 `sea`+water level 62, `ChannelWaterProbe` 379/379 level 62; cross-sections
+  vary ~25-block passages to ~60-100-block bays (max 126). `BIAS_REDWOODS`
+  `-3000 -> -22000`; seed16 r400 shares: sea 24.76% (inner clean sea ~11.0%, 10.5-11.7% over 8 seeds), arch 10.43,
+  volcano 3.71, floating 1.63, flower 9.04, layered 3.54, mountains 2.62, plains 10.60, redwoods 15.81 (was 18.55),
+  swamp 5.08, tundra 12.76. Volcano joins `refineForcedCenter`; anchor forced volcano fits
   `radius=min(fullRadius(84..110), avail/1.12)` with height/craterDepth scaled (r400 seed16 center `(-318.9,-16)`,
   radius 35->42, rimTop 112; r1000 radius 84; r2000 radius 94 - capped natural size, never 500). Fit caps: Mountains
   `scale<=scaleRoll*(0.92+0.20*rugged)`, Layered radius `<=108`, Flower `targetScale<=2.16`. Verified:
