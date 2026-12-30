@@ -36,6 +36,7 @@ import org.daylight.sonariaworld.common.player.SpawnService;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
+import org.daylight.sonariaworld.common.worldgen.OasisField;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsField;
 import org.daylight.sonariaworld.common.worldgen.SwampField;
 import org.daylight.sonariaworld.common.worldgen.TundraField;
@@ -466,28 +467,23 @@ public final class SonariaCommands {
     private static int gotoArch(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
-        ArchDesertField field = new ArchDesertField(level.getSeed());
-        ArchDesertField.Formation site = field.nearestFormation(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
-        if (site == null) {
-            source.sendFailure(Component.literal("No rock formation found within " + cellRadius + " grid cells"));
-            return 0;
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator
+            ? AllModBiomesBiomeSource.REGION_BLOCKS : 0;
+        ArchDesertField field = new ArchDesertField(level.getSeed(), borderGrid, ArchDesertField.Style.MIXED);
+        ArchDesertField.Oasis oasis = field.nearestOasis(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        if (oasis == null) {
+            // Larger Oasis landmarks replace the central styles; fall back to the nearest one if no small basin is near.
+            return gotoOasis(source, cellRadius);
         }
-        // Stand off to the side of the main cup, looking at the whole sculpted formation.
-        double nx = -Math.sin(site.yaw);
-        double nz = Math.cos(site.yaw);
-        double distance = site.radiusV * 2.2 + 22.0;
-        double viewX = site.centerX + nx * distance;
-        double viewZ = site.centerZ + nz * distance;
-        int blockX = (int) Math.floor(viewX);
-        int blockZ = (int) Math.floor(viewZ);
-        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
-        double viewY = Math.max(topY + 1, ArchDesertField.SEA_LEVEL) + 0.5;
-        float yawToFormation = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
-        player.teleportTo(level, viewX, viewY, viewZ, java.util.Set.of(), yawToFormation, 8.0F, true);
+        double viewX = oasis.centerX + Math.max(oasis.radius, oasis.radius * oasis.aspect) * 1.8 + 4.0;
+        double viewZ = oasis.centerZ;
+        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yawToOasis = (float) Math.toDegrees(Math.atan2(oasis.centerZ - viewZ, oasis.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, topY + 1.0, viewZ, java.util.Set.of(), yawToOasis, 12.0F, true);
         source.sendSuccess(() -> Component.literal(String.format(
-            "Nearest formation [%s] at (%.0f, y~%.0f, %.0f), main cups=%d, size=%.0fx%.0f, height=%.0f. Teleported to a viewpoint (%.0f, %.0f).",
-            site.style, site.centerX, field.baseHeight((int) site.centerX, (int) site.centerZ), site.centerZ,
-            site.cupCount(), site.radiusU * 2.0, site.radiusV * 2.0, site.height, viewX, viewZ
+            "Nearest desert oasis pond at (%.0f, water y=%d, %.0f), pond radius=%.1f. Teleported to the shore.",
+            oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius
         )), false);
         return 1;
     }
@@ -590,31 +586,32 @@ public final class SonariaCommands {
     private static int gotoOasis(CommandSourceStack source, int cellRadius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = player(source);
         ServerLevel level = player.level();
-        ArchDesertField field = new ArchDesertField(level.getSeed());
-        ArchDesertField.Oasis oasis = field.nearestOasis(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
-        if (oasis == null) {
-            source.sendFailure(Component.literal("No oasis found within " + cellRadius + " grid cells"));
+        int borderGrid = level.getChunkSource().getGenerator() instanceof CombinedSonariaChunkGenerator ? 512 : 0;
+        OasisField.Site site;
+        if (level.getChunkSource().getGenerator() instanceof org.daylight.sonariaworld.neoforge.worldgen.OasisChunkGenerator
+            && borderGrid == 0) {
+            site = new OasisField(level.getSeed(), 0, true).siteAt(0, 0);
+        } else {
+            OasisField field = borderGrid > 0 ? OasisField.sharedField(level.getSeed(), borderGrid)
+                : new OasisField(level.getSeed(), 0);
+            site = field.nearestSite(player.getBlockX(), player.getBlockZ(), Math.max(0, cellRadius));
+        }
+        if (site == null) {
+            source.sendFailure(Component.literal("No Oasis landmark found within " + cellRadius + " grid cells"));
             return 0;
         }
-        double dirX = 1.0;
-        double dirZ = 0.0;
-        if (oasis.arch != null) {
-            // Look across the arch span so the rock bridge over the pond is clearly visible.
-            dirX = -oasis.arch.dirZ;
-            dirZ = oasis.arch.dirX;
-        }
-        double distance = Math.max(oasis.radius, oasis.radius * oasis.aspect) * 1.75 + 6.0;
-        double viewX = oasis.centerX + dirX * distance;
-        double viewZ = oasis.centerZ + dirZ * distance;
-        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(viewX), (int) Math.floor(viewZ));
-        float yawToOasis = (float) Math.toDegrees(Math.atan2(oasis.centerZ - viewZ, oasis.centerX - viewX)) - 90.0F;
-        player.teleportTo(level, viewX, topY + 1.0, viewZ, java.util.Set.of(), yawToOasis, 15.0F, true);
-        final String archInfo = oasis.arch == null ? "" : String.format(", %s span=%.0f",
-            oasis.arch.kind == ArchDesertField.OasisArch.Kind.ARCH ? "sandstone arch" : "noise-sheet rock spur",
-            oasis.arch.length);
+        double dirX = Math.cos(site.entryAngle);
+        double dirZ = Math.sin(site.entryAngle);
+        double distance = site.reach * 0.90;
+        double viewX = site.centerX + dirX * distance;
+        double viewZ = site.centerZ + dirZ * distance;
+        int topY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            (int) Math.floor(viewX), (int) Math.floor(viewZ));
+        float yawToOasis = (float) Math.toDegrees(Math.atan2(site.centerZ - viewZ, site.centerX - viewX)) - 90.0F;
+        player.teleportTo(level, viewX, topY + 1.0, viewZ, java.util.Set.of(), yawToOasis, 8.0F, true);
         source.sendSuccess(() -> Component.literal(String.format(
-            "Nearest oasis at (%.0f, water y=%d, %.0f), pond radius=%.1f%s. Teleported to the shore.",
-            oasis.centerX, (int) Math.floor(oasis.waterLevel), oasis.centerZ, oasis.radius, archInfo
+            "Oasis landmark at (%.0f, ground y=%d, %.0f), scale=%.2f, reach=%.0f, decks=%d. Teleported to the entrance view.",
+            site.centerX, site.groundY, site.centerZ, site.scale, site.reach, site.decks.length
         )), false);
         return 1;
     }

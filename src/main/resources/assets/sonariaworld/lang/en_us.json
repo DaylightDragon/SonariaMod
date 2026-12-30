@@ -30,5 +30,7 @@
   "sonariaworld.anchor_customize.value": "Diameter: %s blocks (radius %s)",
   "sonariaworld.anchor_customize.hint": "All biomes and anchored landmarks scale with the circle diameter. Default: 800 blocks.",
   "generator.sonariaworld.flower_cave": "Flower Cave",
-  "biome.sonariaworld.flower_cave": "Flower Cave"
+  "biome.sonariaworld.flower_cave": "Flower Cave",
+  "generator.sonariaworld.oasis": "Desert Oasis",
+  "biome.sonariaworld.oasis": "Desert Oasis"
 }

@@ -138,9 +138,10 @@ public final class AllModBiomesBiomeSource extends BiomeSource {
                     .filter(ref -> ref.key().identifier().getNamespace().equals(SonariaWorldCommon.MOD_ID))
                     .filter(ref -> {
                         String path = ref.key().identifier().getPath();
-                        return !path.equals("sea") && !path.equals("plains_grove") && !path.equals("plains_highlands")
-                    && !path.equals("redwoods_flat") && !path.equals("redwoods_highlands")
-                    && !path.equals("redwoods_forest");
+                        return !path.equals("sea") && !path.equals("oasis") && !path.equals("plains_grove")
+                            && !path.equals("plains_highlands")
+                            && !path.equals("redwoods_flat") && !path.equals("redwoods_highlands")
+                            && !path.equals("redwoods_forest");
                     })
                     .sorted(Comparator.comparing(ref -> ref.key().identifier().toString()))
                     .forEach(found::add);

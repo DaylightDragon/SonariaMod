@@ -1023,3 +1023,29 @@ Separate isolated test preset/biome/generator for layered sand-stone plateaus, i
   `mtn_anchor_new_zoom.png`, `mtn_nat_new.png`.
 - Density noise rule: for a fixed-scale noise, remap to [0,1], derive threshold from normal quantile
   (mean 0.50, sigma 0.11); density controls coverage/rarity, not feature scale.
+- **Desert family rework / Oasis landmark (latest, docs 20.22):** `ArchDesertField.Style` = `PLAIN` (clean dunes,
+  no oases/relief/cups/arches) / `MIXED` (small oasis ponds + low sandstone relief; cups and old `OasisArch` removed).
+  Anchor normal `arch_desert` desert and Anchor Layered Plateau lowlands use `PLAIN`; `all_biomes`/standalone general
+  desert use `MIXED`. New `OasisField` + `OasisChunkGenerator` (codec `oasis`, optional `single_site`) builds one huge
+  deterministic landmark: 6 ring towers (flared/expanding cone bodies + orange peaks + bulges), wide flat rounded deck
+  tables with thick sides (3-5 per multi-level tower), 3 outer rock pillars, 5 L1 ring arches + 3 L2 bridges + 3 long
+  outer hanging bridges at +28, blob-chain arch undersides, thick flared support columns, external spiral stairs on
+  A/B/D (stairwell clearance cuts through shelves guarantee all 15 decks reachable; `OasisProbe` 15/15 standalone &
+  anchor, max step 1, 0-1 floating single block), base arches, oval through-windows, noise-bite cut clusters, spring
+  pillar + waterfall shelf over a 2-lobe pond, flat grassy basin (`basinRadius=26*scale`) + sandy plaza
+  (`plazaRadius=62*scale`) + entry path/blend (`influenceRadius=max(reach+8s+..., plaza+10s)`), red/orange strata
+  palette (`structureStrata`), vanilla decor (pond palms via 6x6 grid, deck palms, sugar cane, lily pads, grass/fern/
+  flowers, hanging roots, sparse ochre froglight/shroomlight), waterfall water column `waterY+1..fallTopY`.
+  Placement: combined `SITE_CELL=640`, `SITE_CHANCE=0.30`, sites inside `arch_desert` only with full border/route/
+  ocean clearance; Anchor World ONE forced site reusing the old central lake-protect centre slot in `AnchorLayout`
+  (`FORCE_OASIS=128`, `refineForcedCenter`, scale `clamp((avail-4)/90,.36,1.04)`, purity 1.000 r400, zone radius
+  reach+7s) and `AnchorFeatureCarver` skips old lake slot 0; all other anchor centres/river/Ozero layout unchanged
+  (seed16 r400 smoke regressions 20/20 pass). `MIXED` oases/relief are suppressed around Oasis influence
+  (`OasisField.overlapsOasisInfluence`) so no sliced stubs; Combined routes Oasis footprint chunks (anchors:
+  `routePath=oasis`; all_biomes stays `arch_desert`), protects Oasis columns from shared rivers and skips them in
+  border surface override. New biome `sonariaworld:oasis` (filtered from all_biomes, resolved in AnchorBiomeSource
+  inside arch climate zone) + standalone preset `sonariaworld:oasis` (`single_site`, fixed biome, site (8,8)) in
+  `normal.json`; `/sonaria worldgen oasis` teleports to nearest giant Oasis, `arch` targets a small mixed oasis pond.
+  Smoke seed16: standalone 7/7, combined 7/7, anchors 20/20 PROBE_OK, 0 errors. Temp probes: `OasisVoxelRender`,
+  `OasisProbe`, `OasisAnchorCheck`, `OasisSmokeFind`, `OasisBoundaryProbe`, `OasisMatStats`, packs
+  `smoke_packs/oasis_{standalone,combined,anchor}`, runner `run_oasis_smoke.ps1`.

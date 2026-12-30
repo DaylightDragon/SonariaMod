@@ -15,7 +15,7 @@ import java.util.Set;
 public final class AnchorLayout {
     public enum Kind {
         ARCH, VOLCANO, FLOATING, LAYERED, MOUNTAINS, PLAINS, REDWOODS, SWAMP, TUNDRA, FLOWER_CAVE,
-        FLOWER_CAVE_EXTRA, LAYERED_EXTRA, MOUNTAINS_EXTRA, SEA, SEA_CHANNEL
+        FLOWER_CAVE_EXTRA, LAYERED_EXTRA, MOUNTAINS_EXTRA, SEA, SEA_CHANNEL, OASIS
     }
 
     /** Canonical layout radius; biome target coordinates are defined in this radius-1000 space. */
@@ -41,8 +41,10 @@ public final class AnchorLayout {
     private static final long FEATURE_SALT = 0x7E4A9D23L;
 
     // Guaranteed water landmarks (base targets, small per-seed jitter): {x, z, rx, rz}.
+    // Lake 0 (Arch Desert central water body) is replaced by the forced Oasis landmark: its old protect centre keeps
+    // the exact previous biome layout, while AnchorFeatureCarver only carves the Ozero lake (index 1).
     private static final double[][] BASE_LAKES = {
-        {470.0, 70.0, 44.0, 35.0},    // Arch Desert oasis lake
+        {470.0, 70.0, 44.0, 35.0},    // Arch Desert central spot (now Oasis instead of lake)
         {760.0, -270.0, 46.0, 36.0}   // Arch Desert east lake ("Ozero", reference map)
     };
 
@@ -153,14 +155,15 @@ public final class AnchorLayout {
             case FLOWER_CAVE_EXTRA -> BIAS_FLOWER_EXTRA;
             case SEA -> BIAS_SEA;
             case SEA_CHANNEL -> 0.0;
+            case OASIS -> LAKE_PROTECT_BIAS;
         };
     }
 
-    private static final int FORCED_KIND_COUNT = 7;
+    private static final int FORCED_KIND_COUNT = 8;
     private static final double[] FORCED_CELL_SIZES = {
         MountainsField.MASSIF_CELL, 380.0, LayeredPlateauField.PLATEAU_CELL,
         FloatingIslandsField.ISLAND_CELL, TundraField.RIDGE_CELL, PlainsField.MEGA_CELL,
-        FlowerCaveField.COMPLEX_CELL
+        FlowerCaveField.COMPLEX_CELL, OasisField.SITE_CELL
     };
 
     private final long seed;
@@ -298,10 +301,12 @@ public final class AnchorLayout {
         int lakeArchIndex = BiomeBorderField.archIndex();
         if (lakeArchIndex >= 0) {
             int lakeGroup = BiomeBorderField.groupForOwner(lakeArchIndex);
-            for (LakeAnchor lake : lakes) {
+            for (int i = 0; i < lakes.length; i++) {
+                LakeAnchor lake = lakes[i];
                 centers.add(new double[]{lake.x(), lake.z()});
                 ownerList.add(new int[]{lakeArchIndex, lakeGroup});
-                forceMaskList.add(0);
+                // The first (central) lake slot becomes the forced Oasis landmark; Ozero stays a protected lake.
+                forceMaskList.add(i == 0 ? FORCE_OASIS : 0);
                 biasList.add(LAKE_PROTECT_BIAS * s * s);
             }
         }
@@ -359,9 +364,9 @@ public final class AnchorLayout {
             if (kind >= 0) {
                 double fx = cx[i];
                 double fz = cz[i];
-                if (kind == 0 || kind == 1 || kind == 2 || kind == 6) {
-                    // Mountains, Volcano, Layered Plateau and Flower Cave: one large landmark fitted into the
-                    // available biome space of the constrained circular world.
+                if (kind == 0 || kind == 1 || kind == 2 || kind == 6 || kind == 7) {
+                    // Mountains, Volcano, Layered Plateau, Flower Cave and Oasis: one large landmark fitted
+                    // into the available biome space of the constrained circular world.
                     double[] fitted = layout.refineForcedCenter(owner[i], fx, fz);
                     fx = fitted[0];
                     fz = fitted[1];
@@ -639,6 +644,7 @@ public final class AnchorLayout {
             case TUNDRA -> BiomeBorderField.tundraIndex();
             case FLOWER_CAVE, FLOWER_CAVE_EXTRA -> BiomeBorderField.flowerCaveIndex();
             case SEA, SEA_CHANNEL -> BiomeBorderField.seaIndex();
+            case OASIS -> BiomeBorderField.archIndex();
         };
     }
 
@@ -650,6 +656,7 @@ public final class AnchorLayout {
             case FLOATING -> FORCE_FLOATING;
             case TUNDRA -> FORCE_TUNDRA;
             case FLOWER_CAVE -> FORCE_FLOWER_CAVE;
+            case OASIS -> FORCE_OASIS;
             default -> 0;
         };
     }
@@ -1037,6 +1044,7 @@ public final class AnchorLayout {
     public static final int FORCE_TUNDRA = 16;
     public static final int FORCE_PLAINS = 32;
     public static final int FORCE_FLOWER_CAVE = 64;
+    public static final int FORCE_OASIS = 128;
 
     private static int forcedKindIndex(int kindMask) {
         return switch (kindMask) {
@@ -1047,6 +1055,7 @@ public final class AnchorLayout {
             case FORCE_TUNDRA -> 4;
             case FORCE_PLAINS -> 5;
             case FORCE_FLOWER_CAVE -> 6;
+            case FORCE_OASIS -> 7;
             default -> -1;
         };
     }
@@ -1088,6 +1097,18 @@ public final class AnchorLayout {
 
     public double[] forcedFlowerCave(long cellSize, long cellX, long cellZ) {
         return forcedForCell(FORCE_FLOWER_CAVE, cellSize, cellX, cellZ);
+    }
+
+    public double[] forcedOasis(long cellX, long cellZ) {
+        return forcedForCell(FORCE_OASIS, OasisField.SITE_CELL, cellX, cellZ);
+    }
+
+    /** Coordinates of the single guaranteed anchor-world Oasis landmark, or {@code null} outside anchor worlds. */
+    public double[] forcedOasis() {
+        if (this.forcedX.length <= 7 || this.forcedX[7].length == 0) {
+            return null;
+        }
+        return new double[]{this.forcedX[7][0], this.forcedZ[7][0]};
     }
 
     /** Jittered anchor centers of a given owner kind, for diagnostics and forced feature probes. */

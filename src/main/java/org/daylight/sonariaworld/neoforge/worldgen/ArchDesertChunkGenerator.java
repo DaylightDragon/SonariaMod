@@ -31,6 +31,7 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.daylight.sonariaworld.common.worldgen.ArchDesertField;
 import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
 import org.daylight.sonariaworld.common.worldgen.LayeredPlateauField;
+import org.daylight.sonariaworld.common.worldgen.OasisField;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -60,6 +61,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     /** Lowland corridor kept free of large biome-specific formations along combined-world biome borders. */
     static final double BORDER_FORMATION_CLEARANCE = 12.0;
     private final int borderGrid;
+    private final ArchDesertField.Style style;
 
     private static BlockState[] createStates() {
         BlockState[] states = new BlockState[ArchDesertField.MATERIAL_COUNT];
@@ -84,12 +86,17 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     }
 
     public ArchDesertChunkGenerator(BiomeSource biomeSource) {
-        this(biomeSource, 0);
+        this(biomeSource, 0, ArchDesertField.Style.MIXED);
     }
 
     ArchDesertChunkGenerator(BiomeSource biomeSource, int borderGrid) {
+        this(biomeSource, borderGrid, ArchDesertField.Style.MIXED);
+    }
+
+    ArchDesertChunkGenerator(BiomeSource biomeSource, int borderGrid, ArchDesertField.Style style) {
         super(biomeSource);
         this.borderGrid = borderGrid;
+        this.style = style == null ? ArchDesertField.Style.MIXED : style;
     }
 
     @Override
@@ -109,7 +116,7 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     /** Picks a calm spawn origin (no arch in the 3x3 neighbourhood and no oasis in the spawn chunk area). */
     @Override
     public ChunkPos getOrigin(RandomState randomState) {
-        ArchDesertField field = new ArchDesertField(randomState.seed(), this.borderGrid);
+        ArchDesertField field = new ArchDesertField(randomState.seed(), this.borderGrid, this.style);
         for (int ring = 0; ring <= 4; ring++) {
             for (int cx = -ring; cx <= ring; cx++) {
                 for (int cz = -ring; cz <= ring; cz++) {
@@ -134,6 +141,11 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
                     int centerX = cx * ArchDesertField.ARCH_CELL + ArchDesertField.ARCH_CELL / 2;
                     int centerZ = cz * ArchDesertField.ARCH_CELL + ArchDesertField.ARCH_CELL / 2;
                     if (!field.oasesNear(centerX - 40, centerZ - 40, centerX + 40, centerZ + 40).isEmpty()) {
+                        continue;
+                    }
+                    if (this.style == ArchDesertField.Style.MIXED
+                        && OasisField.sharedField(randomState.seed(), this.borderGrid)
+                            .intersectsBox(centerX - 110, centerZ - 110, centerX + 110, centerZ + 110)) {
                         continue;
                     }
                     return new ChunkPos(SectionPos.blockToSectionCoord(centerX), SectionPos.blockToSectionCoord(centerZ));
@@ -162,15 +174,35 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
     }
 
     ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, this.borderGrid);
+        return buildChunk(chunk, seed, this.borderGrid, this.style);
+    }
+
+    ChunkAccess buildOwnChunk(ChunkAccess chunk, long seed, ArchDesertField.Style style) {
+        return buildChunk(chunk, seed, this.borderGrid, style);
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed) {
-        return buildChunk(chunk, seed, 0);
+        return buildChunk(chunk, seed, 0, ArchDesertField.Style.MIXED);
     }
 
     static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid) {
-        ArchDesertField field = new ArchDesertField(seed, borderGrid);
+        return buildChunk(chunk, seed, borderGrid, ArchDesertField.Style.MIXED);
+    }
+
+    static ChunkAccess buildChunk(ChunkAccess chunk, long seed, int borderGrid, ArchDesertField.Style style) {
+        if (style == ArchDesertField.Style.MIXED) {
+            ChunkPos pos = chunk.getPos();
+            if (OasisField.sharedField(seed, borderGrid).intersectsBox(pos.getMinBlockX(), pos.getMinBlockZ(),
+                pos.getMaxBlockX(), pos.getMaxBlockZ())) {
+                return OasisChunkGenerator.buildStandaloneOasis(chunk, seed, borderGrid, style);
+            }
+        }
+        return buildBaseChunk(chunk, seed, borderGrid, style);
+    }
+
+    /** Pure desert base terrain + minor mixed-desert features; never includes Oasis landmarks. */
+    static ChunkAccess buildBaseChunk(ChunkAccess chunk, long seed, int borderGrid, ArchDesertField.Style style) {
+        ArchDesertField field = new ArchDesertField(seed, borderGrid, style);
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
@@ -423,13 +455,23 @@ public final class ArchDesertChunkGenerator extends ChunkGenerator {
 
     @Override
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
+        return buildBaseColumn(x, z, heightAccessor, randomState, this.borderGrid, this.style);
+    }
+
+    NoiseColumn buildBaseColumnStyled(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState,
+                                      ArchDesertField.Style style) {
+        return buildBaseColumn(x, z, heightAccessor, randomState, this.borderGrid, style);
+    }
+
+    static NoiseColumn buildBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState,
+                                       int borderGrid, ArchDesertField.Style style) {
         int minY = heightAccessor.getMinY();
         NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
-        ArchDesertField field = new ArchDesertField(randomState.seed(), this.borderGrid);
+        ArchDesertField field = new ArchDesertField(randomState.seed(), borderGrid, style);
         List<ArchDesertField.Oasis> oases = field.oasesNear(x, z, x, z);
-        filterBorderOases(oases, this.borderGrid);
+        filterBorderOases(oases, borderGrid);
         List<ArchDesertField.Formation> formations = field.formationsNear(x, z, x, z);
-        filterBorderFormations(formations, x, z, this.borderGrid);
+        filterBorderFormations(formations, x, z, borderGrid);
         List<ArchDesertField.OasisArch> arches = archesNear(oases, x, z, x, z);
         ArchDesertField.ColumnPlan plan = field.planColumn(x, z, oases);
         int surface = plan.topSolid();

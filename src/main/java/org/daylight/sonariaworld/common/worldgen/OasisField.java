@@ -1,0 +1,1979 @@
+package org.daylight.sonariaworld.common.worldgen;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Pure analytic placement and sculpting field for the desert Oasis landmark.
+ *
+ * <p>An Oasis site is one huge terraced sandstone framework surrounding a low lush basin with a pond and a
+ * waterfall. All geometry is deterministic per world seed and site cell, built from vertical-interval primitives
+ * (leaning columns, wide-based or inverted cones, rounded slabs, ellipsoid blobs) carved by lobed ellipsoid cuts.
+ * Flat walkable decks, bridges and spiral stair pads are separate rounded-box primitives that are immune to erosion
+ * cuts, so climbing routes and shelves stay connected while the surrounding rock gets its overhangs, holes and
+ * noise-eaten pockets.</p>
+ *
+ * <p>Placement modes:</p>
+ * <ul>
+ *   <li>Anchor World: one forced site from {@link AnchorLayout} (canonical desert centre), sized to the available
+ *       biome space; no random sites anywhere else.</li>
+ *   <li>Combined ({@code borderGrid > 0}): rare sites inside the general desert biome, kept clear of biome borders,
+ *       shared water, small oasis basins/relief and every higher-priority landmark route.</li>
+ *   <li>Standalone general desert ({@code borderGrid == 0}): the same rare grid without biome/border checks.</li>
+ * </ul>
+ */
+public final class OasisField {
+    public static final int MIN_Y = ArchDesertField.MIN_Y;
+    public static final int MAX_Y = ArchDesertField.MAX_Y;
+    public static final int SEA_LEVEL = ArchDesertField.SEA_LEVEL;
+
+    public static final int SITE_CELL = 640;
+    public static final double SITE_CHANCE = 0.30;
+    /** Rough canonical footprint radius (blocks at scale 1.0) used for anchor fitting and pre-checks. */
+    public static final double CANONICAL_REACH = 80.0;
+    /** Conservative maximum influence radius (reach + terrain blend) for chunk routing queries. */
+    public static final double MAX_INFLUENCE = 128.0;
+
+    public static final int AIR = ArchDesertField.AIR;
+    public static final int BEDROCK = ArchDesertField.BEDROCK;
+    public static final int STONE = ArchDesertField.STONE;
+    public static final int RED_SAND = ArchDesertField.RED_SAND;
+    public static final int SAND = ArchDesertField.SAND;
+    public static final int SANDSTONE = ArchDesertField.SANDSTONE;
+    public static final int RED_SANDSTONE = ArchDesertField.RED_SANDSTONE;
+    public static final int SMOOTH_SANDSTONE = ArchDesertField.SMOOTH_SANDSTONE;
+    public static final int CUT_SANDSTONE = ArchDesertField.CUT_SANDSTONE;
+    public static final int SMOOTH_RED_SANDSTONE = ArchDesertField.SMOOTH_RED_SANDSTONE;
+    public static final int CUT_RED_SANDSTONE = ArchDesertField.CUT_RED_SANDSTONE;
+    public static final int WATER = ArchDesertField.WATER;
+    public static final int CLAY = ArchDesertField.CLAY;
+    public static final int GRASS = 13;
+    public static final int MOSS = 14;
+    public static final int PODZOL = 15;
+    public static final int COARSE_DIRT = 16;
+    public static final int ROOTED_DIRT = 17;
+    public static final int DIRT = 18;
+    public static final int MATERIAL_COUNT = 19;
+
+    public static final byte KIND_ROCK = 0;
+    public static final byte KIND_DECK = 1;
+    public static final byte KIND_STAIR = 2;
+    public static final byte KIND_BRIDGE = 3;
+    public static final byte KIND_SHELF = 4;
+
+    private static final long SITE_SALT = 0x0A51F1E1L;
+    private static final long NOISE_SALT = 0x0A515EEDL;
+    private static final long BEDROCK_SALT = 0xB3D20C0AL;
+    private static final int CACHE_LIMIT = 512;
+    private static final int MAX_STAIRS = 512;
+
+    private static final ConcurrentHashMap<FieldKey, OasisField> SHARED_FIELDS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<ZoneKey, Zone> ANCHOR_ZONES = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Boolean> SUPPRESS_QUERY = ThreadLocal.withInitial(() -> false);
+
+    private record FieldKey(long seed, int borderGrid, boolean anchor, long anchorSeed, long anchorRadiusBits) {
+    }
+
+    private final long seed;
+    private final int borderGrid;
+    private final boolean singleSite;
+    private final ArchDesertField base;
+    private final ArchDesertField.SeedNoise noise;
+    private final ConcurrentHashMap<Long, Optional<Site>> siteCache = new ConcurrentHashMap<>();
+
+    public OasisField(long seed, int borderGrid) {
+        this(seed, borderGrid, false);
+    }
+
+    public OasisField(long seed, int borderGrid, boolean singleSite) {
+        this.seed = seed;
+        this.borderGrid = borderGrid;
+        this.singleSite = singleSite;
+        this.base = new ArchDesertField(seed, borderGrid, ArchDesertField.Style.PLAIN);
+        this.noise = new ArchDesertField.SeedNoise(mix(seed, NOISE_SALT, 0x0A51L, 0x1F1EL));
+    }
+
+    public long seed() {
+        return this.seed;
+    }
+
+    public ArchDesertField.SeedNoise noise() {
+        return this.noise;
+    }
+
+    /** Shared per-world field (same sites for chunk routing, generation, getBaseColumn and river protection). */
+    public static OasisField sharedField(long seed, int borderGrid) {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        FieldKey key = new FieldKey(seed, borderGrid, layout != null, layout == null ? 0L : layout.seed(),
+            layout == null ? 0L : Double.doubleToLongBits(layout.radius()));
+        return SHARED_FIELDS.computeIfAbsent(key, k -> new OasisField(seed, borderGrid));
+    }
+
+    /** Field used for combined-world routing and protection queries, cached per seed. */
+    public static OasisField combinedField(long seed) {
+        return sharedField(seed, 512);
+    }
+
+    public static boolean combinedFeatureIntersects(long seed, int minX, int minZ, int maxX, int maxZ) {
+        return combinedField(seed).featureIntersects(minX, minZ, maxX, maxZ);
+    }
+
+    /** True when any site influence circle overlaps the box. */
+    public boolean intersectsBox(int minX, int minZ, int maxX, int maxZ) {
+        return featureIntersects(minX, minZ, maxX, maxZ);
+    }
+
+    public static boolean protectedColumn(long seed, int x, int z) {
+        return combinedField(seed).isProtectedColumn(x, z);
+    }
+
+    /**
+     * True when a small mixed-desert feature (low relief hill/knob or small oasis basin) at the given centre and
+     * radius would intersect any Oasis site influence footprint. Used by {@link ArchDesertField} to keep those minor
+     * features out of Oasis footprints so the Oasis overlay never slices a relief mound or pond at its outer edge.
+     */
+    public static boolean overlapsOasisInfluence(long seed, int borderGrid, double cx, double cz, double radius) {
+        if (SUPPRESS_QUERY.get()) {
+            return false;
+        }
+        SUPPRESS_QUERY.set(true);
+        try {
+            OasisField field = sharedField(seed, borderGrid);
+            double reach = MAX_INFLUENCE + radius + 4.0;
+            int cx0 = Math.floorDiv((int) Math.floor(cx - reach), SITE_CELL);
+            int cx1 = Math.floorDiv((int) Math.ceil(cx + reach), SITE_CELL);
+            int cz0 = Math.floorDiv((int) Math.floor(cz - reach), SITE_CELL);
+            int cz1 = Math.floorDiv((int) Math.ceil(cz + reach), SITE_CELL);
+            for (int cellX = cx0; cellX <= cx1; cellX++) {
+                for (int cellZ = cz0; cellZ <= cz1; cellZ++) {
+                    Site site = field.siteAt(cellX, cellZ);
+                    if (site != null && Math.hypot(site.centerX - cx, site.centerZ - cz)
+                        < site.influenceRadius + radius + 3.0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } finally {
+            SUPPRESS_QUERY.set(false);
+        }
+    }
+
+    private boolean featureIntersects(int minX, int minZ, int maxX, int maxZ) {
+        int cx0 = Math.floorDiv((int) Math.floor(minX - MAX_INFLUENCE), SITE_CELL);
+        int cx1 = Math.floorDiv((int) Math.ceil(maxX + MAX_INFLUENCE), SITE_CELL);
+        int cz0 = Math.floorDiv((int) Math.floor(minZ - MAX_INFLUENCE), SITE_CELL);
+        int cz1 = Math.floorDiv((int) Math.ceil(maxZ + MAX_INFLUENCE), SITE_CELL);
+        for (int cx = cx0; cx <= cx1; cx++) {
+            for (int cz = cz0; cz <= cz1; cz++) {
+                Site site = siteAt(cx, cz);
+                if (site != null && circleOverlapsBox(site.centerX, site.centerZ, site.influenceRadius + 1.0,
+                    minX, minZ, maxX, maxZ)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isProtectedColumn(int x, int z) {
+        double px = x + 0.5;
+        double pz = z + 0.5;
+        int cx0 = Math.floorDiv((int) Math.floor(x - MAX_INFLUENCE - 2), SITE_CELL);
+        int cx1 = Math.floorDiv((int) Math.ceil(x + MAX_INFLUENCE + 2), SITE_CELL);
+        int cz0 = Math.floorDiv((int) Math.floor(z - MAX_INFLUENCE - 2), SITE_CELL);
+        int cz1 = Math.floorDiv((int) Math.ceil(z + MAX_INFLUENCE + 2), SITE_CELL);
+        for (int cx = cx0; cx <= cx1; cx++) {
+            for (int cz = cz0; cz <= cz1; cz++) {
+                Site site = siteAt(cx, cz);
+                if (site != null) {
+                    double dx = px - site.centerX;
+                    double dz = pz - site.centerZ;
+                    double r = site.influenceRadius + 2.0;
+                    if (dx * dx + dz * dz <= r * r) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean circleOverlapsBox(double cx, double cz, double r, int minX, int minZ, int maxX, int maxZ) {
+        double nx = Math.max(minX, Math.min(cx, maxX + 1.0));
+        double nz = Math.max(minZ, Math.min(cz, maxZ + 1.0));
+        double dx = cx - nx;
+        double dz = cz - nz;
+        return dx * dx + dz * dz < r * r;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Anchor zone (biome lookup hook)
+    // ---------------------------------------------------------------------------------------------
+
+    private record ZoneKey(long seed, long radiusBits) {
+    }
+
+    private record Zone(double centerX, double centerZ, double radius) {
+    }
+
+    /**
+     * True when the point lies inside the circular Anchor World oasis biome zone around the forced oasis landmark.
+     * Used by the anchor biome source to resolve {@code sonariaworld:oasis} inside the desert climate region.
+     */
+    public static boolean anchorZoneContains(long seed, double x, double z) {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout == null) {
+            return false;
+        }
+        ZoneKey key = new ZoneKey(seed, Double.doubleToLongBits(layout.radius()));
+        Zone zone = ANCHOR_ZONES.get(key);
+        if (zone == null) {
+            Zone computed = computeAnchorZone(layout);
+            if (computed == null) {
+                return false;
+            }
+            ANCHOR_ZONES.put(key, computed);
+            if (ANCHOR_ZONES.size() > 32) {
+                ANCHOR_ZONES.clear();
+                ANCHOR_ZONES.put(key, computed);
+            }
+            zone = computed;
+        }
+        double dx = x - zone.centerX;
+        double dz = z - zone.centerZ;
+        return dx * dx + dz * dz <= zone.radius * zone.radius;
+    }
+
+    private static Zone computeAnchorZone(AnchorLayout layout) {
+        double[] forced = layout.forcedOasis();
+        if (forced == null) {
+            return null;
+        }
+        long cellX = Math.floorDiv((long) Math.floor(forced[0]), SITE_CELL);
+        long cellZ = Math.floorDiv((long) Math.floor(forced[1]), SITE_CELL);
+        OasisField field = new OasisField(layout.seed(), 512);
+        Site site = field.siteAt(cellX, cellZ);
+        if (site == null) {
+            return null;
+        }
+        return new Zone(site.centerX, site.centerZ, site.zoneRadius);
+    }
+
+    public static double anchorZoneRadius(long seed) {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout == null) {
+            return 0.0;
+        }
+        Zone zone = ANCHOR_ZONES.get(new ZoneKey(seed, Double.doubleToLongBits(layout.radius())));
+        if (zone == null) {
+            anchorZoneContains(seed, 0.0, 3.4e38);
+            zone = ANCHOR_ZONES.get(new ZoneKey(seed, Double.doubleToLongBits(layout.radius())));
+        }
+        return zone == null ? 0.0 : zone.radius;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Site data
+    // ---------------------------------------------------------------------------------------------
+
+    public static final class Pad {
+        public final double cx;
+        public final double cz;
+        public final int topBlock;
+        public final int thickness;
+        public final double halfW;
+        public final double halfL;
+        public final double cos;
+        public final double sin;
+        public final double power;
+        public final byte kind;
+        public final double boundRadius;
+
+        Pad(double cx, double cz, int topBlock, int thickness, double halfW, double halfL, double angle,
+            double power, byte kind) {
+            this.cx = cx;
+            this.cz = cz;
+            this.topBlock = topBlock;
+            this.thickness = thickness;
+            this.halfW = halfW;
+            this.halfL = halfL;
+            this.cos = Math.cos(angle);
+            this.sin = Math.sin(angle);
+            this.power = power;
+            this.kind = kind;
+            this.boundRadius = Math.hypot(halfW, halfL);
+        }
+
+        public boolean contains(double px, double pz) {
+            double dx = px - this.cx;
+            double dz = pz - this.cz;
+            double u = dx * this.cos + dz * this.sin;
+            double v = -dx * this.sin + dz * this.cos;
+            double au = Math.abs(u) / this.halfW;
+            double av = Math.abs(v) / this.halfL;
+            if (au > 1.0 || av > 1.0) {
+                return false;
+            }
+            if (this.power == 2.0) {
+                return au * au + av * av <= 1.0;
+            }
+            return Math.pow(au, this.power) + Math.pow(av, this.power) <= 1.0;
+        }
+
+        public int lowBlock() {
+            return this.topBlock - this.thickness + 1;
+        }
+    }
+
+    public static final class PondLobe {
+        public final double ox;
+        public final double oz;
+        public final double rx;
+        public final double rz;
+        final double cos;
+        final double sin;
+        final double phase;
+        final double phase2;
+        public final double bound;
+
+        PondLobe(double ox, double oz, double rx, double rz, double angle, double phase, double phase2) {
+            this.ox = ox;
+            this.oz = oz;
+            this.rx = rx;
+            this.rz = rz;
+            this.cos = Math.cos(angle);
+            this.sin = Math.sin(angle);
+            this.phase = phase;
+            this.phase2 = phase2;
+            this.bound = Math.hypot(ox, oz) + Math.max(rx, rz) * 1.20;
+        }
+
+        double q(double dx, double dz) {
+            double u = dx * this.cos + dz * this.sin;
+            double v = -dx * this.sin + dz * this.cos;
+            double a = u / this.rx;
+            double b = v / this.rz;
+            double rad = Math.sqrt(a * a + b * b);
+            double theta = Math.atan2(b, a);
+            double shape = 1.0 + 0.10 * Math.sin(3.0 * theta + this.phase)
+                + 0.055 * Math.sin(5.0 * theta + this.phase2);
+            return rad / shape;
+        }
+    }
+
+    public record TowerInfo(double x, double z, double baseRadius, double trunkRadius, double deckRadius,
+                            double height, int topY, int[] deckTops) {
+    }
+
+    public record DeckInfo(double x, double z, int topBlock, double radius, int level) {
+    }
+
+    public record SupportInfo(double x, double z, double radius) {
+    }
+
+    public static final class Site {
+        public final long cellX;
+        public final long cellZ;
+        public final boolean forced;
+        public final double centerX;
+        public final double centerZ;
+        public final int groundY;
+        public final int waterY;
+        public final double scale;
+        public final double reach;
+        public final double influenceRadius;
+        public final double basinRadius;
+        public final double plazaRadius;
+        public final double zoneRadius;
+        public final double entryAngle;
+        final PrimitiveSculpt.Prim[] prims;
+        final PrimitiveSculpt.Cut[] cuts;
+        public final Pad[] pads;
+        public final PondLobe[] pondLobes;
+        public final TowerInfo[] towers;
+        public final DeckInfo[] decks;
+        public final SupportInfo[] supports;
+        public final double[] pathX;
+        public final double[] pathZ;
+        public final double pathHalfWidth;
+        public final double fallX;
+        public final double fallZ;
+        public final int fallTopY;
+        public final int topEstimate;
+        public final int peakStartY;
+        public final double warpAmp;
+        public final double wxPhase;
+        public final double wzPhase;
+
+        Site(long cellX, long cellZ, boolean forced, double centerX, double centerZ, int groundY, double scale,
+             double reach, double influenceRadius, double basinRadius, double plazaRadius, double zoneRadius,
+             double entryAngle,
+             PrimitiveSculpt.Prim[] prims, PrimitiveSculpt.Cut[] cuts, Pad[] pads, PondLobe[] pondLobes,
+             TowerInfo[] towers, DeckInfo[] decks, SupportInfo[] supports, double[] pathX, double[] pathZ,
+             double pathHalfWidth, double fallX, double fallZ, int fallTopY, int topEstimate, int peakStartY,
+             double warpAmp, double wxPhase, double wzPhase) {
+            this.cellX = cellX;
+            this.cellZ = cellZ;
+            this.forced = forced;
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.groundY = groundY;
+            this.waterY = groundY;
+            this.scale = scale;
+            this.reach = reach;
+            this.influenceRadius = influenceRadius;
+            this.basinRadius = basinRadius;
+            this.plazaRadius = plazaRadius;
+            this.zoneRadius = zoneRadius;
+            this.entryAngle = entryAngle;
+            this.prims = prims;
+            this.cuts = cuts;
+            this.pads = pads;
+            this.pondLobes = pondLobes;
+            this.towers = towers;
+            this.decks = decks;
+            this.supports = supports;
+            this.pathX = pathX;
+            this.pathZ = pathZ;
+            this.pathHalfWidth = pathHalfWidth;
+            this.fallX = fallX;
+            this.fallZ = fallZ;
+            this.fallTopY = fallTopY;
+            this.topEstimate = topEstimate;
+            this.peakStartY = peakStartY;
+            this.warpAmp = warpAmp;
+            this.wxPhase = wxPhase;
+            this.wzPhase = wzPhase;
+        }
+
+        public int primCount() {
+            return this.prims.length;
+        }
+
+        public int cutCount() {
+            return this.cuts.length;
+        }
+
+        public int padCount() {
+            return this.pads.length;
+        }
+
+        public boolean inInfluence(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            return dx * dx + dz * dz <= this.influenceRadius * this.influenceRadius;
+        }
+
+        /** Normalised pond distance (&lt; 1 inside the water, 1 at the nominal shore). */
+        public double pondQ(double px, double pz) {
+            double dx = px - this.centerX;
+            double dz = pz - this.centerZ;
+            double best = Double.MAX_VALUE;
+            for (PondLobe lobe : this.pondLobes) {
+                double q = lobe.q(dx - lobe.ox, dz - lobe.oz);
+                if (q < best) {
+                    best = q;
+                }
+            }
+            return best;
+        }
+
+        public int pondDepth(double q) {
+            double t = clamp((1.0 - q) / 0.85, 0.0, 1.0);
+            return 1 + (int) Math.floor(t * 3.4 + 0.2);
+        }
+
+        public double pathDistance(double px, double pz) {
+            double best = Double.MAX_VALUE;
+            for (int i = 0; i < this.pathX.length - 1; i++) {
+                double ax = this.pathX[i];
+                double az = this.pathZ[i];
+                double bx = this.pathX[i + 1];
+                double bz = this.pathZ[i + 1];
+                double vx = bx - ax;
+                double vz = bz - az;
+                double len2 = vx * vx + vz * vz;
+                double t = len2 <= 1.0e-9 ? 0.0 : clamp(((px - ax) * vx + (pz - az) * vz) / len2, 0.0, 1.0);
+                double qx = ax + vx * t;
+                double qz = az + vz * t;
+                double d = Math.hypot(px - qx, pz - qz);
+                if (d < best) {
+                    best = d;
+                }
+            }
+            return best;
+        }
+    }
+
+    public static final class ColumnPlan {
+        public final int groundY;
+        public final int topSolid;
+        public final int waterLevel;
+        public final int[] spanLow;
+        public final int[] spanHigh;
+        public final byte[] spanKind;
+        public final boolean pond;
+        public final boolean basin;
+        public final boolean plaza;
+        public final boolean path;
+        public final boolean exposedRock;
+        public final int surfaceMaterial;
+        public final int fillMaterial;
+        public final int sandMaterial;
+        public final int sandCapDepth;
+
+        ColumnPlan(int groundY, int topSolid, int waterLevel, int[] spanLow, int[] spanHigh, byte[] spanKind,
+                   boolean pond, boolean basin, boolean plaza, boolean path, boolean exposedRock, int surfaceMaterial,
+                   int fillMaterial, int sandMaterial, int sandCapDepth) {
+            this.groundY = groundY;
+            this.topSolid = topSolid;
+            this.waterLevel = waterLevel;
+            this.spanLow = spanLow;
+            this.spanHigh = spanHigh;
+            this.spanKind = spanKind;
+            this.pond = pond;
+            this.basin = basin;
+            this.plaza = plaza;
+            this.path = path;
+            this.exposedRock = exposedRock;
+            this.surfaceMaterial = surfaceMaterial;
+            this.fillMaterial = fillMaterial;
+            this.sandMaterial = sandMaterial;
+            this.sandCapDepth = sandCapDepth;
+        }
+
+        public boolean hasSpans() {
+            return this.spanLow.length > 0;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Site lookup / placement
+    // ---------------------------------------------------------------------------------------------
+
+    public Site siteAt(long cellX, long cellZ) {
+        long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
+        Optional<Site> cached = this.siteCache.get(key);
+        if (cached == null) {
+            if (this.siteCache.size() > CACHE_LIMIT) {
+                this.siteCache.clear();
+            }
+            cached = Optional.ofNullable(this.computeSite(cellX, cellZ));
+            this.siteCache.put(key, cached);
+        }
+        return cached.orElse(null);
+    }
+
+    /** Finds the site whose centre is nearest to the query point, searching at most maxCellRadius grid cells. */
+    public Site nearestSite(int x, int z, int maxCellRadius) {
+        int baseCellX = Math.floorDiv(x, SITE_CELL);
+        int baseCellZ = Math.floorDiv(z, SITE_CELL);
+        Site best = null;
+        double bestD = Double.MAX_VALUE;
+        int limit = Math.max(0, maxCellRadius);
+        for (int r = 0; r <= limit; r++) {
+            for (int cx = baseCellX - r; cx <= baseCellX + r; cx++) {
+                for (int cz = baseCellZ - r; cz <= baseCellZ + r; cz++) {
+                    if (r > 0 && Math.abs(cx - baseCellX) != r && Math.abs(cz - baseCellZ) != r) {
+                        continue;
+                    }
+                    Site site = this.siteAt(cx, cz);
+                    if (site == null) {
+                        continue;
+                    }
+                    double d = Math.hypot(site.centerX - x, site.centerZ - z);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = site;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return best;
+    }
+
+    public Site nearestSite(double x, double z) {
+        int baseCellX = Math.floorDiv((int) Math.floor(x), SITE_CELL);
+        int baseCellZ = Math.floorDiv((int) Math.floor(z), SITE_CELL);
+        Site best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int r = 0; r <= 2; r++) {
+            for (int cx = baseCellX - r; cx <= baseCellX + r; cx++) {
+                for (int cz = baseCellZ - r; cz <= baseCellZ + r; cz++) {
+                    if (r > 0 && Math.abs(cx - baseCellX) != r && Math.abs(cz - baseCellZ) != r) {
+                        continue;
+                    }
+                    Site site = siteAt(cx, cz);
+                    if (site != null) {
+                        double d = Math.hypot(site.centerX - x, site.centerZ - z);
+                        if (d < bestD) {
+                            bestD = d;
+                            best = site;
+                        }
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return best;
+    }
+
+    public Site activeSite(int x, int z) {
+        double px = x + 0.5;
+        double pz = z + 0.5;
+        int cx0 = Math.floorDiv((int) Math.floor(x - MAX_INFLUENCE - 2), SITE_CELL);
+        int cx1 = Math.floorDiv((int) Math.ceil(x + MAX_INFLUENCE + 2), SITE_CELL);
+        int cz0 = Math.floorDiv((int) Math.floor(z - MAX_INFLUENCE - 2), SITE_CELL);
+        int cz1 = Math.floorDiv((int) Math.ceil(z + MAX_INFLUENCE + 2), SITE_CELL);
+        Site best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int cx = cx0; cx <= cx1; cx++) {
+            for (int cz = cz0; cz <= cz1; cz++) {
+                Site site = siteAt(cx, cz);
+                if (site != null && site.inInfluence(px, pz)) {
+                    double d = Math.hypot(px - site.centerX, pz - site.centerZ);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = site;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private Site computeSite(long cellX, long cellZ) {
+        if (this.singleSite) {
+            if (cellX != 0 || cellZ != 0) {
+                return null;
+            }
+            Random rng = new Random(mix(mix(this.seed, SITE_SALT, 0L, 0L), 0x51A7517EL, 0L, 0L));
+            return new SiteBuilder(cellX, cellZ, 8.0, 8.0, 1.02, false, rng).build();
+        }
+        boolean anchor = BiomeBorderField.isAnchorWorld();
+        if (anchor) {
+            AnchorLayout layout = BiomeBorderField.anchorLayout();
+            if (layout == null) {
+                return null;
+            }
+            double[] forced = layout.forcedOasis();
+            if (forced == null) {
+                return null;
+            }
+            long fcx = Math.floorDiv((long) Math.floor(forced[0]), SITE_CELL);
+            long fcz = Math.floorDiv((long) Math.floor(forced[1]), SITE_CELL);
+            if (fcx != cellX || fcz != cellZ) {
+                return null;
+            }
+            double avail = layout.fitRadius(forced[0], forced[1]);
+            double scale = clamp((avail - 4.0) / 90.0, 0.36, 1.04);
+            Random rng = new Random(mix(mix(this.seed, SITE_SALT, cellX, cellZ), 0x51A70A51L, 0L, 0L));
+            Site site = new SiteBuilder(cellX, cellZ, forced[0], forced[1], scale, true, rng).build();
+            if (site == null) {
+                return null;
+            }
+            // Refuse a forced site that would be sliced by its biome border: shrink once and retry.
+            if (site.reach + 7.0 * site.scale > avail && scale > 0.36) {
+                double fit = Math.max(0.36, ((avail - 4.0) * 0.90) / 90.0);
+                Site fitted = new SiteBuilder(cellX, cellZ, forced[0], forced[1], Math.min(scale, fit), true,
+                    new Random(mix(mix(this.seed, SITE_SALT, cellX, cellZ), 0x51A70A51L, 0L, 0L))).build();
+                if (fitted != null) {
+                    return fitted;
+                }
+            }
+            return site;
+        }
+        Random rng = new Random(mix(mix(this.seed, SITE_SALT, cellX, cellZ), 0x6F1A2B3CL, 0L, 0L));
+        if (rng.nextDouble() > SITE_CHANCE) {
+            return null;
+        }
+        boolean combined = this.borderGrid > 0;
+        int attempts = combined ? 8 : 4;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            double margin = combined ? 150.0 : 110.0;
+            double cx = cellX * SITE_CELL + margin + rng.nextDouble() * (SITE_CELL - 2.0 * margin);
+            double cz = cellZ * SITE_CELL + margin + rng.nextDouble() * (SITE_CELL - 2.0 * margin);
+            double scale = 1.0 + 0.14 * rng.nextDouble();
+            double pre = (CANONICAL_REACH + 14.0) * scale;
+            if (combined) {
+                if (!this.centerInArchBiome(cx, cz)) {
+                    rng.nextDouble();
+                    continue;
+                }
+                if (!BiomeBorderField.withinBorderClearance(cx, cz, this.borderGrid, pre + 10.0)) {
+                    rng.nextDouble();
+                    continue;
+                }
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - pre), (int) Math.floor(cz - pre),
+                    (int) Math.ceil(cx + pre), (int) Math.ceil(cz + pre))) {
+                    continue;
+                }
+            }
+            if (combined && this.overlapsOcean(cx, cz, pre)) {
+                continue;
+            }
+            Site site = new SiteBuilder(cellX, cellZ, cx, cz, scale, false, rng).build();
+            if (site == null) {
+                continue;
+            }
+            if (combined) {
+                if (!BiomeBorderField.withinBorderClearance(cx, cz, this.borderGrid, site.influenceRadius + 8.0)) {
+                    continue;
+                }
+                if (this.overlapsHigherPriorityRoute((int) Math.floor(cx - site.reach), (int) Math.floor(cz - site.reach),
+                    (int) Math.ceil(cx + site.reach), (int) Math.ceil(cz + site.reach))) {
+                    continue;
+                }
+            }
+            if (combined && this.overlapsOcean(cx, cz, site.reach)) {
+                continue;
+            }
+            return site;
+        }
+        return null;
+    }
+
+    private boolean centerInArchBiome(double cx, double cz) {
+        int count = BiomeBorderField.biomeCount();
+        int idx = BiomeBorderField.archIndex();
+        if (count <= 1 || idx < 0 || idx >= count) {
+            return false;
+        }
+        return BiomeBorderField.lowBiomeIndexAt(cx, cz, this.borderGrid, count) == idx
+            || BiomeBorderField.biomeIndexAt(cx, cz, this.borderGrid, count) == idx;
+    }
+
+    private boolean overlapsHigherPriorityRoute(int minX, int minZ, int maxX, int maxZ) {
+        if (VolcanoField.combinedSiteCoreIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (TundraField.combinedRidgeBlocks(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (LayeredPlateauField.combinedFootprintOverlaps(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (VolcanoField.combinedRidgeCoreIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (MountainsField.combinedFeatureIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (FlowerCaveField.combinedFeatureIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        if (FloatingIslandsField.combinedFeatureIntersects(this.seed, minX, minZ, maxX, maxZ)) {
+            return true;
+        }
+        return PlainsField.combinedFeatureIntersects(this.seed, minX, minZ, maxX, maxZ);
+    }
+
+    private boolean overlapsOcean(double cx, double cz, double radius) {
+        int ix = (int) Math.floor(cx);
+        int iz = (int) Math.floor(cz);
+        if (FloatingIslandsField.combinedWaterLevel(this.seed, ix, iz) != Integer.MIN_VALUE
+            || FloatingIslandsField.combinedOceanWeight(this.seed, ix, iz) > 0.0) {
+            return true;
+        }
+        double[] fractions = {0.55, 0.85, 1.0};
+        for (double f : fractions) {
+            double r = radius * f;
+            for (int k = 0; k < 16; k++) {
+                double a = k * Math.PI / 8.0;
+                int x = (int) Math.floor(cx + Math.cos(a) * r);
+                int z = (int) Math.floor(cz + Math.sin(a) * r);
+                if (FloatingIslandsField.combinedWaterLevel(this.seed, x, z) != Integer.MIN_VALUE
+                    || FloatingIslandsField.combinedOceanWeight(this.seed, x, z) > 0.0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Column planning (terrain + structure spans)
+    // ---------------------------------------------------------------------------------------------
+
+    public ColumnPlan planColumn(Site site, int x, int z) {
+        double px = x + 0.5;
+        double pz = z + 0.5;
+        double dx = px - site.centerX;
+        double dz = pz - site.centerZ;
+        double dist = Math.hypot(dx, dz);
+        ArchDesertField.ColumnPlan basePlan = this.base.planColumn(x, z, List.of());
+
+        boolean basin = dist <= site.basinRadius;
+        boolean plaza = dist <= site.plazaRadius;
+        double pathDist = site.pathDistance(px, pz);
+        boolean path = !basin && pathDist <= site.pathHalfWidth;
+        double blendFrom = site.plazaRadius;
+        double blendTo = site.influenceRadius;
+        double w = dist <= blendFrom ? 1.0 : (dist >= blendTo ? 0.0 : smoothstep(blendTo, blendFrom, dist));
+        if (path) {
+            // The entry track stays level inside the influence blend.
+            double corridor = clamp(1.0 - (pathDist - site.pathHalfWidth) / 2.5, 0.0, 1.0);
+            w = Math.max(w, corridor);
+        }
+        // Flat plaza floor (keeps the ring towers and stairs rooted on level ground); outside it blends to dunes.
+        double baseH = this.base.baseHeight(x, z);
+        double height = baseH + (site.groundY - baseH) * w;
+        int topSolid;
+        int waterLevel = Integer.MIN_VALUE;
+        boolean pond = false;
+        int surfaceMaterial = 0;
+        int fillMaterial = SANDSTONE;
+        boolean exposedRock = false;
+        int sandMaterial = basePlan.sandMaterial();
+        int sandCapDepth = basePlan.sandCapDepth();
+
+        if (plaza) {
+            topSolid = site.groundY;
+            double q = site.pondQ(px, pz);
+            if (basin) {
+                pond = q < 1.0;
+                if (pond) {
+                    int depth = site.pondDepth(q);
+                    topSolid = site.waterY - depth;
+                    waterLevel = site.waterY;
+                    surfaceMaterial = depth >= 3 ? CLAY : SAND;
+                    fillMaterial = depth >= 2 ? CLAY : SAND;
+                } else {
+                    surfaceMaterial = this.basinSurfaceMaterial(site, x, z, q, path);
+                    fillMaterial = switch (surfaceMaterial) {
+                        case GRASS, MOSS, PODZOL -> DIRT;
+                        case COARSE_DIRT -> COARSE_DIRT;
+                        case ROOTED_DIRT -> ROOTED_DIRT;
+                        case RED_SAND -> RED_SANDSTONE;
+                        default -> SANDSTONE;
+                    };
+                }
+            } else if (path) {
+                surfaceMaterial = this.pathSurfaceMaterial(x, z);
+                fillMaterial = surfaceMaterial == RED_SAND ? RED_SANDSTONE : SANDSTONE;
+            } else {
+                surfaceMaterial = this.plazaSurfaceMaterial(x, z);
+                fillMaterial = surfaceMaterial == RED_SAND ? RED_SANDSTONE
+                    : (surfaceMaterial == GRASS || surfaceMaterial == MOSS ? DIRT : SANDSTONE);
+            }
+            exposedRock = false;
+        } else {
+            topSolid = (int) Math.floor(height);
+            exposedRock = basePlan.exposedRock() && !path;
+            if (path) {
+                surfaceMaterial = this.pathSurfaceMaterial(x, z);
+                fillMaterial = surfaceMaterial == RED_SAND ? RED_SANDSTONE : SANDSTONE;
+                sandCapDepth = 0;
+            } else {
+                surfaceMaterial = basePlan.sandMaterial();
+                fillMaterial = SANDSTONE;
+            }
+        }
+        if (waterLevel == Integer.MIN_VALUE && topSolid < 0) {
+            topSolid = 0;
+        }
+
+        // Structure spans (only above terrain/water surface).
+        int groundTop = waterLevel == Integer.MIN_VALUE ? topSolid : Math.max(topSolid, waterLevel);
+        List<int[]> rockSpans = new ArrayList<>();
+        List<Byte> rockKinds = new ArrayList<>();
+        if (site.prims.length > 0 && dist <= site.reach + 6.0) {
+            PrimitiveSculpt.appendSpansDetailed(site.prims, site.cuts, site.warpAmp, site.wxPhase, site.wzPhase,
+                this.noise, x, z, groundTop, rockSpans, rockKinds);
+        }
+        // Pads (decks, bridge decks, stair pads) are unioned on top and never eroded.
+        List<int[]> padSpans = new ArrayList<>();
+        int stairClearTop = Integer.MIN_VALUE;
+        for (Pad pad : site.pads) {
+            double pdx = px - pad.cx;
+            double pdz = pz - pad.cz;
+            if (pdx * pdx + pdz * pdz > (pad.boundRadius + 1.0) * (pad.boundRadius + 1.0)) {
+                continue;
+            }
+            if (pad.contains(px, pz)) {
+                int lo = pad.lowBlock();
+                if (lo <= groundTop) {
+                    lo = groundTop + 1;
+                }
+                if (lo <= pad.topBlock) {
+                    padSpans.add(new int[]{lo, pad.topBlock, pad.kind});
+                    if (pad.kind == KIND_STAIR && pad.topBlock > stairClearTop) {
+                        stairClearTop = pad.topBlock;
+                    }
+                }
+            }
+        }
+        // Merge intervals (rock intervals sorted, pads sorted) with one-block tolerance so neighbouring steps and
+        // attached shelves weld together without filling wide gaps.
+        List<int[]> all = new ArrayList<>(rockSpans.size() + padSpans.size());
+        for (int i = 0; i < rockSpans.size(); i++) {
+            int[] s = rockSpans.get(i);
+            all.add(new int[]{s[0], s[1], i < rockKinds.size() ? rockKinds.get(i) : KIND_ROCK});
+        }
+        for (int[] p : padSpans) {
+            all.add(new int[]{p[0], p[1], p[2]});
+        }
+        all.sort((a, b) -> Integer.compare(a[0], b[0]));
+        int count = all.size();
+        int[] lows = new int[count];
+        int[] highs = new int[count];
+        byte[] kinds = new byte[count];
+        int m = 0;
+        for (int[] s : all) {
+            if (m > 0 && s[0] <= highs[m - 1] + 1) {
+                if (s[1] > highs[m - 1]) {
+                    highs[m - 1] = s[1];
+                    if (s[2] != KIND_ROCK) {
+                        kinds[m - 1] = (byte) s[2];
+                    }
+                } else if (s[1] == highs[m - 1] && s[2] != KIND_ROCK) {
+                    kinds[m - 1] = (byte) s[2];
+                }
+            } else {
+                lows[m] = s[0];
+                highs[m] = s[1];
+                kinds[m] = (byte) s[2];
+                m++;
+            }
+        }
+        int[] lowArr = new int[m];
+        int[] highArr = new int[m];
+        byte[] kindArr = new byte[m];
+        System.arraycopy(lows, 0, lowArr, 0, m);
+        System.arraycopy(highs, 0, highArr, 0, m);
+        System.arraycopy(kinds, 0, kindArr, 0, m);
+        if (stairClearTop != Integer.MIN_VALUE) {
+            // Guarantee standing/head room over each stair pad: carve a stairwell slot through shelving, bridge
+            // decks or rock that would otherwise cover the spiral stair.
+            int cutLo = stairClearTop + 1;
+            int cutHi = stairClearTop + 3;
+            int[] nl = new int[m * 2 + 2];
+            int[] nh = new int[m * 2 + 2];
+            byte[] nk = new byte[m * 2 + 2];
+            int nm = 0;
+            for (int i = 0; i < m; i++) {
+                int lo = lowArr[i];
+                int hi = highArr[i];
+                if (hi < cutLo || lo > cutHi) {
+                    nl[nm] = lo;
+                    nh[nm] = hi;
+                    nk[nm] = kindArr[i];
+                    nm++;
+                } else {
+                    if (lo < cutLo) {
+                        nl[nm] = lo;
+                        nh[nm] = cutLo - 1;
+                        nk[nm] = kindArr[i];
+                        nm++;
+                    }
+                    if (hi > cutHi) {
+                        nl[nm] = cutHi + 1;
+                        nh[nm] = hi;
+                        nk[nm] = kindArr[i];
+                        nm++;
+                    }
+                }
+            }
+            lowArr = new int[nm];
+            highArr = new int[nm];
+            kindArr = new byte[nm];
+            System.arraycopy(nl, 0, lowArr, 0, nm);
+            System.arraycopy(nh, 0, highArr, 0, nm);
+            System.arraycopy(nk, 0, kindArr, 0, nm);
+        }
+        return new ColumnPlan(site.groundY, topSolid, waterLevel, lowArr, highArr, kindArr, pond, basin, plaza, path,
+            exposedRock, surfaceMaterial, fillMaterial, sandMaterial, sandCapDepth);
+    }
+
+    private int plazaSurfaceMaterial(int x, int z) {
+        double n = 0.55 * this.noise.noise2(x * 0.065 + 3.1, z * 0.065 - 8.4)
+            + 0.30 * this.noise.noise2(x * 0.15 - 6.2, z * 0.15 + 4.9)
+            + 0.15 * this.noise.noise2(x * 0.31 + 9.7, z * 0.31 - 2.1);
+        if (n > 0.50) {
+            return (this.noise.noise2(x * 0.13 + 1.3, z * 0.13 - 5.6) > 0.0) ? GRASS : MOSS;
+        }
+        return n > -0.05 ? SAND : RED_SAND;
+    }
+
+    private int basinSurfaceMaterial(Site site, int x, int z, double q, boolean path) {
+        if (q < 1.16) {
+            // Sandy/clay shore hugging the pond.
+            return q < 1.08 ? CLAY : SAND;
+        }
+        if (path) {
+            return this.pathSurfaceMaterial(x, z);
+        }
+        double n = 0.55 * this.noise.noise2(x * 0.075 + 13.7, z * 0.075 - 4.2)
+            + 0.30 * this.noise.noise2(x * 0.17 - 8.1, z * 0.17 + 6.4)
+            + 0.15 * this.noise.noise2(x * 0.34 + 2.2, z * 0.34 - 9.9);
+        double wet = clamp(1.35 - q, 0.0, 1.0);
+        double v = n + 0.20 * wet;
+        if (v > 0.05) {
+            return v > 0.21 ? MOSS : GRASS;
+        }
+        if (v < -0.17) {
+            if (v < -0.26) {
+                return PODZOL;
+            }
+            return this.noise.noise2(x * 0.11 - 4.4, z * 0.11 + 8.8) > 0.0 ? COARSE_DIRT : ROOTED_DIRT;
+        }
+        return (this.noise.noise2(x * 0.045 + 7.7, z * 0.045 - 3.3) > 0.15) ? SAND : RED_SAND;
+    }
+
+    private int pathSurfaceMaterial(int x, int z) {
+        double n = this.noise.noise2(x * 0.13 + 4.1, z * 0.13 - 2.7);
+        if (n > 0.28) {
+            return SMOOTH_SANDSTONE;
+        }
+        if (n < -0.30) {
+            return RED_SAND;
+        }
+        return SAND;
+    }
+
+    /** Terrain material for a column plan created by {@link #planColumn(Site, int, int)}. */
+    public int terrainMaterial(ColumnPlan plan, int x, int y, int z) {
+        if (y > plan.topSolid) {
+            if (plan.waterLevel != Integer.MIN_VALUE && y <= plan.waterLevel) {
+                return WATER;
+            }
+            return AIR;
+        }
+        if (y <= MIN_Y + 3 && this.isBedrock(x, y, z)) {
+            return BEDROCK;
+        }
+        if (y < 28) {
+            return STONE;
+        }
+        int depth = plan.topSolid - y;
+        if (plan.pond) {
+            if (depth == 0) {
+                return plan.surfaceMaterial;
+            }
+            if (depth <= 1) {
+                return SAND;
+            }
+            if (depth <= 3) {
+                return SANDSTONE;
+            }
+            return this.base.strataMaterial(x, y, z);
+        }
+        if (plan.basin) {
+            if (depth == 0) {
+                return plan.surfaceMaterial;
+            }
+            if (depth <= 2) {
+                return plan.fillMaterial;
+            }
+            if (depth <= 4) {
+                return SANDSTONE;
+            }
+            return this.base.strataMaterial(x, y, z);
+        }
+        if (plan.plaza) {
+            if (depth == 0) {
+                return plan.surfaceMaterial;
+            }
+            if (depth <= 2) {
+                return plan.fillMaterial;
+            }
+            if (depth <= 4) {
+                return SANDSTONE;
+            }
+            return this.base.strataMaterial(x, y, z);
+        }
+        if (plan.path) {
+            if (depth == 0) {
+                return plan.surfaceMaterial;
+            }
+            if (depth <= 2) {
+                return plan.surfaceMaterial == SMOOTH_SANDSTONE ? SANDSTONE : RED_SANDSTONE;
+            }
+            if (depth <= 4) {
+                return SANDSTONE;
+            }
+            return this.base.strataMaterial(x, y, z);
+        }
+        if (plan.exposedRock) {
+            return this.base.strataMaterial(x, y, z);
+        }
+        if (depth < plan.sandCapDepth) {
+            return plan.sandMaterial;
+        }
+        return this.base.strataMaterial(x, y, z);
+    }
+
+    private boolean isBedrock(int x, int y, int z) {
+        if (y == MIN_Y) {
+            return true;
+        }
+        if (y > MIN_Y + 3) {
+            return false;
+        }
+        long h = mix(this.seed ^ BEDROCK_SALT, x, z, 0L);
+        double roll = (h >>> 11) * 0x1.0p-53;
+        if (y == MIN_Y + 1) {
+            return roll < 0.65;
+        }
+        if (y == MIN_Y + 2) {
+            return roll < 0.35;
+        }
+        return roll < 0.12;
+    }
+
+    private static final int[] OASIS_BANDS = {
+        RED_SANDSTONE, RED_SANDSTONE, RED_SANDSTONE, RED_SANDSTONE,
+        SMOOTH_RED_SANDSTONE, SMOOTH_RED_SANDSTONE,
+        SANDSTONE, SANDSTONE, SANDSTONE,
+        RED_SANDSTONE, RED_SANDSTONE, RED_SANDSTONE,
+        CUT_RED_SANDSTONE, SMOOTH_RED_SANDSTONE, SMOOTH_RED_SANDSTONE,
+        SANDSTONE, SMOOTH_SANDSTONE,
+        RED_SANDSTONE, RED_SANDSTONE, RED_SANDSTONE
+    };
+
+    /** Red/orange-dominant layered sandstone bands for the Oasis rock body (thin pale strata as accents). */
+    private int structureStrata(int x, int y, int z) {
+        double band = y
+            + 2.9 * this.noise.noise2(x * 0.0115 + 3.7, z * 0.0115 - 5.2)
+            + 0.9 * this.noise.noise2(x * 0.040 - 7.3, z * 0.040 + 4.6);
+        int idx = Math.floorMod((int) Math.floor(band), OASIS_BANDS.length);
+        return OASIS_BANDS[idx];
+    }
+
+    /** Material of a structure span block at {@code y} between {@code lo..hi} of the given span kind. */
+    public int structureMaterial(Site site, int x, int y, int z, int lo, int hi, byte kind) {
+        boolean top = y == hi;
+        if (top) {
+            if (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF) {
+                // Walkable decks/bridges/shelves: pale smooth sandstone paving with mossy patches near the basin.
+                double n = this.noise.noise2(x * 0.09 + 21.3, z * 0.09 - 7.7);
+                if (y <= site.groundY + Math.max(6, (int) (10 * site.scale)) && n > 0.18) {
+                    return n > 0.42 ? MOSS : GRASS;
+                }
+                return n > 0.10 ? SMOOTH_SANDSTONE : SANDSTONE;
+            }
+            if (kind == KIND_STAIR) {
+                return (this.noise.noise2(x * 0.12, z * 0.12) > 0.15) ? SMOOTH_SANDSTONE : RED_SANDSTONE;
+            }
+            // Rock top: bright red-orange sand caps on high peaks, striated red sandstone elsewhere.
+            if (y >= site.peakStartY) {
+                return (this.noise.noise2(x * 0.16 + 3.0, z * 0.16 - 2.0) > -0.15) ? RED_SAND : SMOOTH_RED_SANDSTONE;
+            }
+            return this.structureStrata(x, y, z);
+        }
+        int depth = hi - y;
+        if (depth == 1 && (kind == KIND_DECK || kind == KIND_BRIDGE || kind == KIND_SHELF || kind == KIND_STAIR)) {
+            // Thin smooth lip right under a walkable cap; the bulk below stays striped.
+            return (this.noise.noise2(x * 0.08 + 4.0, z * 0.08 - 9.0) > 0.0)
+                ? SMOOTH_RED_SANDSTONE : RED_SANDSTONE;
+        }
+        if (y <= lo + 1) {
+            return (this.noise.noise2(x * 0.07 - 3.0, z * 0.07 + 6.0) > 0.1)
+                ? RED_SANDSTONE : SMOOTH_RED_SANDSTONE;
+        }
+        return this.structureStrata(x, y, z);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Site builder
+    // ---------------------------------------------------------------------------------------------
+
+    private final class SiteBuilder {
+        final long cellX;
+        final long cellZ;
+        final double cx;
+        final double cz;
+        final double s;
+        final boolean forced;
+        final Random rng;
+        final List<PrimitiveSculpt.Prim> prims = new ArrayList<>();
+        final List<PrimitiveSculpt.Cut> cuts = new ArrayList<>();
+        final List<Pad> pads = new ArrayList<>();
+        final List<PondLobe> lobes = new ArrayList<>();
+        final List<TowerInfo> towers = new ArrayList<>();
+        final List<TowerInfo> outerPillars = new ArrayList<>();
+        final List<DeckInfo> decks = new ArrayList<>();
+        final List<SupportInfo> supports = new ArrayList<>();
+        final int gy;
+        double entryAngle;
+        double reach;
+        int topEstimate;
+        int maxTowerTop;
+        double fallX, fallZ, fallAngle;
+        int fallTopY;
+        double pondBound;
+        double warpAmp, wxPhase, wzPhase;
+
+        SiteBuilder(long cellX, long cellZ, double cx, double cz, double scale, boolean forced, Random rng) {
+            this.cellX = cellX;
+            this.cellZ = cellZ;
+            this.cx = cx;
+            this.cz = cz;
+            this.s = scale;
+            this.forced = forced;
+            this.rng = rng;
+            this.gy = this.computeGroundY();
+            this.entryAngle = rng.nextDouble() * Math.PI * 2.0;
+            this.reach = 0.0;
+            this.topEstimate = this.gy;
+            this.maxTowerTop = this.gy;
+        }
+
+        int computeGroundY() {
+            double sum = 0.0;
+            int n = 0;
+            double r = 24.0 * this.s;
+            sum += base.baseHeight((int) Math.floor(cx), (int) Math.floor(cz));
+            n++;
+            for (int i = 0; i < 8; i++) {
+                double a = i * Math.PI / 4.0;
+                sum += base.baseHeight((int) Math.floor(cx + Math.cos(a) * r), (int) Math.floor(cz + Math.sin(a) * r));
+                n++;
+            }
+            return (int) Math.round(sum / n);
+        }
+
+        void trackReach(double px, double pz, double radius) {
+            double d = Math.hypot(px - cx, pz - cz) + radius;
+            if (d > reach) {
+                reach = d;
+            }
+        }
+
+        void addPrim(PrimitiveSculpt.Prim p, double boundRadius, double topY) {
+            prims.add(p);
+            trackReach(p.cx, p.cz, boundRadius);
+            if (topY > topEstimate) {
+                topEstimate = (int) Math.ceil(topY);
+            }
+        }
+
+        void addPad(double px, double pz, int topBlock, int thickness, double halfW, double halfL, double angle,
+                    double power, byte kind) {
+            Pad pad = new Pad(px, pz, topBlock, thickness, halfW, halfL, angle, power, kind);
+            pads.add(pad);
+            trackReach(px, pz, pad.boundRadius);
+            if (topBlock > topEstimate) {
+                topEstimate = topBlock;
+            }
+        }
+
+        boolean nearSupport(double x, double z, double radius) {
+            for (SupportInfo sp : supports) {
+                if (Math.hypot(x - sp.x(), z - sp.z()) < sp.radius() + radius + 1.0 * s) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void addCut(double x, double yBlockCenter, double z, double rx, double ry, double rz, double angle) {
+            double maxR = Math.max(rx, Math.max(ry, rz));
+            if (nearSupport(x, z, maxR)) {
+                return;
+            }
+            cuts.add(PrimitiveSculpt.cut(x, yBlockCenter - 0.5, z, rx, ry, rz, angle,
+                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0));
+            trackReach(x, z, Math.max(rx, rz) * 1.25);
+        }
+
+        Site build() {
+            double sc = this.s;
+            this.warpAmp = 2.1 * sc;
+            this.wxPhase = rng.nextDouble() * 360.0;
+            this.wzPhase = rng.nextDouble() * 360.0;
+
+            // Pond lobes (irregular union of two ellipses around the basin centre).
+            double pa = rng.nextDouble() * Math.PI;
+            double p1rx = (13.2 + 1.8 * rng.nextDouble()) * sc;
+            double p1rz = (10.6 + 1.8 * rng.nextDouble()) * sc;
+            this.lobes.add(new PondLobe((rng.nextDouble() * 2.0 - 1.0) * 1.5 * sc,
+                (rng.nextDouble() * 2.0 - 1.0) * 1.5 * sc, p1rx, p1rz, pa,
+                rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() * Math.PI * 2.0));
+            double a2 = pa + 1.2 + rng.nextDouble() * 1.4;
+            double od = (6.2 + 2.4 * rng.nextDouble()) * sc;
+            this.lobes.add(new PondLobe(Math.cos(a2) * od, Math.sin(a2) * od,
+                (6.0 + 2.0 * rng.nextDouble()) * sc, (5.0 + 1.6 * rng.nextDouble()) * sc,
+                rng.nextDouble() * Math.PI, rng.nextDouble() * Math.PI * 2.0,
+                rng.nextDouble() * Math.PI * 2.0));
+            for (PondLobe lobe : this.lobes) {
+                this.pondBound = Math.max(this.pondBound, lobe.bound);
+                trackReach(cx + lobe.ox, cz + lobe.oz, lobe.bound);
+            }
+
+            // Ring towers around the basin (D, E, A, B, C, F), leaving the entry gap around angle 0.
+            double[] relAngles = {0.55, 1.45, 2.30, 3.18, 4.10, 5.65};
+            double[] ringR = {43.0, 48.0, 34.0, 41.0, 46.0, 46.0};
+            double[] baseR = {9.4, 8.6, 11.4, 9.6, 9.0, 7.6};
+            double[] heights = {50.0, 44.0, 70.0, 54.0, 46.0, 38.0};
+            int[][] deckLevels = {{14, 28}, {14, 28}, {14, 28, 42}, {14, 28}, {14, 28}, {14}};
+
+            for (int i = 0; i < relAngles.length; i++) {
+                double ang = this.entryAngle + relAngles[i] + (rng.nextDouble() * 2.0 - 1.0) * 0.04;
+                double rr = ringR[i] * sc * (0.96 + 0.08 * rng.nextDouble());
+                double tx = cx + Math.cos(ang) * rr;
+                double tz = cz + Math.sin(ang) * rr;
+                this.buildTower(i, tx, tz, baseR[i], heights[i], deckLevels[i]);
+            }
+
+            // Spring pillar and waterfall shelf between towers A and B, standing at the pond shore.
+            this.buildSpringPillar();
+
+            // Three outer rock pillars carrying long high hanging bridges from tower upper decks (skyline arches).
+            double[] outer1 = this.buildOuterPillar(2.00, 66.0, 50.0, 28);
+            double[] outer2 = this.buildOuterPillar(-0.45, 62.0, 48.0, 28);
+            double[] outer3 = this.buildOuterPillar(4.75, 68.0, 44.0, 28);
+            int deck28 = gy + Math.max(7, (int) Math.round(28.0 * sc));
+            this.buildOuterBridge(towers.get(1).x(), towers.get(1).z(), outer1[0], outer1[1], deck28, 1.0,
+                new double[]{0.30, 0.70});
+            this.buildOuterBridge(towers.get(0).x(), towers.get(0).z(), outer2[0], outer2[1], deck28, 1.0,
+                new double[]{0.18, 0.82});
+            this.buildOuterBridge(towers.get(4).x(), towers.get(4).z(), outer3[0], outer3[1], deck28, 0.95,
+                new double[]{0.30, 0.70});
+
+            // Bridges between neighbouring towers at matching deck levels (L1 ring circuit + three higher spans).
+            int[][] bridges = {
+                {0, 1, 14}, {1, 2, 14}, {2, 3, 14}, {3, 4, 14}, {4, 5, 14},
+                {0, 1, 28}, {2, 3, 28}, {3, 4, 28}
+            };
+            for (int[] b : bridges) {
+                this.buildBridge(b[0], b[1], b[2]);
+            }
+
+            // Outer free-standing spires (silhouette ring, never blocking the entry path).
+            this.buildOuterSpires();
+
+            // Cuts: big windows, clustered noise-eaten bites, scalloped shelf rims (pads stay intact).
+            for (TowerInfo tower : towers) {
+                this.addTowerCuts(tower);
+            }
+            for (TowerInfo pillar : outerPillars) {
+                this.addTowerCuts(pillar);
+            }
+            for (DeckInfo deck : decks) {
+                if (deck.level() > 0) {
+                    this.addDeckRimCuts(deck);
+                }
+            }
+
+            // Entry path polyline from the outer rim to the basin edge.
+            double outerR = Math.max(reach * 0.86, 52.0 * sc);
+            double innerR = 24.0 * sc;
+            double startX = cx + Math.cos(entryAngle) * outerR;
+            double startZ = cz + Math.sin(entryAngle) * outerR;
+            double endX = cx + Math.cos(entryAngle + 0.22) * innerR;
+            double endZ = cz + Math.sin(entryAngle + 0.22) * innerR;
+            double midR = (outerR + innerR) * 0.5;
+            double side = (rng.nextBoolean() ? 1.0 : -1.0) * (6.0 + 5.0 * rng.nextDouble()) * sc;
+            double ctrlX = cx + Math.cos(entryAngle) * midR - Math.sin(entryAngle) * side;
+            double ctrlZ = cz + Math.sin(entryAngle) * midR + Math.cos(entryAngle) * side;
+            int samples = 24;
+            double[] pathX = new double[samples + 1];
+            double[] pathZ = new double[samples + 1];
+            for (int i = 0; i <= samples; i++) {
+                double t = i / (double) samples;
+                double u = 1.0 - t;
+                pathX[i] = u * u * startX + 2 * u * t * ctrlX + t * t * endX;
+                pathZ[i] = u * u * startZ + 2 * u * t * ctrlZ + t * t * endZ;
+            }
+            double pathHalfWidth = 3.0 * sc;
+
+            double basinR = 26.0 * sc;
+            double plazaR = 62.0 * sc;
+            double reachFinal = reach + 2.2 * sc;
+            double influenceR = Math.max(reachFinal + 8.0 * sc, plazaR + 10.0 * sc);
+            double zoneR = reachFinal + 7.0 * sc;
+            if (topEstimate > maxTowerTop) {
+                maxTowerTop = topEstimate;
+            }
+            int peakStart = gy + Math.max(8, (int) Math.round((maxTowerTop - gy) * 0.72));
+
+            return new Site(cellX, cellZ, forced, cx, cz, gy, sc, reachFinal, influenceR, basinR, plazaR, zoneR,
+                entryAngle, prims.toArray(new PrimitiveSculpt.Prim[0]), cuts.toArray(new PrimitiveSculpt.Cut[0]),
+                pads.toArray(new Pad[0]), lobes.toArray(new PondLobe[0]), towers.toArray(new TowerInfo[0]),
+                decks.toArray(new DeckInfo[0]), supports.toArray(new SupportInfo[0]), pathX, pathZ, pathHalfWidth,
+                fallX, fallZ, fallTopY, topEstimate, peakStart, warpAmp, wxPhase, wzPhase);
+        }
+
+        void buildTower(int index, double tx, double tz, double canonicalBaseR, double canonicalHeight,
+                        int[] deckLevels) {
+            double sc = this.s;
+            double br = canonicalBaseR * sc * (0.95 + 0.10 * rng.nextDouble());
+            int topH = Math.max(18, (int) Math.round(canonicalHeight * sc * (0.93 + 0.14 * rng.nextDouble())));
+            double tr = br * 0.92;
+            double deckR = br * 1.05;
+            double phase = rng.nextDouble() * Math.PI * 2.0;
+            double phase2 = rng.nextDouble() * Math.PI * 2.0;
+            double ellipseAngle = rng.nextDouble() * 0.5 - 0.25;
+            double leanX = (rng.nextDouble() * 2.0 - 1.0) * 0.016;
+            double leanZ = (rng.nextDouble() * 2.0 - 1.0) * 0.016;
+            int[] deckTops = new int[deckLevels.length];
+            for (int i = 0; i < deckLevels.length; i++) {
+                deckTops[i] = gy + Math.max(7, (int) Math.round(deckLevels[i] * sc));
+            }
+
+            // Massive main body: a truncated cone that either expands upward (flared crown) or tapers slightly,
+            // ending high so the tower reads as a huge column with a smaller orange pinnacle, not a tall pine cone.
+            double trunkTop = gy + topH * (0.80 + 0.05 * rng.nextDouble());
+            double expand = 0.94 + 0.12 * rng.nextDouble();
+            double topScale = 0.96 + 0.08 * rng.nextDouble();
+            addPrim(PrimitiveSculpt.cone(tx, gy - 4.0 * sc, tz, trunkTop, tr * topScale, tr * topScale * 0.94,
+                expand, ellipseAngle, 0.35 * sc, 0.25 * sc, phase, phase2),
+                tr * topScale * Math.max(1.0, expand) * 1.35 + topH * 0.01, trunkTop + 2.0 * sc);
+
+            // Root swell ring (kept inside the stair ring so the spiral stair stays open from the ground up) plus
+            // small organic root lobes around the base.
+            addPrim(PrimitiveSculpt.cone(tx, gy - 4.0 * sc, tz, gy + Math.min(topH * 0.24, 8.0 * sc),
+                tr * 0.97, tr * 0.93, 0.98, ellipseAngle, 0.25 * sc, 0.2 * sc, phase + 1.1, phase2 + 0.4),
+                tr * 1.25, gy + 9.0 * sc);
+            for (int rb = 0; rb < 2; rb++) {
+                double ra = rng.nextDouble() * Math.PI * 2.0;
+                double ro = tr * (0.50 + 0.10 * rng.nextDouble());
+                addPrim(PrimitiveSculpt.blob(tx + Math.cos(ra) * ro, gy + (2.2 + 1.5 * rng.nextDouble()) * sc,
+                    tz + Math.sin(ra) * ro, br * (0.26 + 0.08 * rng.nextDouble()),
+                    (3.0 + 1.6 * rng.nextDouble()) * sc, br * (0.24 + 0.08 * rng.nextDouble()), ra,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.12, (rng.nextDouble() * 2.0 - 1.0) * 0.12,
+                    phase + 4.0 + rb, phase2 + 1.8 + rb), br * 0.55, gy + 7.0 * sc);
+            }
+
+            // Organic swelling bulge on one flank.
+            double bulgeAng = rng.nextDouble() * Math.PI * 2.0;
+            double bulgeR = tr * (0.92 + 0.28 * rng.nextDouble());
+            double bulgeY = gy + topH * (0.26 + 0.20 * rng.nextDouble());
+            addPrim(PrimitiveSculpt.blob(tx + Math.cos(bulgeAng) * tr * 0.62, bulgeY,
+                tz + Math.sin(bulgeAng) * tr * 0.62, br * (0.42 + 0.18 * rng.nextDouble()),
+                Math.max(2.4 * sc, topH * 0.13), br * (0.40 + 0.18 * rng.nextDouble()), bulgeAng,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.1, (rng.nextDouble() * 2.0 - 1.0) * 0.1,
+                phase + 2.3, phase2 + 0.7), br * 0.85, bulgeY + topH * 0.16);
+
+            // Main orange peak: a smaller wide-based cone emerging from the top of the column.
+            double peakBottom = trunkTop - 2.0 * sc;
+            double peakTop = gy + topH;
+            double peakTopR = (1.1 + 0.5 * rng.nextDouble()) * sc;
+            double peakScale = Math.max(2.2, (tr * 0.94) / peakTopR);
+            addPrim(PrimitiveSculpt.cone(tx, peakBottom, tz, peakTop, peakTopR, peakTopR * 0.9, peakScale,
+                ellipseAngle, (rng.nextDouble() * 2.0 - 1.0) * 0.75 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.6 * sc,
+                phase + 0.4, phase2 + 2.1), tr * 1.4, peakTop + 1.5 * sc);
+            int topY = (int) Math.ceil(peakTop + 1.0);
+            maxTowerTop = Math.max(maxTowerTop, topY);
+            topEstimate = Math.max(topEstimate, (int) Math.ceil(peakTop + 1.5 * sc));
+
+            // Secondary smaller pinnacle beside the main peak on most towers.
+            if (canonicalHeight > 36.0 && rng.nextDouble() < 0.72) {
+                double a2 = rng.nextDouble() * Math.PI * 2.0;
+                double off = tr * (0.36 + 0.26 * rng.nextDouble());
+                double top2 = gy + topH * (0.90 + 0.08 * rng.nextDouble());
+                double r2 = (0.7 + 0.35 * rng.nextDouble()) * sc;
+                double sc2 = Math.max(2.0, (tr * 0.46) / r2);
+                addPrim(PrimitiveSculpt.cone(tx + Math.cos(a2) * off, trunkTop - 2.0 * sc,
+                    tz + Math.sin(a2) * off, top2, r2, r2 * 0.9, sc2, a2,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.5 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.5 * sc,
+                    phase + 3.2, phase2 + 1.4), tr * 1.2, top2 + 1.0);
+                topEstimate = Math.max(topEstimate, (int) Math.ceil(top2 + 1.0));
+            }
+
+            // Decks: wide flat walkable table around the trunk plus a thick rounded overhanging shelf underneath.
+            int[] deckTopArr = new int[deckLevels.length];
+            double maxPadR = 0.0;
+            for (int i = 0; i < deckLevels.length; i++) {
+                int deckTop = deckTops[i];
+                deckTopArr[i] = deckTop;
+                double dr = (deckR + 2.8 * sc) * (0.99 + 0.02 * rng.nextDouble());
+                maxPadR = Math.max(maxPadR, dr);
+                double padAngle = rng.nextDouble() * Math.PI * 0.5;
+                addPad(tx, tz, deckTop, 3, dr, dr, padAngle, 2.7, KIND_DECK);
+                // Rounded belly strictly inside the stair ring so it never blocks the climbing ribbon.
+                double discAngle = rng.nextDouble() * Math.PI;
+                double bellyR = Math.max(tr * 0.85, dr - 3.0 * sc);
+                double halfThick = (1.7 + 0.6 * rng.nextDouble()) * sc;
+                addPrim(PrimitiveSculpt.disc(tx + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc,
+                    deckTop - 1.35 * sc - halfThick,
+                    tz + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc,
+                    bellyR, bellyR * (0.9 + 0.15 * rng.nextDouble()), halfThick, discAngle,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.35 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.35 * sc,
+                    phase + i * 1.7, phase2 + i * 0.9), bellyR + 0.5 * sc, deckTop + 1.0);
+                decks.add(new DeckInfo(tx, tz, deckTop, dr, deckLevels[i]));
+            }
+            // Extra stacked cap discs above the highest deck (Desert Plateau-like stacked shelves, clear of stairs).
+            if (canonicalHeight > 40.0) {
+                int topDeck = deckTops[deckTops.length - 1];
+                int caps = 1 + rng.nextInt(2);
+                for (int c = 0; c < caps; c++) {
+                    double capY = topDeck + (5.0 + c * 4.5 + rng.nextDouble() * 1.5) * sc;
+                    if (capY > peakTop - 8.0 * sc) {
+                        break;
+                    }
+                    double cr = tr * (1.15 - 0.18 * c) * (0.9 + 0.2 * rng.nextDouble());
+                    addPrim(PrimitiveSculpt.disc(tx + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc, capY,
+                        tz + (rng.nextDouble() * 2.0 - 1.0) * 1.2 * sc, cr, cr * (0.86 + 0.2 * rng.nextDouble()),
+                        (1.2 + 0.5 * rng.nextDouble()) * sc, rng.nextDouble() * Math.PI,
+                        (rng.nextDouble() * 2.0 - 1.0) * 0.3 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.3 * sc,
+                        phase + 5.1 + c, phase2 + 2.6 + c), cr + 1.5 * sc, capY + 2.0 * sc);
+                }
+            }
+
+            // Spiral stair from ground (gy+1) to the highest deck, hugging the OUTSIDE rim of the stacked decks:
+            // its inner strips overlap each table while the outer part stays open, so steps can climb past the
+            // deck slabs and land on top from the rim instead of being swallowed under them.
+            // Only multi-level towers get their own stair; single-deck towers are reached through the bridge ring.
+            int maxDeckTop = deckTopArr[deckTopArr.length - 1];
+            int rise = maxDeckTop - gy;
+            if (rise > 0 && deckLevels.length >= 2) {
+                int nPads = Math.min(MAX_STAIRS, 2 * rise);
+                double sr = maxPadR + 0.2 * sc;
+                double spacing = 1.5 * sc;
+                double dTheta = spacing / sr;
+                double dir = rng.nextBoolean() ? 1.0 : -1.0;
+                double start = rng.nextDouble() * Math.PI * 2.0;
+                for (int i = 0; i < nPads; i++) {
+                    double th = start + dir * dTheta * i;
+                    int tb = gy + 1 + (i / 2);
+                    if (tb > maxDeckTop) {
+                        tb = maxDeckTop;
+                    }
+                    double px = tx + Math.cos(th) * sr;
+                    double pz = tz + Math.sin(th) * sr;
+                    addPad(px, pz, tb, 2, 2.6 * sc, 1.55 * sc, th, 4.0, KIND_STAIR);
+                }
+            }
+            towers.add(new TowerInfo(tx, tz, br, tr, deckR, topH, gy + topH, deckTopArr));
+        }
+
+        void buildSpringPillar() {
+            double sc = this.s;
+            double ang = this.entryAngle + 2.75 + (rng.nextDouble() * 2.0 - 1.0) * 0.04;
+            double rr = 17.0 * sc;
+            double sx = cx + Math.cos(ang) * rr;
+            double sz = cz + Math.sin(ang) * rr;
+            double r = 4.0 * sc;
+            double h = 25.0 * sc;
+            double ph = rng.nextDouble() * Math.PI * 2.0;
+            addPrim(PrimitiveSculpt.cyl(sx, gy - 4.0 * sc, sz, r * 0.72, r * 0.68, gy + h * 0.86,
+                ang, 0.01, -0.01, 1.4 * sc, 0.15 * sc, 0.1 * sc, ph, ph + 1.3), r * 1.3, gy + h * 0.9);
+            addPrim(PrimitiveSculpt.cone(sx, gy - 4.0 * sc, sz, gy + 8.0 * sc, r * 0.74, r * 0.70, 1.42,
+                ang, 0.15 * sc, 0.1 * sc, ph + 0.6, ph + 2.2), r * 1.55, gy + 9.0 * sc);
+            double topR = 0.75 * sc;
+            addPrim(PrimitiveSculpt.cone(sx, gy + h * 0.60, sz, gy + h, topR, topR * 0.9,
+                Math.max(2.0, (r * 0.62) / topR), ang, 0.3 * sc, -0.25 * sc, ph + 2.1, ph + 0.8),
+                r * 1.1, gy + h + 1.0);
+            supports.add(new SupportInfo(sx, sz, r * 1.5));
+
+            // Waterfall shelf extending from the spring pillar over the pond.
+            int shelfTop = gy + Math.max(10, (int) Math.round(19.0 * sc));
+            double inward = ang + Math.PI;
+            double shelfDist = 6.8 * sc;
+            double shx = sx + Math.cos(inward) * shelfDist;
+            double shz = sz + Math.sin(inward) * shelfDist;
+            double shR = 5.4 * sc;
+            addPad(shx, shz, shelfTop, 2, shR * 1.05, shR, inward, 2.5, KIND_SHELF);
+            double halfThick = 1.85 * sc;
+            addPrim(PrimitiveSculpt.disc(shx, shelfTop - 1.0 * sc - halfThick, shz, shR * 1.28, shR * 1.18,
+                halfThick, inward, 0.3 * sc, -0.2 * sc, ph + 4.1, ph + 0.3), shR * 1.35, shelfTop + 1.0);
+            // Thick bridge root joining the shelf into the pillar.
+            double mx = (sx + shx) * 0.5;
+            double mz = (sz + shz) * 0.5;
+            addPrim(PrimitiveSculpt.blob(mx, shelfTop - 3.1 * sc, mz, 3.4 * sc, 2.4 * sc, 3.0 * sc,
+                inward, 0.0, 0.0, ph + 3.0, ph + 1.2), 4.0 * sc, shelfTop - 0.5 * sc);
+
+            this.fallAngle = inward;
+            double fallR = Math.max(5.5 * sc, rr - shelfDist - 3.0 * sc);
+            this.fallX = cx + Math.cos(ang) * fallR;
+            this.fallZ = cz + Math.sin(ang) * fallR;
+            this.fallTopY = shelfTop;
+        }
+
+        double[] buildOuterPillar(double relAngle, double ringFactor, double canonicalHeight, double deckOffset) {
+            double sc = this.s;
+            double ang = this.entryAngle + relAngle + (rng.nextDouble() * 2.0 - 1.0) * 0.03;
+            double rr = ringFactor * sc;
+            double px = cx + Math.cos(ang) * rr;
+            double pz = cz + Math.sin(ang) * rr;
+            double br = (3.5 + 1.1 * rng.nextDouble()) * sc;
+            double h = canonicalHeight * sc * (0.93 + 0.12 * rng.nextDouble());
+            int deckTop = gy + Math.max(7, (int) Math.round(deckOffset * sc));
+            double phase = rng.nextDouble() * Math.PI * 2.0;
+            double phase2 = rng.nextDouble() * Math.PI * 2.0;
+            // Slender organic pillar with a flared root and a pointed orange peak.
+            addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, gy + h * 0.82, br * 0.92, br * 0.86,
+                0.95 + 0.12 * rng.nextDouble(), ang, 0.25 * sc, 0.2 * sc, phase, phase2), br * 1.3, gy + h * 0.85);
+            addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, gy + Math.min(h * 0.25, 9.0 * sc),
+                br * 0.90, br * 0.85, 1.32, ang, 0.2 * sc, 0.15 * sc, phase + 1.2, phase2 + 0.5), br * 1.45,
+                gy + 10.0 * sc);
+            double topR = (0.85 + 0.35 * rng.nextDouble()) * sc;
+            addPrim(PrimitiveSculpt.cone(px, gy + h * 0.78, pz, gy + h, topR, topR * 0.9,
+                Math.max(2.0, (br * 0.82) / topR), ang, (rng.nextDouble() * 2.0 - 1.0) * 0.5 * sc,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.45 * sc, phase + 2.4, phase2 + 0.8), br * 1.2, gy + h + 1.0);
+            // Walkable shelf at bridge height, with a wide rounded overhanging slab underneath.
+            double padR = br + 3.2 * sc;
+            double padAng = rng.nextDouble() * Math.PI * 0.5;
+            addPad(px, pz, deckTop, 3, padR, padR, padAng, 2.7, KIND_DECK);
+            double halfThick = (2.0 + 0.6 * rng.nextDouble()) * sc;
+            double over = (1.8 + 1.8 * rng.nextDouble()) * sc;
+            addPrim(PrimitiveSculpt.disc(px, deckTop - 1.3 * sc - halfThick, pz, padR + over,
+                padR + over * (0.8 + 0.25 * rng.nextDouble()), halfThick, rng.nextDouble() * Math.PI,
+                (rng.nextDouble() * 2.0 - 1.0) * 0.3 * sc, (rng.nextDouble() * 2.0 - 1.0) * 0.3 * sc,
+                phase + 3.3, phase2 + 1.7), padR + over + 1.0 * sc, deckTop + 1.0);
+            supports.add(new SupportInfo(px, pz, br * 1.35));
+            TowerInfo info = new TowerInfo(px, pz, br, br * 0.90, padR, h, gy + (int) h, new int[]{deckTop});
+            outerPillars.add(info);
+            decks.add(new DeckInfo(px, pz, deckTop, padR, -1));
+            return new double[]{px, pz, deckTop};
+        }
+
+        void buildOuterBridge(double ax, double az, double bx, double bz, int deckTop, double widthMul,
+                              double[] supportTs) {
+            double sc = this.s;
+            double dx = bx - ax;
+            double dz = bz - az;
+            double chord = Math.hypot(dx, dz);
+            if (chord < 4.0) {
+                return;
+            }
+            double nx = -dz / chord;
+            double nz = dx / chord;
+            double bow = (rng.nextBoolean() ? 1.0 : -1.0) * (3.0 + 2.5 * rng.nextDouble()) * sc;
+            double mx = (ax + bx) * 0.5 + nx * bow;
+            double mz = (az + bz) * 0.5 + nz * bow;
+            int samples = Math.max(8, (int) Math.ceil(chord / (2.05 * sc)));
+            double spacing = chord / samples;
+            double[] xs = new double[samples + 1];
+            double[] zs = new double[samples + 1];
+            for (int i = 0; i <= samples; i++) {
+                double t = i / (double) samples;
+                double u = 1.0 - t;
+                xs[i] = u * u * ax + 2 * u * t * mx + t * t * bx;
+                zs[i] = u * u * az + 2 * u * t * mz + t * t * bz;
+            }
+            for (int i = 0; i <= samples; i++) {
+                double t = i / (double) samples;
+                double px = xs[i];
+                double pz = zs[i];
+                double tanX;
+                double tanZ;
+                if (i == 0) {
+                    tanX = xs[1] - xs[0];
+                    tanZ = zs[1] - zs[0];
+                } else if (i == samples) {
+                    tanX = xs[i] - xs[i - 1];
+                    tanZ = zs[i] - zs[i - 1];
+                } else {
+                    tanX = xs[i + 1] - xs[i - 1];
+                    tanZ = zs[i + 1] - zs[i - 1];
+                }
+                double tangentAngle = Math.atan2(tanZ, tanX);
+                addPad(px, pz, deckTop, 2, Math.max(2.2 * sc, spacing * 0.82), 2.5 * sc * widthMul, tangentAngle,
+                    4.0, KIND_BRIDGE);
+                double arch = Math.sin(Math.PI * t);
+                double ry = (1.8 + 1.0 * arch) * sc;
+                double cyBlob = deckTop - 1.75 * sc - 0.9 * arch * sc;
+                addPrim(PrimitiveSculpt.blob(px, cyBlob, pz, Math.max(2.3 * sc, spacing * 0.78), ry,
+                    2.65 * sc * widthMul, tangentAngle, 0.0, 0.0, rng.nextDouble() * Math.PI * 2.0,
+                    rng.nextDouble() * Math.PI * 2.0), 3.4 * sc, cyBlob + ry + 0.5);
+            }
+            for (double t0 : supportTs) {
+                double t = t0;
+                double px = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * mx + t * t * bx;
+                double pz = (1 - t) * (1 - t) * az + 2 * t * (1 - t) * mz + t * t * bz;
+                double sr = (3.4 + 0.9 * rng.nextDouble()) * sc;
+                double topY = deckTop - 1.8 * sc;
+                double ph = rng.nextDouble() * Math.PI * 2.0;
+                addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, topY, sr * 0.86, sr * 0.84, 1.42, ang(px, pz),
+                    0.12 * sc, 0.1 * sc, ph, ph + 1.7), sr * 1.55, topY + 1.0);
+                addPrim(PrimitiveSculpt.blob(px, deckTop - 2.2 * sc, pz, sr * 1.3, 1.8 * sc, sr * 1.25,
+                    ang(px, pz), 0.0, 0.0, ph + 2.9, ph + 0.5), sr * 1.55, deckTop);
+                supports.add(new SupportInfo(px, pz, sr * 1.3));
+            }
+        }
+
+        double ang(double x, double z) {
+            return rng.nextDouble() * Math.PI;
+        }
+
+        void buildBridge(int ai, int bi, int levelOffset) {
+            double sc = this.s;
+            TowerInfo a = towers.get(ai);
+            TowerInfo b = towers.get(bi);
+            int deckTop = gy + Math.max(7, (int) Math.round(levelOffset * sc));
+            double ax = a.x();
+            double az = a.z();
+            double bx = b.x();
+            double bz = b.z();
+            double dx = bx - ax;
+            double dz = bz - az;
+            double chord = Math.hypot(dx, dz);
+            if (chord < 4.0) {
+                return;
+            }
+            double nx = -dz / chord;
+            double nz = dx / chord;
+            double bow = (rng.nextBoolean() ? 1.0 : -1.0) * (2.5 + 3.2 * rng.nextDouble()) * sc;
+            double mx = (ax + bx) * 0.5 + nx * bow;
+            double mz = (az + bz) * 0.5 + nz * bow;
+            int samples = Math.max(6, (int) Math.ceil(chord / (2.05 * sc)));
+            double spacing = chord / samples;
+            double[] xs = new double[samples + 1];
+            double[] zs = new double[samples + 1];
+            for (int i = 0; i <= samples; i++) {
+                double t = i / (double) samples;
+                double u = 1.0 - t;
+                xs[i] = u * u * ax + 2 * u * t * mx + t * t * bx;
+                zs[i] = u * u * az + 2 * u * t * mz + t * t * bz;
+            }
+            for (int i = 0; i <= samples; i++) {
+                double t = i / (double) samples;
+                double px = xs[i];
+                double pz = zs[i];
+                double tanX;
+                double tanZ;
+                if (i == 0) {
+                    tanX = xs[1] - xs[0];
+                    tanZ = zs[1] - zs[0];
+                } else if (i == samples) {
+                    tanX = xs[i] - xs[i - 1];
+                    tanZ = zs[i] - zs[i - 1];
+                } else {
+                    tanX = xs[i + 1] - xs[i - 1];
+                    tanZ = zs[i + 1] - zs[i - 1];
+                }
+                double tangentAngle = Math.atan2(tanZ, tanX);
+                // Deck pad (protected from cuts, flat walkable top).
+                addPad(px, pz, deckTop, 2, Math.max(2.2 * sc, spacing * 0.82), 2.55 * sc, tangentAngle, 4.0,
+                    KIND_BRIDGE);
+                // Thick petal blob below, deepest at mid-span -> hanging arch underside.
+                double arch = Math.sin(Math.PI * t);
+                double ry = (1.65 + 0.85 * arch) * sc;
+                double cyBlob = deckTop - 1.75 * sc - 0.8 * arch * sc;
+                addPrim(PrimitiveSculpt.blob(px, cyBlob, pz, Math.max(2.3 * sc, spacing * 0.78), ry,
+                    2.65 * sc, tangentAngle, (rng.nextDouble() * 2.0 - 1.0) * 0.08,
+                    (rng.nextDouble() * 2.0 - 1.0) * 0.08, rng.nextDouble() * Math.PI * 2.0,
+                    rng.nextDouble() * Math.PI * 2.0), 3.4 * sc, cyBlob + ry + 0.5);
+            }
+            // Thick supporting columns under longer spans.
+            int supportCount = chord > 34.0 * sc ? 2 : (chord > 16.0 * sc ? 1 : 0);
+            for (int k = 0; k < supportCount; k++) {
+                double t = supportCount == 1 ? 0.5 : (k == 0 ? 0.34 : 0.66);
+                t += (rng.nextDouble() * 2.0 - 1.0) * 0.035;
+                double px = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * mx + t * t * bx;
+                double pz = (1 - t) * (1 - t) * az + 2 * t * (1 - t) * mz + t * t * bz;
+                // Keep supports out of the pond and off the entry track.
+                for (int tries = 0; tries < 4; tries++) {
+                    double q = 1.0;
+                    for (PondLobe lobe : lobes) {
+                        q = Math.min(q, lobe.q(px - cx - lobe.ox, pz - cz - lobe.oz));
+                    }
+                    boolean onPath = this.distToPath(px, pz) < 5.5 * sc;
+                    if (q > 1.25 && !onPath) {
+                        break;
+                    }
+                    t = clamp(t + 0.09, 0.12, 0.88);
+                    px = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * mx + t * t * bx;
+                    pz = (1 - t) * (1 - t) * az + 2 * t * (1 - t) * mz + t * t * bz;
+                }
+                double sr = (3.2 + 0.9 * rng.nextDouble()) * sc;
+                double topY = deckTop - 1.8 * sc;
+                double ph = rng.nextDouble() * Math.PI * 2.0;
+                addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, topY, sr * 0.82, sr * 0.80, 1.42,
+                    rng.nextDouble() * Math.PI, 0.1 * sc, 0.1 * sc, ph, ph + 1.9), sr * 1.55, topY + 1.0);
+                addPrim(PrimitiveSculpt.blob(px, deckTop - 2.1 * sc, pz, sr * 1.25, 1.7 * sc, sr * 1.2,
+                    rng.nextDouble() * Math.PI, 0.0, 0.0, ph + 2.7, ph + 0.4), sr * 1.5, deckTop);
+                supports.add(new SupportInfo(px, pz, sr * 1.25));
+            }
+        }
+
+        double distToPath(double px, double pz) {
+            // Coarse estimate used only while placing supports before the final path polyline exists.
+            double ang = Math.atan2(pz - cz, px - cx);
+            double r = Math.hypot(px - cx, pz - cz);
+            if (r < 24.0 * s) {
+                return 0.0;
+            }
+            double d = Math.abs(Math.atan2(Math.sin(ang - entryAngle), Math.cos(ang - entryAngle)));
+            return d * r;
+        }
+
+        void buildOuterSpires() {
+            double sc = this.s;
+            double[] rel = {0.95, 1.25, 2.75, 3.65, 4.25, 5.25};
+            for (double relAng : rel) {
+                double ang = entryAngle + relAng + (rng.nextDouble() * 2.0 - 1.0) * 0.08;
+                double br = (2.8 + 1.8 * rng.nextDouble()) * sc;
+                double h = (16.0 + 16.0 * rng.nextDouble()) * sc;
+                double rr = (57.0 + 6.0 * rng.nextDouble()) * sc;
+                boolean ok = false;
+                for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+                    double px = cx + Math.cos(ang) * rr;
+                    double pz = cz + Math.sin(ang) * rr;
+                    double clearance = 999.0;
+                    for (TowerInfo t : towers) {
+                        double need = (t.deckRadius() + 3.9 * sc) + br * 1.55 + 1.5 * sc;
+                        clearance = Math.min(clearance, Math.hypot(px - t.x(), pz - t.z()) - need);
+                    }
+                    for (TowerInfo t : outerPillars) {
+                        double need = t.deckRadius() + br * 1.55 + 2.0 * sc;
+                        clearance = Math.min(clearance, Math.hypot(px - t.x(), pz - t.z()) - need);
+                    }
+                    if (clearance > 0.0) {
+                        double ph = rng.nextDouble() * Math.PI * 2.0;
+                        double topR = (0.65 + 0.3 * rng.nextDouble()) * sc;
+                        addPrim(PrimitiveSculpt.cone(px, gy - 4.0 * sc, pz, gy + h * 0.58, br * 0.86, br * 0.82,
+                            1.32, ang, 0.2 * sc, 0.15 * sc, ph, ph + 1.7), br * 1.35, gy + h * 0.6);
+                        addPrim(PrimitiveSculpt.cyl(px, gy - 4.0 * sc, pz, br * 0.58, br * 0.54,
+                            gy + h * 0.9, ang, 0.012, -0.01, 1.3 * sc, 0.2 * sc, 0.1 * sc, ph + 1.0, ph + 2.4),
+                            br * 0.95, gy + h * 0.92);
+                        double pScale = Math.max(2.0, (br * 0.5) / topR);
+                        addPrim(PrimitiveSculpt.cone(px, gy + h * 0.62, pz, gy + h, topR, topR * 0.9, pScale,
+                            ang, 0.4 * sc, 0.3 * sc, ph + 2.6, ph + 0.9), br * 0.8, gy + h + 1.0);
+                        if (rng.nextDouble() < 0.55) {
+                            double capY = gy + h * (0.46 + 0.12 * rng.nextDouble());
+                            addPrim(PrimitiveSculpt.disc(px + Math.cos(ang) * br * 0.3, capY, pz + Math.sin(ang) * br * 0.3,
+                                br * 1.5, br * 1.35, 1.0 * sc, ang, 0.2 * sc, -0.15 * sc, ph + 3.1, ph + 1.2),
+                                br * 2.0, capY + 1.5);
+                        }
+                        ok = true;
+                    } else {
+                        rr += 3.5 * sc;
+                    }
+                }
+            }
+        }
+
+        void addTowerCuts(TowerInfo tower) {
+            double sc = this.s;
+            double tx = tower.x();
+            double tz = tower.z();
+            double tr = tower.trunkRadius();
+            int topY = tower.topY();
+            double height = topY - gy;
+            int[] deckTops = tower.deckTops();
+            boolean slender = tower.baseRadius() < 6.0 * sc;
+
+            // Ground-level through-arch in wide tower bases (skipped on slender bridge pillars, where it would
+            // sever the column from its root).
+            if (!slender && height > 34.0 * sc) {
+                double archY = gy + (3.6 + 0.8 * rng.nextDouble()) * sc;
+                addCut(tx, archY, tz, tr * 2.4, (2.7 + 0.7 * rng.nextDouble()) * sc,
+                    (2.6 + 0.7 * rng.nextDouble()) * sc, rng.nextDouble() * Math.PI);
+            }
+
+            // Large oval through-windows (one on shorter/slender towers, two on taller wide ones).
+            int windows = (!slender && height > 42.0 * sc) ? 2 : 1;
+            double lastWy = -9999.0;
+            for (int w = 0; w < windows; w++) {
+                double wy = gy + height * (w == 0 ? 0.56 + 0.08 * rng.nextDouble() : 0.72 + 0.08 * rng.nextDouble());
+                for (int guard = 0; guard < 5; guard++) {
+                    boolean bad = Math.abs(wy - lastWy) < 7.0 * sc;
+                    for (int d : deckTops) {
+                        if (Math.abs(wy - d) < 4.2 * sc) {
+                            bad = true;
+                            break;
+                        }
+                    }
+                    if (!bad) {
+                        break;
+                    }
+                    wy += 4.5 * sc;
+                }
+                wy = clamp(wy, gy + 8.0 * sc, topY - 5.0 * sc);
+                lastWy = wy;
+                double winRy = (2.7 + 1.2 * rng.nextDouble()) * sc;
+                double winRz = (2.3 + 1.0 * rng.nextDouble()) * sc;
+                double winAng = rng.nextDouble() * Math.PI;
+                addCut(tx, wy, tz, tr * 2.25, winRy, winRz, winAng);
+            }
+
+            // Clustered noise-eaten bites on the outer flank.
+            int clusters = (!slender && height > 30.0 * sc) ? 2 : 1;
+            for (int c = 0; c < clusters; c++) {
+                double baseAng = rng.nextDouble() * Math.PI * 2.0;
+                double cy = gy + height * (0.24 + 0.44 * rng.nextDouble());
+                boolean adjusted = true;
+                for (int guard = 0; guard < 5 && adjusted; guard++) {
+                    adjusted = false;
+                    for (int d : deckTops) {
+                        if (Math.abs(cy - d) < 4.4 * sc || Math.abs(cy - lastWy) < 4.5 * sc) {
+                            cy += 4.2 * sc;
+                            adjusted = true;
+                            break;
+                        }
+                    }
+                }
+                cy = clamp(cy, gy + 7.0 * sc, topY - 6.0 * sc);
+                int n = 4 + rng.nextInt(3);
+                double bend = (rng.nextDouble() - 0.5) * 1.6 * sc;
+                for (int k = 0; k < n; k++) {
+                    double phi = baseAng + (rng.nextDouble() - 0.5) * 0.9;
+                    double rad = tr * (0.88 + 0.10 * rng.nextDouble());
+                    double px = tx + Math.cos(phi) * rad - Math.sin(phi) * bend * (rng.nextDouble() * 2 - 1);
+                    double pz = tz + Math.sin(phi) * rad + Math.cos(phi) * bend * (rng.nextDouble() * 2 - 1);
+                    double py = cy + (rng.nextDouble() * 2.0 - 1.0) * 2.4 * sc;
+                    addCut(px, py, pz, (1.2 + 1.3 * rng.nextDouble()) * sc, (1.1 + 1.1 * rng.nextDouble()) * sc,
+                        (1.2 + 1.3 * rng.nextDouble()) * sc, rng.nextDouble() * Math.PI);
+                }
+            }
+            // A second small pocket / entry arch on one side of the trunk near the lower third.
+            if (!slender && height > 26.0 * sc) {
+                double pa = rng.nextDouble() * Math.PI * 2.0;
+                double pr = tr * 0.86;
+                addCut(tx + Math.cos(pa) * pr, gy + height * 0.36, tz + Math.sin(pa) * pr,
+                    (1.7 + 0.8 * rng.nextDouble()) * sc, (2.0 + 0.8 * rng.nextDouble()) * sc,
+                    (1.6 + 0.8 * rng.nextDouble()) * sc, rng.nextDouble() * Math.PI);
+            }
+        }
+
+        void addDeckRimCuts(DeckInfo deck) {
+            double sc = this.s;
+            double radius = deck.radius();
+            if (radius < 8.0 * sc) {
+                return;
+            }
+            int bites = radius > 10.5 * sc ? 2 : 1;
+            for (int i = 0; i < bites; i++) {
+                double a = rng.nextDouble() * Math.PI * 2.0;
+                double r = radius + (1.4 + 1.5 * rng.nextDouble()) * sc;
+                double px = deck.x() + Math.cos(a) * r;
+                double pz = deck.z() + Math.sin(a) * r;
+                double py = deck.topBlock() - 2.2 * sc;
+                addCut(px, py, pz, (1.7 + 1.0 * rng.nextDouble()) * sc, (1.5 + 0.7 * rng.nextDouble()) * sc,
+                    (1.7 + 1.0 * rng.nextDouble()) * sc, a + (rng.nextDouble() * 0.8 - 0.4));
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Math helpers
+    // ---------------------------------------------------------------------------------------------
+
+    private static double smoothstep(double edge0, double edge1, double x) {
+        if (edge0 == edge1) {
+            return x < edge0 ? 0.0 : 1.0;
+        }
+        double t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return value < min ? min : (value > max ? max : value);
+    }
+
+    private static long mix(long seed, long a, long b, long c) {
+        long h = seed ^ 0x9E3779B97F4A7C15L;
+        h ^= a * 0xBF58476D1CE4E5B9L;
+        h ^= Long.rotateLeft(b * 0x94D049BB133111EBL, 27);
+        h ^= Long.rotateLeft(c * 0xD6E8FEB86659FD93L, 41);
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        return h;
+    }
+}

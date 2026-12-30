@@ -2782,3 +2782,63 @@ Supersedes the radius/feature-size notes in 20.8:
   radius200 (15 checks) dedicated-server smokes, offline radius probes 200..5000, and combined all_biomes smoke all
   PROBE_OK. Stronger wavy biome warp + anchor-only 1.30x bigger forced Mountains massif / Floating cluster (ramped from
   min radius 200), full details in 20.8-20.10.
+
+### 20.22 Desert family rework: clean Desert, mixed general desert and giant Oasis landmark
+
+- `ArchDesertField` now has a `Style` profile: `PLAIN` (clean dunes/strata, no small oases, no relief hills/knobs, no
+  cup formations, no old oasis rock arches) and `MIXED` (dunes/strata + small oasis ponds + low sandstone hills/knobs;
+  cups and old `OasisArch` rockwork removed everywhere; `oasisArchesNear` returns empty and `Formation` rocks return
+  null). Old `ArchDesertField.Formation`/cup code is dead legacy. `ArchDesertChunkGenerator` builds `MIXED` by default
+  and `PLAIN` for Anchor World's normal `arch_desert` desert (and Anchor Layered Plateau lowlands via
+  `LayeredPlateauField`: `PLAIN` in Anchor World, `MIXED` otherwise). `ArchDesertChunkGenerator.buildBaseChunk` is the
+  pure base terrain; `buildChunk` wraps it and delegates chunks overlapping an Oasis site to `OasisChunkGenerator` in
+  MIXED worlds (standalone general desert preset `arch_desert` includes rare Oasis sites).
+- New `OasisField` (pure Java) + `OasisChunkGenerator` (codec `sonariaworld:oasis`; optional `single_site` bool for the
+  standalone presets). Sites: `SITE_CELL=640`, `SITE_CHANCE=0.30`, ~1.9x scale range 1.0..1.14 (reach ~70-88 blocks,
+  top ~75-85 blocks above ground); combined sites accepted only inside `arch_desert` with `withinBorderClearance(
+  influence+8)`, avoiding higher-priority landmark routes, ocean/sea water and shared-river/coast flooding. Anchor
+  World has exactly ONE forced Oasis site: it reuses the old central desert lake-protect centre slot of
+  `AnchorLayout` (so the whole climate layout, all other centres, anchor jitter, river and Ozero lake remain unchanged)
+  with `FORCE_OASIS=128`, refined by `refineForcedCenter` and fitted with `scale=clamp((avail-4)/90, 0.36, 1.04)`
+  (r400 seeds scale 0.54..0.68, purity 1.000; r600/r1000 ~0.84..1.04). The old central lake is no longer carved
+  (`AnchorFeatureCarver` skips lake slot 0), and Anchor's normal desert biome is clean `PLAIN` (no random ponds/relief).
+- Structure anatomy (all deterministic analytic primitives): six ring towers D/E/A/B/C/F around a pond basin (heights
+  ~38-70 canonical; flared/expanding truncated-cone bodies + small orange peaks + bulges), 3-5 stacked walkable deck
+  tables per multi-level tower (rounded-square pads with thick sides), 3 outer rock pillars with high hanging arch
+  bridges at +28, 5 L1 ring bridges + 3 L2 bridges between towers, long blob-chain arch undersides, thick flared cone
+  support columns, spiral stairs around the outside rim of A/B/D decks (0.5-1 block step pace), cut-out base arches,
+  oval through-windows, clustered noise-eaten bite cuts, shelf belly discs, outer spires, spring pillar with waterfall
+  shelf. Ponds are a 2-lobe noisy shape (waterY = groundY; depth 1..4; clay/sand bed), surrounded by a flat grassy
+  meadow basin (`basinRadius=26*scale`), then a sandy plaza (`plazaRadius=62*scale`) with an entry path and smooth
+  blend to dunes at `influenceRadius=max(reach+2.2s+8s, plaza+10s)`. `Pad`s (decks/bridges/stairs) are unioned outside
+  `PrimitiveSculpt` cuts; stair pads get a guaranteed 3-block stairwell clearance cut through any shelf/deck above, so
+  all 15 deck pads (12 tower + 3 outer pillar decks) are reachable from basin ground (offline `OasisProbe` 15/15 in
+  standalone and anchor; floating rock components: 0-1 single block). A red/orange-dominant `structureStrata` palette
+  (red/smooth/cut red sandstone + thin pale sandstone bands, red sand/orange peaks, moss/grass patches on low decks)
+  keeps structure walls warm red/orange; all vanilla blocks, terracotta-free.
+- Oasis artwork/decor is done analytically in `OasisChunkGenerator`: preserves base chunk outside the influence circle
+  and rebuilds only columns inside (terrain+bassin/pond+waterfall+spans), `getBaseColumn` mirrors the same plan; decor
+  adds shoreline sugar cane, pond lily pads, palms ringing the pond (6x6 cell grid) and on decks, short grass/fern/
+  flowers on lush soil, hanging roots and sparse ochre froglight/shroomlight under overhangs; waterfall columns replace
+  structure spans vertically from `waterY+1..fallTopY` with water (3x3-ish falling column through the shelf lip).
+- `ArchDesertField` suppression: `OasisField.overlapsOasisInfluence` makes `MIXED` oasesNear skip small oasis basins
+  and hill/knob relief whose footprint would touch any Oasis influence (via shared cached field, cycle-guarded), so the
+  Oasis overlay never slices a mixed feature at its edge; water/relief inside the footprint simply vanishes. Combined
+  routing: `CombinedSonariaChunkGenerator` adds `oasisDelegate`, cached `intersectsOasisRouteCached` (after plains
+  route), routes footprint chunks to `OasisChunkGenerator`, protects Oasis columns from shared `RiverCarver`, skips
+  Oasis columns in `applyBorderSurfaceOverride`. In Anchor World `oasisRoute` uses `routePath="oasis"`; in `all_biomes`
+  the biome stays `arch_desert`. `OasisField` shared fields are keyed by seed+borderGrid+anchor layout state.
+- Biomes/presets: new `sonariaworld:oasis` biome JSON (ore stage only, no surface feature conflicts) + lang
+  "Desert Oasis", new standalone world preset `sonariaworld:oasis` (`single_site:true`, fixed oasis biome, site centre
+  (8,8)), added to `normal.json` after `arch_desert`; `oasis` is filtered out of `AllModBiomesBiomeSource` (all_biomes
+  stays 10 climate biomes). `AnchorBiomeSource` excludes `oasis` from the climate list but stores its holder and
+  resolves it inside the arch climate region when `OasisField.anchorZoneContains(seed,x,z)` (zone radius reach+7s).
+  `/sonaria worldgen oasis` teleports to the nearest giant Oasis landmark; `/sonaria worldgen arch` now targets a
+  small mixed-desert oasis pond with Oasis fallback.
+- Verified: `OasisProbe` standalone cell(-2,-1) 15/15 decks, anchor seed16 15/15 decks, max walking step 1; boundary
+  probe 256 samples max height step 1; `OasisSmokeFind` standalone site (8,8) gy73, combined site cell(-13,-1)
+  (-7875,-211) gy71 (biome arch_desert, no separate oasis biome), anchor site (142.9,48.4) gy71; dedicated-server
+  smokes seed16 all PROBE_OK: standalone `sonariaworld:oasis` 7/7 (pond water, basin moss, tower solid, deck, waterfall
+  top/mid, oasis biome), combined `all_biomes` 7/7, Anchor `anchors` 20/20 (Oasis 8 + grove/mountain/volcano/plateau/
+  floating/lake2/river/outer sea/tundra1-3 regressions all pass, 0 errors/warnings). Temp probes: `OasisVoxelRender`,
+  `OasisProbe`, `OasisFind`, `OasisAnchorCheck`, `OasisSmokeFind`, `OasisBoundaryProbe`, `OasisMatStats`.

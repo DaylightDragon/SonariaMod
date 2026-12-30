@@ -17,6 +17,7 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.daylight.sonariaworld.SonariaWorldCommon;
 import org.daylight.sonariaworld.common.worldgen.AnchorLayout;
 import org.daylight.sonariaworld.common.worldgen.BiomeBorderField;
+import org.daylight.sonariaworld.common.worldgen.OasisField;
 import org.daylight.sonariaworld.common.worldgen.PlainsSubBiomes;
 import org.daylight.sonariaworld.common.worldgen.RedwoodsSubBiomes;
 
@@ -45,6 +46,7 @@ public final class AnchorBiomeSource extends BiomeSource {
     private volatile int redwoodsFlatIndex = -1;
     private volatile int redwoodsHighlandsIndex = -1;
     private volatile int redwoodsForestIndex = -1;
+    private volatile Holder<Biome> oasisBiome;
 
     public AnchorBiomeSource(HolderGetter<Biome> getter) {
         this.getter = getter;
@@ -57,7 +59,9 @@ public final class AnchorBiomeSource extends BiomeSource {
 
     @Override
     protected Stream<Holder<Biome>> collectPossibleBiomes() {
-        return this.modBiomes().stream();
+        List<Holder<Biome>> biomes = this.modBiomes();
+        Holder<Biome> oasis = this.oasisBiome;
+        return oasis == null ? biomes.stream() : Stream.concat(biomes.stream(), Stream.of(oasis));
     }
 
     public Holder<Biome> biomeAtBlock(int blockX, int blockZ) {
@@ -67,7 +71,7 @@ public final class AnchorBiomeSource extends BiomeSource {
     public Holder<Biome> biomeAtBlockSmooth(int blockX, int blockZ) {
         List<Holder<Biome>> biomes = this.modBiomes();
         int index = BiomeBorderField.biomeIndexAt(blockX + 0.5, blockZ + 0.5, 512, biomes.size());
-        return biomes.get(this.resolveSubBiome(index, blockX + 0.5, blockZ + 0.5));
+        return this.resolveBiome(biomes, index, blockX + 0.5, blockZ + 0.5);
     }
 
     public Holder<Biome> biomeAtBlockLow(int blockX, int blockZ) {
@@ -85,6 +89,15 @@ public final class AnchorBiomeSource extends BiomeSource {
         double x = quartX * 4.0 + 2.0;
         double z = quartZ * 4.0 + 2.0;
         int index = BiomeBorderField.biomeIndexAt(x, z, 512, biomes.size());
+        return this.resolveBiome(biomes, index, x, z);
+    }
+
+    private Holder<Biome> resolveBiome(List<Holder<Biome>> biomes, int index, double x, double z) {
+        AnchorLayout layout = BiomeBorderField.anchorLayout();
+        if (layout != null && index == BiomeBorderField.archIndex() && this.oasisBiome != null
+            && OasisField.anchorZoneContains(layout.seed(), x, z)) {
+            return this.oasisBiome;
+        }
         return biomes.get(this.resolveSubBiome(index, x, z));
     }
 
@@ -135,11 +148,20 @@ public final class AnchorBiomeSource extends BiomeSource {
             if (cached == null || key != this.cachedLookupKey) {
                 HolderLookup<Biome> lookup = resolveLookup(key);
                 List<Holder<Biome>> found = new ArrayList<>();
-                lookup.listElements()
+                Holder<Biome> oasisHolder = null;
+                List<Holder.Reference<Biome>> refs = lookup.listElements()
                     .filter(ref -> ref.key().identifier().getNamespace().equals(SonariaWorldCommon.MOD_ID))
                     .sorted(Comparator.comparing(ref -> ref.key().identifier().toString()))
-                    .forEach(found::add);
+                    .toList();
+                for (Holder.Reference<Biome> ref : refs) {
+                    if (ref.key().identifier().getPath().equals("oasis")) {
+                        oasisHolder = ref;
+                    } else {
+                        found.add(ref);
+                    }
+                }
                 cached = List.copyOf(found);
+                this.oasisBiome = oasisHolder;
                 this.cachedLookupKey = key;
                 this.cachedModBiomes = cached;
                 int arch = -1, redwoods = -1, tundra = -1, swamp = -1, volcano = -1, layered = -1;

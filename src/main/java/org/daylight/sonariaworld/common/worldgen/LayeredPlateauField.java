@@ -145,8 +145,11 @@ public final class LayeredPlateauField {
         this.seed = seed;
         this.borderGrid = borderGrid;
         this.noise = new ArchDesertField.SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
-        // Ordinary lowland landscape (dunes, mountain-free relief, oases) comes from the previous Arch Desert biome.
-        this.landscape = new ArchDesertField(seed, borderGrid);
+        // Ordinary lowland landscape (dunes, relief, oases in mixed worlds) comes from the shared Arch Desert base.
+        // Anchor worlds use the clean structureless desert under their plateaus; other worlds keep small oasis basins.
+        ArchDesertField.Style lowStyle = BiomeBorderField.isAnchorWorld()
+            ? ArchDesertField.Style.PLAIN : ArchDesertField.Style.MIXED;
+        this.landscape = new ArchDesertField(seed, borderGrid, lowStyle);
         this.palette = this.landscape;
     }
 

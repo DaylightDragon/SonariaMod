@@ -141,21 +141,54 @@ public final class ArchDesertField {
 
     private final long seed;
     private final int borderGrid;
+    private final Style style;
     private final SeedNoise noise;
     private final ConcurrentHashMap<Long, Optional<Formation>> formationCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Formation>> hillCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Formation>> knobCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Optional<Oasis>> oasisCache = new ConcurrentHashMap<>();
 
+    /**
+     * Desert content profile shared by all worlds and the Layered Plateau lowlands.
+     *
+     * <ul>
+     *   <li>{@link #PLAIN} - clean dunes and strata only: no formations, no relief hills/knobs and no oasis basins.
+     *       Used for the structureless anchor-world desert.</li>
+     *   <li>{@link #MIXED} - general desert: dunes and strata plus small oasis water basins and low sandstone
+     *       relief. Large cup formations and old oasis rock arches are disabled; giant Oasis landmarks are added by
+     *       the separate oasis field on top of this base.</li>
+     * </ul>
+     */
+    public enum Style {
+        PLAIN, MIXED
+    }
+
     public ArchDesertField(long seed) {
-        this(seed, 0);
+        this(seed, 0, Style.MIXED);
     }
 
     /** {@code borderGrid > 0} enables the shared combined-world Redwoods-hill height blend near biome borders. */
     public ArchDesertField(long seed, int borderGrid) {
+        this(seed, borderGrid, Style.MIXED);
+    }
+
+    public ArchDesertField(long seed, int borderGrid, Style style) {
         this.seed = seed;
         this.borderGrid = borderGrid;
+        this.style = style == null ? Style.MIXED : style;
         this.noise = new SeedNoise(mix(seed, NOISE_SALT, 0x1234L, 0x5678L));
+    }
+
+    public Style style() {
+        return this.style;
+    }
+
+    private boolean oasesEnabled() {
+        return this.style == Style.MIXED;
+    }
+
+    private boolean reliefEnabled() {
+        return this.style == Style.MIXED;
     }
 
     public long seed() {
@@ -276,6 +309,9 @@ public final class ArchDesertField {
 
     /** Oasis sites whose outer shore footprint may intersect the given box. */
     public List<Oasis> oasesNear(int minX, int minZ, int maxX, int maxZ) {
+        if (!this.oasesEnabled()) {
+            return new ArrayList<>();
+        }
         int cellMinX = Math.floorDiv(minX - OASIS_QUERY_MARGIN, OASIS_CELL);
         int cellMaxX = Math.floorDiv(maxX + OASIS_QUERY_MARGIN, OASIS_CELL);
         int cellMinZ = Math.floorDiv(minZ - OASIS_QUERY_MARGIN, OASIS_CELL);
@@ -295,10 +331,19 @@ public final class ArchDesertField {
             // biome or chunk border.
             out.removeIf(oasis -> oasis.nearBorder(this.borderGrid, OASIS_BORDER_CLEARANCE));
         }
+        if (this.oasesEnabled() && !out.isEmpty()) {
+            // Giant Oasis landmarks replace everything in their footprint: small mixed-desert oases that would
+            // intersect an Oasis influence radius are omitted consistently everywhere.
+            out.removeIf(oasis -> OasisField.overlapsOasisInfluence(this.seed, this.borderGrid,
+                oasis.centerX, oasis.centerZ, oasis.horizontalReach() + 4.0));
+        }
         return out;
     }
 
     public Oasis oasisAt(long cellX, long cellZ) {
+        if (!this.oasesEnabled()) {
+            return null;
+        }
         long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
         Optional<Oasis> cached = this.oasisCache.get(key);
         if (cached == null) {
@@ -355,19 +400,16 @@ public final class ArchDesertField {
 
     /** Oasis rock arches whose bounds intersect the given box (a subset of the nearby oases). */
     public List<OasisArch> oasisArchesNear(int minX, int minZ, int maxX, int maxZ) {
-        List<Oasis> oases = oasesNear(minX, minZ, maxX, maxZ);
-        List<OasisArch> out = new ArrayList<>();
-        for (int i = 0; i < oases.size(); i++) {
-            OasisArch arch = oases.get(i).arch;
-            if (arch != null && arch.intersects(minX, minZ, maxX, maxZ)) {
-                out.add(arch);
-            }
-        }
-        return out;
+        // The old oasis rockwork (noise spurs / bank bridges) was removed together with the cup formations; oasis
+        // basins now stay as clean ponds and large landmarks are built by OasisField.
+        return new ArrayList<>();
     }
 
     /** Finds the oasis whose centre is closest to the query point, searching at most maxCellRadius grid cells. */
     public Oasis nearestOasis(int x, int z, int maxCellRadius) {
+        if (!this.oasesEnabled()) {
+            return null;
+        }
         int baseCellX = Math.floorDiv(x, OASIS_CELL);
         int baseCellZ = Math.floorDiv(z, OASIS_CELL);
         Oasis best = null;
@@ -529,23 +571,16 @@ public final class ArchDesertField {
     // Sculpted upside-down-cup formations
     // ---------------------------------------------------------------------------------------------
 
-    /** Main formation sites (large sculpted cups with possible satellites). */
+    /** Main formation sites. The old inverted-cup cave-network formations were removed from the desert family. */
     public Formation formationAt(long cellX, long cellZ) {
-        long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
-        Optional<Formation> cached = this.formationCache.get(key);
-        if (cached == null) {
-            if (this.formationCache.size() > CACHE_LIMIT) {
-                this.formationCache.clear();
-            }
-            Formation computed = computeFormation(cellX, cellZ);
-            cached = Optional.ofNullable(computed);
-            this.formationCache.put(key, cached);
-        }
-        return cached.orElse(null);
+        return null;
     }
 
-    /** Small frequent cup sites (low rock bumps supplying random height relief). */
+    /** Small frequent rock bumps supplying low desert relief (disabled in clean PLAIN deserts). */
     public Formation knobAt(long cellX, long cellZ) {
+        if (!this.reliefEnabled()) {
+            return null;
+        }
         long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
         Optional<Formation> cached = this.knobCache.get(key);
         if (cached == null) {
@@ -559,8 +594,11 @@ public final class ArchDesertField {
         return cached.orElse(null);
     }
 
-    /** Medium plain-sandstone hills / rock clusters scattered across the desert. */
+    /** Medium plain-sandstone hills / rock clusters scattered across the mixed desert. */
     public Formation hillAt(long cellX, long cellZ) {
+        if (!this.reliefEnabled()) {
+            return null;
+        }
         long key = (cellX << 32) ^ (cellZ & 0xFFFFFFFFL);
         Optional<Formation> cached = this.hillCache.get(key);
         if (cached == null) {
@@ -716,6 +754,10 @@ public final class ArchDesertField {
             : (roll < 0.92 ? 5.0 + rng.nextDouble() * 2.2 : 7.2 + rng.nextDouble() * 1.8)) * (0.78 + 0.40 * potential);
         double radiusU = height * (1.35 + rng.nextDouble() * 0.85);
         double radiusV = height * (1.25 + rng.nextDouble() * 0.85);
+        if (OasisField.overlapsOasisInfluence(this.seed, this.borderGrid, centerX, centerZ,
+            Math.max(radiusU, radiusV) * 1.45 + 6.0)) {
+            return null;
+        }
         double topExp = 2.0 + rng.nextDouble() * 1.1;
         double yaw = rng.nextDouble() * Math.PI;
         double baseY = baseHeightCont(centerX, centerZ);
@@ -738,6 +780,10 @@ public final class ArchDesertField {
             * (0.68 + 0.85 * potential);
         double radiusU = height * (1.25 + rng.nextDouble() * 0.75);
         double radiusV = height * (1.10 + rng.nextDouble() * 0.75);
+        if (OasisField.overlapsOasisInfluence(this.seed, this.borderGrid, centerX, centerZ,
+            Math.max(radiusU, radiusV) * 1.45 + 8.0)) {
+            return null;
+        }
         double topExp = 2.2 + rng.nextDouble() * 1.4;
         double yaw = rng.nextDouble() * Math.PI;
         double baseY = baseHeightCont(centerX, centerZ);
@@ -1185,14 +1231,8 @@ public final class ArchDesertField {
             this.shapeOffX = rng.nextDouble() * 200.0 - 100.0;
             this.shapeOffZ = rng.nextDouble() * 200.0 - 100.0;
             this.outerRadius = Math.max(radius, radius * aspect) * OASIS_HEIGHT_INFLUENCE + 8.0;
-            OasisArch decoration = null;
-            double roll = rng.nextDouble();
-            if (roll < OASIS_ARCH_CHANCE) {
-                decoration = new OasisArch(this, field, rng, OasisArch.Kind.ARCH);
-            } else if (roll < OASIS_ARCH_CHANCE + OASIS_NOISE_SPUR_CHANCE) {
-                decoration = new OasisArch(this, field, rng, OasisArch.Kind.NOISE_SPUR);
-            }
-            this.arch = decoration;
+            // Old bank-to-bank rockwork / noise spurs are retired (see oasisArchesNear); small basins stay clean.
+            this.arch = null;
         }
 
         public double distance(double blockX, double blockZ) {

@@ -56,7 +56,8 @@ public final class AnchorFeatureCarver {
             && maxZ + 16 >= river.minZ() && minZ - 16 <= river.maxZ();
         AnchorLayout.LakeAnchor[] lakes = layout.lakes();
         boolean lakeNear = false;
-        for (AnchorLayout.LakeAnchor lake : lakes) {
+        for (int li = 1; li < lakes.length; li++) {
+            AnchorLayout.LakeAnchor lake = lakes[li];
             double reachX = lake.rx() + 18.0, reachZ = lake.rz() + 18.0;
             if (maxX + 1 >= lake.x() - reachX && minX <= lake.x() + reachX
                 && maxZ + 1 >= lake.z() - reachZ && minZ <= lake.z() + reachZ) {
@@ -78,8 +79,8 @@ public final class AnchorFeatureCarver {
         }
         try {
             if (lakeNear) {
-                for (AnchorLayout.LakeAnchor lake : lakes) {
-                    carveLake(chunk, sections, lake, seed, minX, minZ);
+                for (int li = 1; li < lakes.length; li++) {
+                    carveLake(chunk, sections, lakes[li], seed, minX, minZ);
                 }
             }
             if (riverNear) {

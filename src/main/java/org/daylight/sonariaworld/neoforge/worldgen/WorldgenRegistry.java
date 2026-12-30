@@ -22,6 +22,7 @@ public final class WorldgenRegistry {
 
     static {
         CHUNK_GENERATORS.register("arch_desert", () -> ArchDesertChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("oasis", () -> OasisChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("layered_plateau_desert", () -> LayeredPlateauChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("redwoods", () -> RedwoodsChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("tundra", () -> TundraChunkGenerator.CODEC);
