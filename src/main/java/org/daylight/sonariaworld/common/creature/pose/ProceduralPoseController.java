@@ -8,8 +8,19 @@ package org.daylight.sonariaworld.common.creature.pose;
  * added later without touching the rig math.</p>
  */
 public final class ProceduralPoseController {
-    /** Total bend angle in degrees at a bone whose steer weight magnitude reaches 1 (tail tip / head). */
+    /** Bend angle in degrees at a bone whose steer weight magnitude is 1 when steer input is 1 (tail tip / head). */
     public static final float MAX_STEER_BEND_DEGREES = 30.0f;
+    /**
+     * Actual body turn speed (degrees/second) at which turn-rate steering reaches magnitude 1.
+     * 120 deg/s equals the default 6 deg/tick creature turn speed.
+     */
+    public static final float STEER_FULL_TURN_SPEED_DEG_PER_SEC = 120.0f;
+    /**
+     * Maximum steer magnitude. Values above 1 let turn speeds above {@link #STEER_FULL_TURN_SPEED_DEG_PER_SEC}
+     * bend the body further: effective max angle = MAX_STEER_BEND_DEGREES * MAX_STEER_INPUT
+     * (default 2.0 -> 60 degrees at 240+ deg/s).
+     */
+    public static final float MAX_STEER_INPUT = 2.0f;
     public static final float MAX_LOOK_YAW_DEGREES = 65.0f;
     public static final float MAX_LOOK_PITCH_DEGREES = 40.0f;
 
@@ -90,7 +101,7 @@ public final class ProceduralPoseController {
             return from;
         }
 
-        float steerTarget = clamp(target.steerTarget(), -1.0f, 1.0f);
+        float steerTarget = clamp(target.steerTarget(), -MAX_STEER_INPUT, MAX_STEER_INPUT);
         float yawTarget = clamp(target.lookYawDeg(), -MAX_LOOK_YAW_DEGREES, MAX_LOOK_YAW_DEGREES);
         float pitchTarget = clamp(target.lookPitchDeg(), -MAX_LOOK_PITCH_DEGREES, MAX_LOOK_PITCH_DEGREES);
 

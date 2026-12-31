@@ -31,7 +31,8 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
 - Procedural creature animation (TANK steering body bend + camera-driven head look-at) is automatic and needs no
   baked Blockbench clips or per-species numbers: `common/creature/pose/ProceduralRig` derives torso anchor, head
   assembly, longitudinal samples and per-bone global-rotation fields from rest cube AABBs + pivots; global tuning
-  lives in `ProceduralPoseController` (`MAX_STEER_BEND_DEGREES=30`, editable `STEER_WEIGHT_CURVE` control
+  lives in `ProceduralPoseController` (`MAX_STEER_BEND_DEGREES=30`, `STEER_FULL_TURN_SPEED_DEG_PER_SEC=120`,
+  `MAX_STEER_INPUT=2.0` so high turn speeds bend up to 60°, editable `STEER_WEIGHT_CURVE` control
   points from tail tip s=-1 through torso anchor s=0 to head s=+1, `MAX_LOOK_YAW_DEGREES=65`,
   `MAX_LOOK_PITCH_DEGREES=40`, `LOOK_START=0.30`, `STEER_LOOK_YAW_SUPPRESSION=1` hiding camera yaw look-at while
   steering, in/return rates). Server `CreatureRuntime` applies the same additive rotation
@@ -39,7 +40,8 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   -> `ClientSecondaryPoseService` (50 ms interpolation) -> `CreatureEntityRenderer.adjustModelBonesForRender`
   (GeckoLib `BoneSnapshots` are radians with X/Y negated, unlike raw Bedrock channel degrees). Inputs are derived in
   `CreatureRuntimeManager.poseInputFor`: steer only in TANK = stronger of lateral WASD intent from
-  `ServerPlayer.getLastClientInput()` (`-sin(atan2(left, forward))`) and body turn-rate/turnSpeed, times
+  `ServerPlayer.getLastClientInput()` (`-sin(atan2(left, forward))`) and actual body angular speed
+  (`bodyYawDelta/dt / STEER_FULL_TURN_SPEED_DEG_PER_SEC`, not normalised to creature turn stat), times
   speedFactor; look yaw `cameraYaw-bodyYaw` in independent-body modes (suppressed while steering), pitch = camera X
   rotation. Full guide: `docs/PROCEDURAL_ANIMATION.md`.
 - Commit completed work. Keep the working tree clean after commits.

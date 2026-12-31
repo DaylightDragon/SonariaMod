@@ -145,6 +145,10 @@ public final class CreatureRuntime {
             delta += 360.0f;
         }
         lastBodyYaw = bodyYaw;
+        if (Math.abs(delta) > 90.0f) {
+            // Teleport/respawn/mode reset snap rather than an actual turn.
+            return 0.0f;
+        }
         return delta;
     }
 

@@ -13,6 +13,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
 import org.daylight.sonariaworld.common.core.math.Obb;
 import org.daylight.sonariaworld.common.core.math.Transform;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseController;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseInput;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseState;
 import org.daylight.sonariaworld.common.movement.MovementMode;
@@ -118,10 +119,11 @@ public final class CreatureRuntimeManager {
             float movingFactor = clamp01(speed / 0.8f);
             // Lateral movement intent relative to the camera: D -> +1 (bend right), A -> -1 (bend left).
             float lateralIntent = tankLateralIntent(player) * movingFactor;
-            // Actual body rotation while moving (holding W and turning the camera, diagonal turns, etc.).
-            float maxTurnStep = Math.max(0.1f, runtime.definition().turnSpeed());
-            float turnRatio = Math.max(-1.0f, Math.min(1.0f, wrapDegrees(bodyTurnDegrees) / maxTurnStep));
-            float turnIntent = turnRatio * movingFactor;
+            // Actual body angular speed: scales the bend with turn speed and is NOT normalised to this
+            // creature's own max turn stat, so raising turn_speed visibly strengthens the bend.
+            float turnRateDegPerSec = wrapDegrees(bodyTurnDegrees) / Math.max(1.0e-3f, deltaSeconds);
+            float turnIntent = (turnRateDegPerSec / ProceduralPoseController.STEER_FULL_TURN_SPEED_DEG_PER_SEC)
+                * movingFactor;
             // Use the stronger signal; during a normal turn they point the same way, while camera/body
             // lag could otherwise make one of them oppose the turn direction.
             steer = Math.abs(turnIntent) > Math.abs(lateralIntent) ? turnIntent : lateralIntent;

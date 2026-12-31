@@ -70,7 +70,10 @@ bone's `s` value.
 
 Global tuning constants in `ProceduralPoseController` (edit only here for creature-wide feel):
 
-- `MAX_STEER_BEND_DEGREES = 30`
+- `MAX_STEER_BEND_DEGREES = 30` (bend at `steerWeight = 1` and steer input `1`)
+- `STEER_FULL_TURN_SPEED_DEG_PER_SEC = 120` (body turn speed where turn-rate steer reaches input `1`;
+  120 deg/s = default 6 deg/tick), `MAX_STEER_INPUT = 2.0` (steer input cap; default max bend is
+  `30 * 2 = 60°` at 240+ deg/s, raise it for even stronger high-speed bends)
 - `STEER_WEIGHT_CURVE = { -1.00,-1.00, -0.70,-0.68, -0.40,-0.34, -0.20,-0.15, 0.00,0.00, 0.45,0.28, 0.70,0.62, 1.00,1.00 }`
   — signed weights by body region from tail tip (`-1`) to head (`+1`); change any pair to make that
   region bend more/less (for `lissiceous` the head end reaches `30°`, neck ~`17°`, tail base ~`8°`,
@@ -99,8 +102,11 @@ Derived on the server from already-synchronized player state (no extra input pac
   - lateral movement input relative to the camera from `ServerPlayer.getLastClientInput()`, using the
     same target convention as `TankMovementController`: `-sin(atan2(left, forward))` (D -> `+1`,
     A -> `-1`, W+D -> `+0.707`, W/S only -> `0`), so holding sideways gives a persistent bend;
-  - actual body turn rate `wrapDegrees(bodyYaw - previousBodyYaw) / turnSpeedDegreesPerTick`,
-    clamped to `[-1, 1]`, so holding W and turning the camera also bends the body into the turn.
+  - actual body angular speed `wrapDegrees(bodyYaw - previousBodyYaw) / dt / STEER_FULL_TURN_SPEED_DEG_PER_SEC`,
+    not normalised to the creature's own turn stat and not clamped here (controller clamps to
+    `[-MAX_STEER_INPUT, MAX_STEER_INPUT]`), so holding W and turning the camera bends the body into
+    the turn and higher `turn_speed` (including profile overrides) gives a stronger bend:
+    6 deg/tick -> 30°, 12+ deg/tick -> 60° by default, 20 deg/tick -> 60° cap.
 - Mobs currently pass `ProceduralPoseInput.ZERO` (future AI can supply look targets here).
 
 ## Sync and rendering
