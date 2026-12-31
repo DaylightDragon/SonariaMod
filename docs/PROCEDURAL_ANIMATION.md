@@ -32,15 +32,24 @@ X mirrored like pivots; cube rotations/inflates are ignored because this is only
 2. **Head assembly**: starting at the head-most mesh bone, walk up through mesh-bearing ancestors in
    the front quarter that have at least two mesh-bearing direct children (a skull with jaw/eyes/crests).
    The head assembly root and all its descendants share `s = +1`, so the whole head turns rigidly
-   (no shear between skull, jaw and eyes).
+   (no shear between skull, jaw and eyes). If the heuristic cannot guess correctly, set optional
+   `"head_bone": "<bone name>"` in `data/sonariaworld/creatures/<id>.json` to force the head assembly
+   root explicitly (unknown names log `(override '...' not found, auto)` in `debugSummary` and fall
+   back to automatic detection). Current species set it explicitly (`olatua` -> `head`,
+   `lissiceous` -> `Head`).
 3. **Longitudinal coordinate `s`**: anchor is `0`, the head-assembly root's mesh centre is `+1`,
    the tail-most mesh centre is `-1`, normalised separately front/tail so a long asymmetric tail
-   still reaches full bend strength. Bones without own cubes / with unreliable pivots inherit the
-   parent's rotation (no local delta) and their children compensate automatically.
-4. **Pivot sanity**: a bone is excluded if it has no cubes or its rest pivot is farther than
-   `0.45 * pivotScale` from its own mesh centre, where `pivotScale = max(frontExtent, min(tailExtent, 2 * frontExtent))`
-   (catches stray cubes and broken pivots like a tail bone pivoting at the model origin without being
-   fooled by a very long tail).
+   still reaches full bend strength.
+4. **Pivot sanity**: a bone is excluded if its rest pivot is farther than `0.45 * pivotScale` from
+   its own mesh centre (or, for cube-less joints, from its subtree mesh centre), where
+   `pivotScale = max(frontExtent, min(tailExtent, 2 * frontExtent))` (catches stray cubes and broken
+   pivots like a tail bone pivoting at the model origin without being fooled by a very long tail).
+   Excluded bones inherit their parent's rotation (no local delta) and their children compensate.
+   **Meshless chain joints**: a cube-less bone that is a descendant of the torso anchor with a valid
+   pivot and mesh descendants (e.g. `lissiceous` `Neck`) is animated too, using its pivot Z as `s`;
+   it is evaluated in topological order before its children, so its partial rotation carries the
+   neck/head pivots with it and reduces gaps between body and head. Broken-pivot helpers such as
+   `NeckLower` remain excluded and now inherit `Neck`'s partial rotation.
 5. **Field -> local delta**: every modifier computes a desired global/model-space rotation `F(s)`
    for the bone. The local delta relative to the parent's field orientation is conjugated by the
    parent's rest-world rotation and converted to raw Bedrock/GeckoLib rotation-channel degrees

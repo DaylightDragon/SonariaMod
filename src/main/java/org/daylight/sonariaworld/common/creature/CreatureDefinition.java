@@ -28,6 +28,8 @@ public final class CreatureDefinition {
     private final String defaultAnimation;
     private final String walkAnimation;
     private final String attackAnimation;
+    /** Optional explicit head assembly root bone override (`head_bone` in creature JSON); null = auto. */
+    private final String proceduralHeadBone;
     private final List<HitboxDefinition> hitboxes;
     private final List<HitboxDefinition> hurtboxes;
     private final List<HitboxDefinition> attackboxes;
@@ -44,6 +46,7 @@ public final class CreatureDefinition {
                               String defaultAnimation,
                               String walkAnimation,
                               String attackAnimation,
+                              String proceduralHeadBone,
                               List<HitboxDefinition> hitboxes,
                               float width,
                               float height,
@@ -56,6 +59,9 @@ public final class CreatureDefinition {
         this.defaultAnimation = defaultAnimation;
         this.walkAnimation = walkAnimation;
         this.attackAnimation = attackAnimation;
+        this.proceduralHeadBone = proceduralHeadBone == null || proceduralHeadBone.isBlank()
+            ? null
+            : proceduralHeadBone.trim();
         this.hitboxes = List.copyOf(hitboxes);
         List<HitboxDefinition> hurt = new ArrayList<>();
         List<HitboxDefinition> attack = new ArrayList<>();
@@ -68,7 +74,7 @@ public final class CreatureDefinition {
         }
         this.hurtboxes = List.copyOf(hurt);
         this.attackboxes = List.copyOf(attack);
-        this.proceduralRig = new ProceduralRig(model);
+        this.proceduralRig = new ProceduralRig(model, this.proceduralHeadBone);
         this.width = width;
         this.height = height;
         this.walkSpeed = walkSpeed;
@@ -150,6 +156,7 @@ public final class CreatureDefinition {
         String defaultAnimation = root.has("default_animation") ? root.get("default_animation").getAsString() : null;
         String walkAnimation = root.has("walk_animation") ? root.get("walk_animation").getAsString() : null;
         String attackAnimation = root.has("attack_animation") ? root.get("attack_animation").getAsString() : null;
+        String headBone = root.has("head_bone") ? root.get("head_bone").getAsString() : null;
 
         List<HitboxDefinition> hitboxes = new ArrayList<>();
         JsonArray hitboxArray = root.getAsJsonArray("hitboxes");
@@ -203,7 +210,7 @@ public final class CreatureDefinition {
             ? root.get("turn_speed").getAsFloat()
             : CreatureMovementStats.DEFAULT_TURN_SPEED_DEGREES_PER_TICK;
         return new CreatureDefinition(
-            id, model, animations, defaultAnimation, walkAnimation, attackAnimation, hitboxes,
+            id, model, animations, defaultAnimation, walkAnimation, attackAnimation, headBone, hitboxes,
             width, height, walkSpeed, runSpeed, turnSpeed
         );
     }

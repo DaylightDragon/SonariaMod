@@ -50,7 +50,12 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   `STEER_RETURN_RATE=5`, editable `STEER_WEIGHT_CURVE` control
   points from tail tip s=-1 through torso anchor s=0 to head s=+1, `MAX_LOOK_YAW_DEGREES=65`,
   `MAX_LOOK_PITCH_DEGREES=40`, `LOOK_START=0.30`, `STEER_LOOK_YAW_SUPPRESSION=1` hiding camera yaw look-at while
-  steering, in/return rates). Limb branches (below anchor + laterally offset, e.g. legs) are detected automatically
+  steering, in/return rates). Optional `"head_bone"` in `creatures/<id>.json` explicitly overrides the automatic
+  head assembly root (current species set `head` / `Head`; missing/invalid value falls back to auto). Meshless chain
+  joints beneath the torso anchor with sane pivots (e.g. `lissiceous` `Neck`) are animated in topological order with
+  automatic pivot-based longitudinal weights so neck/head pivots are carried smoothly (`NeckLower` keeps its old
+  broken pivot, is excluded, and inherits `Neck`'s partial field). Limb branches (below anchor + laterally offset,
+  e.g. legs) are detected automatically
   and kept rigid: the top limb bone follows the nearest trunk bone's full bend transform via additive rotation +
   position-pixel deltas (`PoseDeltas`), descendants get no local delta. Server `CreatureRuntime` applies the same
   additive rotation/translation channels to `SkeletonPose` (hitboxes follow bend/look) and syncs the smoothed

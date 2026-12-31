@@ -56,6 +56,14 @@ public final class ProceduralRig {
     private final String debugSummary;
 
     public ProceduralRig(GeoModel model) {
+        this(model, null);
+    }
+
+    /**
+     * @param headBoneOverride optional explicit head assembly root bone name (from {@code head_bone} in the
+     *                         creature JSON). Empty/unknown names fall back to automatic detection.
+     */
+    public ProceduralRig(GeoModel model, String headBoneOverride) {
         List<GeoModel.Bone> ordered = model.orderedBones();
         int n = ordered.size();
         this.bones = new ArrayList<>(n);
@@ -135,8 +143,18 @@ public final class ProceduralRig {
                 meshChildren[rig.parentIndex]++;
             }
         }
-        int headBone = headMeshIndex;
-        if (headMeshIndex >= 0) {
+        int headBone = -1;
+        String overrideName = headBoneOverride == null ? null : headBoneOverride.trim();
+        boolean overrideResolved = false;
+        if (overrideName != null && !overrideName.isEmpty()) {
+            Integer forced = indexByName.get(overrideName);
+            if (forced != null) {
+                headBone = forced;
+                overrideResolved = true;
+            }
+        }
+        if (headBone < 0 && headMeshIndex >= 0) {
+            headBone = headMeshIndex;
             float rawFront = Math.max(MIN_HALF_LENGTH, this.anchor.z - this.bones.get(headMeshIndex).geometryCenter.z);
             int current = headMeshIndex;
             for (int hop = 0; hop < 8; hop++) {
@@ -153,7 +171,19 @@ public final class ProceduralRig {
         }
 
         // 5) Longitudinal extents: the head joint is s = +1, tail mesh centres reach s = -1.
-        float front = headBone >= 0 ? this.anchor.z - this.bones.get(headBone).geometryCenter.z : 0.0f;
+        float front = 0.0f;
+        if (headBone >= 0) {
+            BoneRig headRig = this.bones.get(headBone);
+            float headSampleZ;
+            if (headRig.hasGeometry) {
+                headSampleZ = headRig.geometryCenter.z;
+            } else if (geomCount[headBone] > 0) {
+                headSampleZ = (float) (sumZ[headBone] / geomCount[headBone]);
+            } else {
+                headSampleZ = this.anchor.z;
+            }
+            front = this.anchor.z - headSampleZ;
+        }
         float tail = 0.0f;
         for (int i = 0; i < n; i++) {
             BoneRig rig = this.bones.get(i);
@@ -172,18 +202,25 @@ public final class ProceduralRig {
             GeoModel.Bone bone = ordered.get(i);
             BoneRig rig = this.bones.get(i);
             Vector3f worldPivot = bone.restWorld.transformPosition(new Vector3f(bone.pivot));
-            Vector3f sample;
+            Vector3f subtreeSample;
             if (rig.hasGeometry) {
-                sample = rig.geometryCenter;
+                subtreeSample = rig.geometryCenter;
             } else if (geomCount[i] > 0) {
-                sample = new Vector3f(
+                subtreeSample = new Vector3f(
                     (float) (sumX[i] / geomCount[i]),
                     (float) (sumY[i] / geomCount[i]),
                     (float) (sumZ[i] / geomCount[i])
                 );
             } else {
-                sample = worldPivot;
+                subtreeSample = worldPivot;
             }
+            float pivotOffset = worldPivot.distance(subtreeSample) / pivotScale;
+            boolean descendantOfAnchor = anchorIndex >= 0 && i != anchorIndex && isDescendantOf(i, anchorIndex);
+            // Meshless chain joints (e.g. Neck) with a reliable pivot are animated in hierarchy order too:
+            // their own field rotation carries children, and their longitudinal sample is the pivot position.
+            boolean meshlessJoint = !rig.hasGeometry && descendantOfAnchor && geomCount[i] > 0
+                && pivotOffset <= PIVOT_EXCLUDE_RATIO;
+            Vector3f sample = !rig.hasGeometry && meshlessJoint ? worldPivot : subtreeSample;
             rig.headAssembly = headBone >= 0 && isDescendantOf(i, headBone);
             if (rig.headAssembly) {
                 rig.longitudinal = 1.0f;
@@ -197,8 +234,7 @@ public final class ProceduralRig {
                     : 0.0f;
             }
             rig.steerWeight = ProceduralPoseController.steerWeight(rig.longitudinal);
-            float pivotOffset = worldPivot.distance(sample) / pivotScale;
-            rig.excluded = !rig.hasGeometry || pivotOffset > PIVOT_EXCLUDE_RATIO;
+            rig.excluded = (!rig.hasGeometry && !meshlessJoint) || pivotOffset > PIVOT_EXCLUDE_RATIO;
             if (rig.excluded) {
                 excludedNames.add(bone.name + String.format(Locale.ROOT, "(s=%.2f,off=%.2f)", rig.longitudinal, pivotOffset));
             }
@@ -273,6 +309,9 @@ public final class ProceduralRig {
             .append(fmt(this.anchor.y)).append(',')
             .append(fmt(this.anchor.z)).append(") head=")
             .append(headBone >= 0 ? ordered.get(headBone).name : "none")
+            .append(overrideName != null && !overrideName.isEmpty()
+                ? (overrideResolved ? "(override)" : "(override '" + overrideName + "' not found, auto)")
+                : "")
             .append(" front=").append(fmt(this.frontExtent))
             .append(" tail=").append(fmt(this.tailExtent)).append(" bones=").append(n)
             .append(" excluded=").append(excludedNames)
