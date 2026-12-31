@@ -18,9 +18,10 @@ public final class ProceduralPoseController {
     /**
      * Maximum steer magnitude. Values above 1 let turn speeds above {@link #STEER_FULL_TURN_SPEED_DEG_PER_SEC}
      * bend the body further: effective max angle = MAX_STEER_BEND_DEGREES * MAX_STEER_INPUT
-     * (default 2.0 -> 60 degrees at 240+ deg/s).
+     * (default 4.0 -> 120 degrees at 480+ deg/s; 20 deg/tick = 400 deg/s gives steer ~3.33 -> ~100 degrees
+     * during a sustained spin). Raise/lower this to taste.
      */
-    public static final float MAX_STEER_INPUT = 2.0f;
+    public static final float MAX_STEER_INPUT = 4.0f;
     public static final float MAX_LOOK_YAW_DEGREES = 65.0f;
     public static final float MAX_LOOK_PITCH_DEGREES = 40.0f;
 
@@ -36,12 +37,15 @@ public final class ProceduralPoseController {
      */
     public static final float[] STEER_WEIGHT_CURVE = {
         -1.00f, -1.00f, // tail tip
-        -0.70f, -0.68f, // middle tail
-        -0.40f, -0.34f, // tail base
-        -0.20f, -0.15f, // hips / rear body
+        -0.70f, -0.78f, // middle tail
+        -0.40f, -0.58f, // tail base
+        -0.32f, -0.48f, // tail root
+        -0.26f, -0.42f, // pre-tail body
+        -0.19f, -0.34f, // end body
+        -0.11f, -0.24f, // middle body
          0.00f,  0.00f, // torso anchor
-         0.45f,  0.28f, // front body / neck base
-         0.70f,  0.62f, // neck
+         0.45f,  0.30f, // front body / neck base
+         0.70f,  0.68f, // neck
          1.00f,  1.00f, // head end
     };
 
@@ -57,8 +61,8 @@ public final class ProceduralPoseController {
     public static final float STEER_LOOK_SUPPRESS_FULL = 0.25f;
 
     /** Exponential response rates (1/s); input-build is faster than idle relaxation. */
-    public static final float STEER_IN_RATE = 6.0f;
-    public static final float STEER_RETURN_RATE = 3.5f;
+    public static final float STEER_IN_RATE = 12.0f;
+    public static final float STEER_RETURN_RATE = 5.0f;
     public static final float LOOK_IN_RATE = 9.0f;
     public static final float LOOK_RETURN_RATE = 5.0f;
 

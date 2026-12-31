@@ -72,17 +72,20 @@ Global tuning constants in `ProceduralPoseController` (edit only here for creatu
 
 - `MAX_STEER_BEND_DEGREES = 30` (bend at `steerWeight = 1` and steer input `1`)
 - `STEER_FULL_TURN_SPEED_DEG_PER_SEC = 120` (body turn speed where turn-rate steer reaches input `1`;
-  120 deg/s = default 6 deg/tick), `MAX_STEER_INPUT = 2.0` (steer input cap; default max bend is
-  `30 * 2 = 60°` at 240+ deg/s, raise it for even stronger high-speed bends)
-- `STEER_WEIGHT_CURVE = { -1.00,-1.00, -0.70,-0.68, -0.40,-0.34, -0.20,-0.15, 0.00,0.00, 0.45,0.28, 0.70,0.62, 1.00,1.00 }`
+  120 deg/s = default 6 deg/tick), `MAX_STEER_INPUT = 4.0` (steer input cap; default max bend is
+  `30 * 4 = 120°` at 480+ deg/s; 20 deg/tick = 400 deg/s gives steer ~3.33 -> ~100° during a
+  sustained turn, raise/lower to taste)
+- `STEER_WEIGHT_CURVE = { -1.00,-1.00, -0.70,-0.78, -0.40,-0.58, -0.32,-0.48, -0.26,-0.42, -0.19,-0.34, -0.11,-0.24, 0.00,0.00, 0.45,0.30, 0.70,0.68, 1.00,1.00 }`
   — signed weights by body region from tail tip (`-1`) to head (`+1`); change any pair to make that
-  region bend more/less (for `lissiceous` the head end reaches `30°`, neck ~`17°`, tail base ~`8°`,
-  tail middle ~`12-15°`, tail tip `30°`). Add intermediate points freely, keep `s` sorted.
+  region bend more/less. Trunk bones sit close to `s=0` in a long-tailed creature, so the curve boosts
+  them near the middle: for `lissiceous` at steer `1` (30°) the head end is `30°`, neck ~`19°`, middle
+  body ~`7°`, end body ~`10°`, pre-tail ~`13°`, tail root ~`14°`, mid tail ~`19°`, tail tip `30°`;
+  at steer `3.33` (~100°) all of those scale ×3.33. Add intermediate points freely, keep `s` sorted.
 - `LOOK_START = 0.30` (neck look blend start), `MAX_LOOK_YAW_DEGREES = 65`,
   `MAX_LOOK_PITCH_DEGREES = 40`
 - `STEER_LOOK_YAW_SUPPRESSION = 1.0`, `STEER_LOOK_SUPPRESS_FULL = 0.25` (steer magnitude at which
   yaw look-at is fully hidden)
-- `STEER_IN_RATE = 6.0`, `STEER_RETURN_RATE = 3.5` (1/s)
+- `STEER_IN_RATE = 12.0`, `STEER_RETURN_RATE = 5.0` (1/s)
 - `LOOK_IN_RATE = 9.0`, `LOOK_RETURN_RATE = 5.0` (1/s)
 
 `ProceduralPoseState` holds the smoothed values in degrees/`[-1..1]`; `ProceduralPoseInput` holds raw
@@ -106,7 +109,7 @@ Derived on the server from already-synchronized player state (no extra input pac
     not normalised to the creature's own turn stat and not clamped here (controller clamps to
     `[-MAX_STEER_INPUT, MAX_STEER_INPUT]`), so holding W and turning the camera bends the body into
     the turn and higher `turn_speed` (including profile overrides) gives a stronger bend:
-    6 deg/tick -> 30°, 12+ deg/tick -> 60° by default, 20 deg/tick -> 60° cap.
+    6 deg/tick -> 30°, 12 deg/tick -> 60°, 20 deg/tick -> ~100° in a sustained turn, capped at 120°.
 - Mobs currently pass `ProceduralPoseInput.ZERO` (future AI can supply look targets here).
 
 ## Sync and rendering
