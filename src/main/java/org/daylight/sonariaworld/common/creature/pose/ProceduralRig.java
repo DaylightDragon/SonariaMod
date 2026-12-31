@@ -56,7 +56,7 @@ public final class ProceduralRig {
     private final String debugSummary;
 
     public ProceduralRig(GeoModel model) {
-        this(model, null);
+        this(model, null, Collections.emptyList());
     }
 
     /**
@@ -64,6 +64,17 @@ public final class ProceduralRig {
      *                         creature JSON). Empty/unknown names fall back to automatic detection.
      */
     public ProceduralRig(GeoModel model, String headBoneOverride) {
+        this(model, headBoneOverride, Collections.emptyList());
+    }
+
+    /**
+     * @param headBoneOverride optional explicit head assembly root bone name ({@code head_bone} in JSON).
+     * @param headNeckRootNames optional explicit roots of the look-at head/neck subtrees
+     *                          ({@code head_neck_roots} in JSON); those meshless joints are always eligible for
+     *                          the hierarchy-ordered field even outside the automatic anchor-descendant rule.
+     *                          Empty list = fully automatic. Unknown names are ignored.
+     */
+    public ProceduralRig(GeoModel model, String headBoneOverride, List<String> headNeckRootNames) {
         List<GeoModel.Bone> ordered = model.orderedBones();
         int n = ordered.size();
         this.bones = new ArrayList<>(n);
@@ -71,6 +82,18 @@ public final class ProceduralRig {
         for (int i = 0; i < n; i++) {
             indexByName.put(ordered.get(i).name, i);
             this.bones.add(new BoneRig(ordered.get(i).name));
+        }
+        boolean[] forcedHeadNeckRoots = new boolean[n];
+        if (headNeckRootNames != null) {
+            for (String name : headNeckRootNames) {
+                if (name == null || name.isBlank()) {
+                    continue;
+                }
+                Integer index = indexByName.get(name.trim());
+                if (index != null) {
+                    forcedHeadNeckRoots[index] = true;
+                }
+            }
         }
 
         // 1) Own geometry centres and bounds in rest pose.
@@ -216,10 +239,13 @@ public final class ProceduralRig {
             }
             float pivotOffset = worldPivot.distance(subtreeSample) / pivotScale;
             boolean descendantOfAnchor = anchorIndex >= 0 && i != anchorIndex && isDescendantOf(i, anchorIndex);
+            boolean forcedRoot = forcedHeadNeckRoots[i];
             // Meshless chain joints (e.g. Neck) with a reliable pivot are animated in hierarchy order too:
             // their own field rotation carries children, and their longitudinal sample is the pivot position.
-            boolean meshlessJoint = !rig.hasGeometry && descendantOfAnchor && geomCount[i] > 0
-                && pivotOffset <= PIVOT_EXCLUDE_RATIO;
+            // Explicit `head_neck_roots` roots are eligible anywhere in the skeleton; automatic detection is
+            // limited to descendants of the torso anchor.
+            boolean meshlessJoint = !rig.hasGeometry && geomCount[i] > 0
+                && (forcedRoot || (descendantOfAnchor && pivotOffset <= PIVOT_EXCLUDE_RATIO));
             Vector3f sample = !rig.hasGeometry && meshlessJoint ? worldPivot : subtreeSample;
             rig.headAssembly = headBone >= 0 && isDescendantOf(i, headBone);
             if (rig.headAssembly) {
@@ -234,7 +260,7 @@ public final class ProceduralRig {
                     : 0.0f;
             }
             rig.steerWeight = ProceduralPoseController.steerWeight(rig.longitudinal);
-            rig.excluded = (!rig.hasGeometry && !meshlessJoint) || pivotOffset > PIVOT_EXCLUDE_RATIO;
+            rig.excluded = (!rig.hasGeometry && !meshlessJoint) || (!forcedRoot && pivotOffset > PIVOT_EXCLUDE_RATIO);
             if (rig.excluded) {
                 excludedNames.add(bone.name + String.format(Locale.ROOT, "(s=%.2f,off=%.2f)", rig.longitudinal, pivotOffset));
             }

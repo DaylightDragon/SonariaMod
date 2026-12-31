@@ -50,6 +50,11 @@ X mirrored like pivots; cube rotations/inflates are ignored because this is only
    it is evaluated in topological order before its children, so its partial rotation carries the
    neck/head pivots with it and reduces gaps between body and head. Broken-pivot helpers such as
    `NeckLower` remain excluded and now inherit `Neck`'s partial rotation.
+   **Explicit root list**: `data/sonariaworld/creatures/<id>.json` can list temporary explicit roots
+   via `"head_neck_roots": ["..."]` (current: `lissiceous` -> `Neck`, `olatua` -> `neck_start`). Those
+   roots are always eligible for the hierarchy-ordered field (even cube-less ones or outside the
+   anchor-descendant rule); future models are expected to expose proper names so this list can be
+   removed and detection can rely on names instead.
 5. **Field -> local delta**: every modifier computes a desired global/model-space rotation `F(s)`
    for the bone. The local delta relative to the parent's field orientation is conjugated by the
    parent's rest-world rotation and converted to raw Bedrock/GeckoLib rotation-channel degrees

@@ -5,6 +5,7 @@
   "default_animation": "misc.idle",
   "walk_animation": "move.walk",
   "head_bone": "Head",
+  "head_neck_roots": ["Neck"],
   "movement_speed": 0.15,
   "turn_speed": 15.0,
   "hitboxes": [

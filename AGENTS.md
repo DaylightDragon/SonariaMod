@@ -51,8 +51,10 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   points from tail tip s=-1 through torso anchor s=0 to head s=+1, `MAX_LOOK_YAW_DEGREES=65`,
   `MAX_LOOK_PITCH_DEGREES=40`, `LOOK_START=0.30`, `STEER_LOOK_YAW_SUPPRESSION=1` hiding camera yaw look-at while
   steering, in/return rates). Optional `"head_bone"` in `creatures/<id>.json` explicitly overrides the automatic
-  head assembly root (current species set `head` / `Head`; missing/invalid value falls back to auto). Meshless chain
-  joints beneath the torso anchor with sane pivots (e.g. `lissiceous` `Neck`) are animated in topological order with
+  head assembly root (current species set `head` / `Head`; missing/invalid value falls back to auto). Optional
+  `"head_neck_roots": [...]` lists explicit roots of head/neck subtrees (current: `lissiceous` `["Neck"]`, `olatua`
+  `["neck_start"]`; future models should get this from naming and the list can be removed). Meshless chain joints
+  beneath the torso anchor with sane pivots (e.g. `lissiceous` `Neck`) are animated in topological order with
   automatic pivot-based longitudinal weights so neck/head pivots are carried smoothly (`NeckLower` keeps its old
   broken pivot, is excluded, and inherits `Neck`'s partial field). Limb branches (below anchor + laterally offset,
   e.g. legs) are detected automatically

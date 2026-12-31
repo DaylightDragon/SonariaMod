@@ -6,6 +6,7 @@
   "walk_animation": "move.walk",
   "attack_animation": "attack.bite",
   "head_bone": "head",
+  "head_neck_roots": ["neck_start"],
   "walk_speed": 0.1,
   "run_speed": 0.13,
   "turn_speed": 6.0,

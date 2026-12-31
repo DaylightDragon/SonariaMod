@@ -30,6 +30,8 @@ public final class CreatureDefinition {
     private final String attackAnimation;
     /** Optional explicit head assembly root bone override (`head_bone` in creature JSON); null = auto. */
     private final String proceduralHeadBone;
+    /** Explicit roots of look-at head/neck subtrees (`head_neck_roots` in JSON); empty = automatic. */
+    private final List<String> proceduralHeadNeckRoots;
     private final List<HitboxDefinition> hitboxes;
     private final List<HitboxDefinition> hurtboxes;
     private final List<HitboxDefinition> attackboxes;
@@ -47,6 +49,7 @@ public final class CreatureDefinition {
                               String walkAnimation,
                               String attackAnimation,
                               String proceduralHeadBone,
+                              List<String> proceduralHeadNeckRoots,
                               List<HitboxDefinition> hitboxes,
                               float width,
                               float height,
@@ -62,6 +65,12 @@ public final class CreatureDefinition {
         this.proceduralHeadBone = proceduralHeadBone == null || proceduralHeadBone.isBlank()
             ? null
             : proceduralHeadBone.trim();
+        this.proceduralHeadNeckRoots = proceduralHeadNeckRoots == null
+            ? List.of()
+            : proceduralHeadNeckRoots.stream()
+                .filter(name -> name != null && !name.isBlank())
+                .map(String::trim)
+                .toList();
         this.hitboxes = List.copyOf(hitboxes);
         List<HitboxDefinition> hurt = new ArrayList<>();
         List<HitboxDefinition> attack = new ArrayList<>();
@@ -74,7 +83,7 @@ public final class CreatureDefinition {
         }
         this.hurtboxes = List.copyOf(hurt);
         this.attackboxes = List.copyOf(attack);
-        this.proceduralRig = new ProceduralRig(model, this.proceduralHeadBone);
+        this.proceduralRig = new ProceduralRig(model, this.proceduralHeadBone, this.proceduralHeadNeckRoots);
         this.width = width;
         this.height = height;
         this.walkSpeed = walkSpeed;
@@ -157,6 +166,17 @@ public final class CreatureDefinition {
         String walkAnimation = root.has("walk_animation") ? root.get("walk_animation").getAsString() : null;
         String attackAnimation = root.has("attack_animation") ? root.get("attack_animation").getAsString() : null;
         String headBone = root.has("head_bone") ? root.get("head_bone").getAsString() : null;
+        List<String> headNeckRoots = new ArrayList<>();
+        if (root.has("head_neck_roots") && root.get("head_neck_roots").isJsonArray()) {
+            for (JsonElement element : root.getAsJsonArray("head_neck_roots")) {
+                if (element.isJsonPrimitive()) {
+                    String name = element.getAsString().trim();
+                    if (!name.isEmpty()) {
+                        headNeckRoots.add(name);
+                    }
+                }
+            }
+        }
 
         List<HitboxDefinition> hitboxes = new ArrayList<>();
         JsonArray hitboxArray = root.getAsJsonArray("hitboxes");
@@ -210,8 +230,8 @@ public final class CreatureDefinition {
             ? root.get("turn_speed").getAsFloat()
             : CreatureMovementStats.DEFAULT_TURN_SPEED_DEGREES_PER_TICK;
         return new CreatureDefinition(
-            id, model, animations, defaultAnimation, walkAnimation, attackAnimation, headBone, hitboxes,
-            width, height, walkSpeed, runSpeed, turnSpeed
+            id, model, animations, defaultAnimation, walkAnimation, attackAnimation, headBone, headNeckRoots,
+            hitboxes, width, height, walkSpeed, runSpeed, turnSpeed
         );
     }
 
