@@ -68,11 +68,11 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   state via `SecondaryPosePayload` -> `ClientSecondaryPoseService` (50 ms interpolation) ->
   `CreatureEntityRenderer.adjustModelBonesForRender` (GeckoLib `BoneSnapshots` are radians with X/Y negated,
   unlike raw Bedrock channel degrees; position pixels added directly). Inputs are derived in
-  `CreatureRuntimeManager.poseInputFor`: steer only in TANK = stronger of lateral WASD intent from
-  `ServerPlayer.getLastClientInput()` (`-sin(atan2(left, forward))`) and actual body angular speed
+  `CreatureRuntimeManager.poseInputFor`: steer only in TANK = actual body angular speed
   (`bodyYawDelta/dt / STEER_FULL_TURN_SPEED_DEG_PER_SEC`, not normalised to creature turn stat), times
-  speedFactor; look yaw `cameraYaw-bodyYaw` in independent-body modes (suppressed while steering), pitch = camera X
-  rotation. Full guide: `docs/PROCEDURAL_ANIMATION.md`.
+  speedFactor; no WASD-key lateral intent, so aligned straight movement (holding D / A / diagonal after the
+  body finished turning) stays unbent; look yaw `cameraYaw-bodyYaw` in independent-body modes (suppressed while
+  steering), pitch = camera X rotation. Full guide: `docs/PROCEDURAL_ANIMATION.md`.
 - Commit completed work. Keep the working tree clean after commits.
 - Quick compile: `.\gradlew.bat :26.4-neoforge:compileJava -x createMinecraftArtifacts --console=plain --no-daemon`.
   If a dev client is holding `versions/26.4-neoforge/build/moddev/artifacts/minecraft-patched-26.4.0.34-beta.jar`,

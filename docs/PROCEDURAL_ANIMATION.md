@@ -120,16 +120,15 @@ Derived on the server from already-synchronized player state (no extra input pac
 - `lookYaw = wrapDegrees(cameraYaw - bodyYaw)`, `lookPitch = player.getXRot()` (clamped by controller).
   In `UNCHANGED` / `FALLBACK` the body yaw equals the camera yaw, so yaw look is zero there while pitch
   look still works; in `TANK` / `HYBRID` the body yaw is independent, so the head tracks the camera.
-- `steer` is only non-zero in `TANK`, scaled by `clamp(horizontalSpeed / 0.8, 0, 1)`, and picks the
-  stronger of two signals (both positive = bend right):
-  - lateral movement input relative to the camera from `ServerPlayer.getLastClientInput()`, using the
-    same target convention as `TankMovementController`: `-sin(atan2(left, forward))` (D -> `+1`,
-    A -> `-1`, W+D -> `+0.707`, W/S only -> `0`), so holding sideways gives a persistent bend;
-  - actual body angular speed `wrapDegrees(bodyYaw - previousBodyYaw) / dt / STEER_FULL_TURN_SPEED_DEG_PER_SEC`,
-    not normalised to the creature's own turn stat and not clamped here (controller clamps to
-    `[-MAX_STEER_INPUT, MAX_STEER_INPUT]`), so holding W and turning the camera bends the body into
-    the turn and higher `turn_speed` (including profile overrides) gives a stronger bend:
-    6 deg/tick -> 30°, 12 deg/tick -> 60°, 20 deg/tick -> ~100° in a sustained turn, capped at 120°.
+- `steer` is only non-zero in `TANK`, scaled by `clamp(horizontalSpeed / 0.8, 0, 1)` and driven solely
+  by actual body angular speed
+  `wrapDegrees(bodyYaw - previousBodyYaw) / dt / STEER_FULL_TURN_SPEED_DEG_PER_SEC` (+ = bend right),
+  not normalised to the creature's own turn stat and not clamped here (controller clamps to
+  `[-MAX_STEER_INPUT, MAX_STEER_INPUT]`). Only a real body rotation bends the body: WASD keys only pick
+  the target heading, so once the body is aligned (e.g. holding D and walking straight right, or W+D
+  straight diagonally) the yaw delta and bend drop to zero; higher `turn_speed` (including profile
+  overrides) gives a stronger bend during actual turns: 6 deg/tick -> 30°, 12 deg/tick -> 60°,
+  20 deg/tick -> ~100° in a sustained turn, capped at 120°.
 - Mobs currently pass `ProceduralPoseInput.ZERO` (future AI can supply look targets here).
 
 ## Sync and rendering

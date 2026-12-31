@@ -2,11 +2,9 @@ package org.daylight.sonariaworld.common.creature;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -102,10 +100,10 @@ public final class CreatureRuntimeManager {
     }
 
     /**
-     * Derives procedural pose targets from synchronized entity state (no extra client input packet):
-     * steering bend in TANK mode comes from lateral movement input relative to the camera (A/D) plus the
-     * actual body turn rate while moving (e.g. holding W and turning the camera); look-at comes from the
-     * camera direction relative to the body. The controller clamps/limits and smooths these targets.
+     * Derives procedural pose targets from synchronized entity state (no extra input packet):
+     * steering bend in TANK mode comes from the actual body angular speed (the creature's realized
+     * turn, not the WASD keys that picked the target heading), look-at comes from the camera direction
+     * relative to the body. The controller clamps/limits and smooths these targets.
      */
     private static ProceduralPoseInput poseInputFor(Player player, CreatureRuntime runtime, float deltaSeconds) {
         float speed = runtime.updateHorizontalSpeed(player, deltaSeconds);
@@ -117,36 +115,14 @@ public final class CreatureRuntimeManager {
         float steer = 0.0f;
         if (PlayerMorphService.movementMode(player) == MovementMode.TANK) {
             float movingFactor = clamp01(speed / 0.8f);
-            // Lateral movement intent relative to the camera: D -> +1 (bend right), A -> -1 (bend left).
-            float lateralIntent = tankLateralIntent(player) * movingFactor;
-            // Actual body angular speed: scales the bend with turn speed and is NOT normalised to this
-            // creature's own max turn stat, so raising turn_speed visibly strengthens the bend.
+            // Actual body angular speed: only a real body rotation bends the body, not the WASD keys
+            // that selected the target heading (holding D after aligning to the right stays straight).
+            // Not normalised to this creature's own turn stat, so raising turn_speed visibly strengthens it.
             float turnRateDegPerSec = wrapDegrees(bodyTurnDegrees) / Math.max(1.0e-3f, deltaSeconds);
-            float turnIntent = (turnRateDegPerSec / ProceduralPoseController.STEER_FULL_TURN_SPEED_DEG_PER_SEC)
+            steer = (turnRateDegPerSec / ProceduralPoseController.STEER_FULL_TURN_SPEED_DEG_PER_SEC)
                 * movingFactor;
-            // Use the stronger signal; during a normal turn they point the same way, while camera/body
-            // lag could otherwise make one of them oppose the turn direction.
-            steer = Math.abs(turnIntent) > Math.abs(lateralIntent) ? turnIntent : lateralIntent;
         }
         return new ProceduralPoseInput(steer, lookYaw, lookPitch);
-    }
-
-    /** Signed lateral TANK movement intent relative to the camera: +1 for D, -1 for A, 0 for W/S only. */
-    private static float tankLateralIntent(Player player) {
-        if (!(player instanceof ServerPlayer serverPlayer)) {
-            return 0.0f;
-        }
-        Input input = serverPlayer.getLastClientInput();
-        if (input == null) {
-            return 0.0f;
-        }
-        int forward = (input.forward() ? 1 : 0) - (input.backward() ? 1 : 0);
-        int left = (input.left() ? 1 : 0) - (input.right() ? 1 : 0);
-        if (forward == 0 && left == 0) {
-            return 0.0f;
-        }
-        // Same target convention as TankMovementController: targetYaw = cameraYaw - atan2(left, forward).
-        return -(float) Math.sin(Math.atan2(left, forward));
     }
 
     private static void syncSecondaryPose(Entity entity, CreatureRuntime runtime) {
