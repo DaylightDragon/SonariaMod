@@ -19,6 +19,11 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   uses fallback duration `0.5s` and active window `0.15..0.45s` (`FALLBACK_ATTACK_*` constants; ATTACK hitboxes with
   missing `active_from/to` default to those values), keeps idle/walk playing, and skips `TriggerAnimationPayload` when
   the resolved clip is null. Species with a valid clip (Olatua `attack.bite`) still use it normally.
+- Abstract sprint direction for morphed TANK/HYBRID players: `client/mixin/ClientInputMixin` overrides
+  `ClientInput.hasForwardImpulse()` to return true for any WASD input while morphed in a mode with independent body
+  yaw. Vanilla sprint start/stop logic then works from every direction (e.g. Ctrl+S while the camera looks forward,
+  double-tap sprint, strafing), while other vanilla conditions (crouch, item use, collision, food, water) still apply.
+  FALLBACK/UNCHANGED keep normal camera-forward sprint impulse.
 - Key bind `key.sonaria.toggle_movement_mode` defaults to the `ё`/grave physical key (`InputConstants.KEY_GRAVE`, SDL
   scancode 53 in 26.4; `ClientSetup`/`ClientEvents`). It sends `ToggleMovementModePayload`; server handler toggles
   TANK<->HYBRID only if the player's authoritative mode is currently TANK or HYBRID (UNCHANGED/FALLBACK ignored).
