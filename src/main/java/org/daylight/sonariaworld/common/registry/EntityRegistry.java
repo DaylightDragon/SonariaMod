@@ -15,6 +15,7 @@ import org.daylight.sonariaworld.SonariaWorldCommon;
 import org.daylight.sonariaworld.common.entity.LissiceousEntity;
 import org.daylight.sonariaworld.common.entity.OlatuaEntity;
 import org.daylight.sonariaworld.common.creature.CreatureBearer;
+import org.daylight.sonariaworld.common.movement.CreatureMovementStats;
 
 import java.util.function.BiConsumer;
 
@@ -43,11 +44,13 @@ public final class EntityRegistry {
             .add(Attributes.MAX_HEALTH, 20.0D)
             .add(Attributes.MOVEMENT_SPEED, 0.23D)
             .add(Attributes.FOLLOW_RANGE, 16.0D)
+            .add(Attributes.STEP_HEIGHT, CreatureMovementStats.CREATURE_STEP_HEIGHT)
             .build());
         registrar.accept(LISSICEOUS.get(), PathfinderMob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 20.0D)
             .add(Attributes.MOVEMENT_SPEED, 0.23D)
             .add(Attributes.FOLLOW_RANGE, 16.0D)
+            .add(Attributes.STEP_HEIGHT, CreatureMovementStats.CREATURE_STEP_HEIGHT)
             .build());
     }
 }

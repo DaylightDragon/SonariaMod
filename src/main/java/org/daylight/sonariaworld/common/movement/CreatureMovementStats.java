@@ -15,6 +15,8 @@ public record CreatureMovementStats(
 ) {
     public static final float DEFAULT_MOVEMENT_SPEED = 0.1f;
     public static final float DEFAULT_TURN_SPEED_DEGREES_PER_TICK = 6.0f;
+    /** Step height applied to creatures (morphed players and creature mobs): one full block. */
+    public static final double CREATURE_STEP_HEIGHT = 1.0D;
     public static final CreatureMovementStats DEFAULT = new CreatureMovementStats(
         DEFAULT_MOVEMENT_SPEED,
         DEFAULT_TURN_SPEED_DEGREES_PER_TICK

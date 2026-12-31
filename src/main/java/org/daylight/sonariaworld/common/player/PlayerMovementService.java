@@ -1,6 +1,8 @@
 package org.daylight.sonariaworld.common.player;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.daylight.sonariaworld.common.creature.CreatureDefinition;
@@ -48,6 +50,17 @@ public final class PlayerMovementService {
             MovementStatsCache.set(player.getId(), stats);
         } else {
             MovementStatsCache.remove(player.getId());
+        }
+
+        // Creatures can step up a full block; restore the vanilla player step height when unmorphed.
+        AttributeInstance stepHeight = player.getAttribute(Attributes.STEP_HEIGHT);
+        if (stepHeight != null) {
+            double target = PlayerMorphService.isMorphed(player)
+                ? CreatureMovementStats.CREATURE_STEP_HEIGHT
+                : Attributes.STEP_HEIGHT.value().getDefaultValue();
+            if (Math.abs(stepHeight.getBaseValue() - target) > 1.0e-6) {
+                stepHeight.setBaseValue(target);
+            }
         }
 
         // Keep the client's movement mode authoritative on login / respawn / morph as well, so a fresh client

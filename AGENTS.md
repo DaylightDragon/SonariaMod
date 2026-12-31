@@ -24,6 +24,9 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   yaw. Vanilla sprint start/stop logic then works from every direction (e.g. Ctrl+S while the camera looks forward,
   double-tap sprint, strafing), while other vanilla conditions (crouch, item use, collision, food, water) still apply.
   FALLBACK/UNCHANGED keep normal camera-forward sprint impulse.
+- Creatures step up one full block: `CreatureMovementStats.CREATURE_STEP_HEIGHT = 1.0` is applied to morphed players
+  in `PlayerMovementService.apply` (restored to the vanilla `Attributes.STEP_HEIGHT` default `0.6` on unmorph) and
+  registered for `OlatuaEntity`/`LissiceousEntity` in `EntityRegistry.registerAttributes`.
 - Key bind `key.sonaria.toggle_movement_mode` defaults to the `ё`/grave physical key (`InputConstants.KEY_GRAVE`, SDL
   scancode 53 in 26.4; `ClientSetup`/`ClientEvents`). It sends `ToggleMovementModePayload`; server handler toggles
   TANK<->HYBRID only if the player's authoritative mode is currently TANK or HYBRID (UNCHANGED/FALLBACK ignored).
