@@ -46,6 +46,12 @@ X mirrored like pivots; cube rotations/inflates are ignored because this is only
    parent's rest-world rotation and converted to raw Bedrock/GeckoLib rotation-channel degrees
    (`X/Y` negated, `Z` positive). The server uses these degrees as additive clip rotation channels;
    GeckoLib snapshots store radians, so `CreatureEntityRenderer` converts with the same X/Y negation.
+6. **Limbs stay rigid**: mesh branches hanging below the body anchor and laterally offset from the
+   spine (detected automatically, e.g. `FrontLeftUpperBone->Torso`, `BackLeft/BackRight->EndBody` for
+   `lissiceous`, `leg_*->front/center` for `olatua`) are not twisted by the field. Their top limb bone
+   is attached to the nearest non-limb trunk bone's full bend transform (rotation + pivot movement)
+   via additive rotation degrees and additive position pixels (`PoseDeltas.translations`); all limb
+   descendants receive no local delta, so the whole leg moves rigidly with the body segment it sits on.
 
 Current fields in `ProceduralRig.computeFieldRotation`:
 
@@ -114,16 +120,18 @@ Derived on the server from already-synchronized player state (no extra input pac
 
 ## Sync and rendering
 
-- `CreatureRuntime` keeps the smoothed pose and recomputed per-bone deltas on the server, passes them
-  to `SkeletonPose.evaluate(..., deltas)` and rebuilds hitboxes from that pose.
+- `CreatureRuntime` keeps the smoothed pose and recomputed per-bone deltas on the server, passes
+  rotations + translations (`PoseDeltas`) to `SkeletonPose.evaluate(...)` and rebuilds hitboxes from
+  that pose.
 - `CreatureRuntimeManager.syncSecondaryPose` broadcasts `SecondaryPosePayload(entityId, steer, lookYaw, lookPitch)`
   to tracking players and self when the pose changed, on first tick, and once per second while held
   non-zero (so late observers catch up). `lastSyncedSecondaryPose` avoids resending stable zero poses.
 - `ClientSecondaryPoseService` stores a target per entity id and linearly interpolates over 50 ms
   (one server tick) from the sample at arrival.
 - `LivingEntityRendererMixin` attaches the pose to the dummy morph render state via
-  `RENDER_POSE_TICKET`; `CreatureEntityRenderer.adjustModelBonesForRender` adds the delta to GeckoLib
-  `BoneSnapshots` (called by GeckoLib after `applyAnimationControllers` and before drawing).
+  `RENDER_POSE_TICKET`; `CreatureEntityRenderer.adjustModelBonesForRender` adds the deltas to GeckoLib
+  `BoneSnapshots` (called by GeckoLib after `applyAnimationControllers` and before drawing):
+  rotation degrees -> radians with X/Y negation, position pixels added directly to snapshot translate.
 - When a player unmorphs, `NeoForgeNetwork.handleMorphSync` removes the client entry; a world change
   clears the cache in `ClientEvents`.
 

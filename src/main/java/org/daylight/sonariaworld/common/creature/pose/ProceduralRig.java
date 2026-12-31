@@ -32,16 +32,24 @@ import java.util.Map;
  * <p>Bones with no cubes (organisational helpers), or bones whose pivot is suspiciously far from their
  * geometry (broken/legacy rigs), keep identity local delta and inherit their parent's rotation; their
  * children compensate automatically, so the field still follows the intended bend without wild orbiting.</p>
+ *
+ * <p>Limb branches (mesh subtrees hanging below the body anchor and laterally offset from the spine) are kept
+ * rigid: the top limb bone follows the nearest trunk bone's full bend transform (rotation + pivot movement)
+ * through an additive rotation and translation channel delta, while its descendants get no local delta of
+ * their own. This prevents legs from twisting/splaying relative to the bending body.</p>
  */
 public final class ProceduralRig {
     /** Pivot offset (in body-length units) above which a bone's own pivot is considered unreliable. */
     private static final float PIVOT_EXCLUDE_RATIO = 0.45f;
     /** A mesh-bearing ancestor in the front quarter with several mesh children can be the head assembly root. */
     private static final float HEAD_HUB_FRONT_SHARE = 0.25f;
+    /** Mesh branches hanging below the body anchor and beyond this fraction of the lateral extent are limbs. */
+    private static final float LIMB_LATERAL_FRACTION = 0.35f;
     /** Fallback half-length used only when the skeleton has no usable mesh centres at all. */
     private static final float MIN_HALF_LENGTH = 0.05f;
 
     private final List<BoneRig> bones;
+    private final List<Integer> limbRoots = new ArrayList<>();
     private final Vector3f anchor = new Vector3f();
     private final float frontExtent;
     private final float tailExtent;
@@ -65,6 +73,7 @@ public final class ProceduralRig {
         for (int i = 0; i < n; i++) {
             GeoModel.Bone bone = ordered.get(i);
             BoneRig rig = this.bones.get(i);
+            rig.source = bone;
             rig.parentIndex = bone.parent == null ? -1 : indexByName.getOrDefault(bone.parent, -1);
             GeoModel.Bone parentBone = bone.parent == null ? null : model.bone(bone.parent);
             rig.parentRest.set(parentBone == null ? new Quaternionf() : restRotation(parentBone.restWorld));
@@ -195,6 +204,69 @@ public final class ProceduralRig {
             }
         }
 
+        // 7) Limbs: mesh branches hanging below the body anchor and laterally offset from the spine are
+        //    handled as rigid appendages. Their top bone follows the nearest trunk bone's full bend transform
+        //    (rotation + pivot movement), descendants stay rigid relative to it instead of twisting in the field.
+        float maxLateral = 0.0f;
+        for (BoneRig rig : this.bones) {
+            if (rig.hasGeometry) {
+                maxLateral = Math.max(maxLateral, Math.abs(rig.geometryCenter.x - this.anchor.x));
+            }
+        }
+        float lateralThreshold = maxLateral * LIMB_LATERAL_FRACTION;
+        List<String> limbNames = new ArrayList<>();
+        if (maxLateral > 1.0e-4f) {
+            for (int i = 0; i < n; i++) {
+                BoneRig rig = this.bones.get(i);
+                if (!rig.hasGeometry || rig.headAssembly) {
+                    continue;
+                }
+                if (rig.geometryCenter.y >= this.anchor.y - 0.02f) {
+                    continue;
+                }
+                if (Math.abs(rig.geometryCenter.x - this.anchor.x) <= lateralThreshold) {
+                    continue;
+                }
+                boolean underLimb = false;
+                for (int a = rig.parentIndex; a >= 0; a = this.bones.get(a).parentIndex) {
+                    if (this.bones.get(a).limb) {
+                        underLimb = true;
+                        break;
+                    }
+                }
+                if (underLimb) {
+                    continue;
+                }
+                rig.limbRoot = true;
+                for (int j = 0; j < n; j++) {
+                    if (isDescendantOf(j, i)) {
+                        this.bones.get(j).limb = true;
+                    }
+                }
+                this.limbRoots.add(i);
+            }
+        }
+        for (int rootIndex : this.limbRoots) {
+            BoneRig root = this.bones.get(rootIndex);
+            int bestCarrier = -1;
+            float bestDistance = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < n; i++) {
+                BoneRig candidate = this.bones.get(i);
+                if (!candidate.hasGeometry || candidate.limb || candidate.headAssembly) {
+                    continue;
+                }
+                float distance = Math.abs(candidate.geometryCenter.z - root.geometryCenter.z);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    bestCarrier = i;
+                }
+            }
+            root.carrierIndex = bestCarrier;
+            if (bestCarrier >= 0) {
+                limbNames.add(root.name + "->" + this.bones.get(bestCarrier).name);
+            }
+        }
+
         StringBuilder summary = new StringBuilder();
         summary.append("ProceduralRig anchor=(")
             .append(fmt(this.anchor.x)).append(',')
@@ -203,7 +275,8 @@ public final class ProceduralRig {
             .append(headBone >= 0 ? ordered.get(headBone).name : "none")
             .append(" front=").append(fmt(this.frontExtent))
             .append(" tail=").append(fmt(this.tailExtent)).append(" bones=").append(n)
-            .append(" excluded=").append(excludedNames);
+            .append(" excluded=").append(excludedNames)
+            .append(" limbs=").append(limbNames);
         for (int i = 0; i < n; i++) {
             BoneRig rig = this.bones.get(i);
             if (!rig.excluded) {
@@ -268,7 +341,10 @@ public final class ProceduralRig {
 
     public boolean isEmpty() {
         for (BoneRig bone : this.bones) {
-            if (!bone.excluded) {
+            if (!bone.excluded && !bone.limb) {
+                return false;
+            }
+            if (bone.limbRoot && bone.carrierIndex >= 0) {
                 return false;
             }
         }
@@ -280,14 +356,15 @@ public final class ProceduralRig {
     }
 
     /**
-     * Computes per-bone additive rotation-channel deltas (Bedrock/GeckoLib degrees: X/Y are negated relative to
-     * JOML, Z positive) for the given smoothed pose state. Keys are only bones with a non-identity delta.
+     * Computes per-bone additive channel deltas for the given smoothed pose state.
+     * Rotations are Bedrock/GeckoLib degrees (X/Y negated relative to JOML, Z positive); translations
+     * are Bedrock position-channel pixels. Keys are only bones with a non-identity delta.
      */
-    public Map<String, Vector3f> computeDeltas(ProceduralPoseState state) {
+    public PoseDeltas computeDeltas(ProceduralPoseState state) {
         if (state == null || state.isZero() || this.isEmpty()) {
-            return Collections.emptyMap();
+            return PoseDeltas.EMPTY;
         }
-        Map<String, Vector3f> result = new LinkedHashMap<>();
+        Map<String, Vector3f> rotations = new LinkedHashMap<>();
         int n = this.bones.size();
         Quaternionf[] actualGlobal = new Quaternionf[n];
         Quaternionf identity = new Quaternionf();
@@ -299,6 +376,11 @@ public final class ProceduralRig {
             if (parentGlobal == null) {
                 parentGlobal = identity;
             }
+            if (bone.limb) {
+                // Limb roots get an affine carrier delta below; their descendants stay rigid relative to the root.
+                actualGlobal[i] = parentGlobal;
+                continue;
+            }
             if (bone.excluded) {
                 actualGlobal[i] = parentGlobal;
                 continue;
@@ -309,11 +391,88 @@ public final class ProceduralRig {
             localDelta.set(bone.parentRestInv).mul(rel).mul(bone.parentRest).normalize();
             Vector3f euler = toRawPoseEulerDegrees(localDelta);
             if (Math.abs(euler.x) > 1.0e-4f || Math.abs(euler.y) > 1.0e-4f || Math.abs(euler.z) > 1.0e-4f) {
-                result.put(bone.name, euler);
+                rotations.put(bone.name, euler);
             }
             actualGlobal[i] = target;
         }
-        return result;
+        Map<String, Vector3f> translations = new LinkedHashMap<>();
+        if (!this.limbRoots.isEmpty()) {
+            computeLimbAttachments(rotations, translations);
+        }
+        return new PoseDeltas(
+            rotations.isEmpty() ? Collections.emptyMap() : rotations,
+            translations.isEmpty() ? Collections.emptyMap() : translations
+        );
+    }
+
+    /**
+     * Attaches each limb root rigidly to the current bend transform of its nearest trunk carrier bone.
+     * The carrier's full posed transform (rotation + pivot displacement) is applied to the limb root's
+     * rest world transform and decomposed into additive rotation/translation channel deltas relative to
+     * the limb root's actual parent. Limb descendants keep zero local delta, so the whole limb stays rigid.
+     */
+    private void computeLimbAttachments(Map<String, Vector3f> rotations, Map<String, Vector3f> translations) {
+        int n = this.bones.size();
+        Matrix4f[] posedWorld = new Matrix4f[n];
+        for (int i = 0; i < n; i++) {
+            BoneRig rig = this.bones.get(i);
+            GeoModel.Bone source = rig.source;
+            Matrix4f parentWorld = rig.parentIndex >= 0 ? posedWorld[rig.parentIndex] : new Matrix4f();
+            Vector3f rawRot = rotations.get(rig.name);
+            Vector3f rawTrans = translations.get(rig.name);
+            float tx = 0.0f;
+            float ty = 0.0f;
+            float tz = 0.0f;
+            if (rawTrans != null) {
+                tx = -rawTrans.x / 16.0f;
+                ty = rawTrans.y / 16.0f;
+                tz = rawTrans.z / 16.0f;
+            }
+            float rx = rawRot == null ? 0.0f : (float) Math.toRadians(-rawRot.x);
+            float ry = rawRot == null ? 0.0f : (float) Math.toRadians(-rawRot.y);
+            float rz = rawRot == null ? 0.0f : (float) Math.toRadians(rawRot.z);
+            Matrix4f local = GeoModel.localMatrix(source, tx, ty, tz, rx, ry, rz, 1.0f, 1.0f, 1.0f);
+            posedWorld[i] = new Matrix4f(parentWorld).mul(local);
+        }
+        for (int rootIndex : this.limbRoots) {
+            BoneRig root = this.bones.get(rootIndex);
+            int carrierIndex = root.carrierIndex;
+            if (carrierIndex < 0) {
+                continue;
+            }
+            BoneRig carrier = this.bones.get(carrierIndex);
+            Matrix4f carrierDelta = new Matrix4f(posedWorld[carrierIndex])
+                .mul(new Matrix4f(carrier.source.restWorld).invert());
+            Matrix4f targetWorld = new Matrix4f(carrierDelta).mul(root.source.restWorld);
+            Matrix4f parentPosed = root.parentIndex >= 0 ? posedWorld[root.parentIndex] : new Matrix4f();
+            Matrix4f desiredLocal = new Matrix4f(parentPosed).invert().mul(targetWorld);
+
+            Quaternionf totalRot = desiredLocal.getNormalizedRotation(new Quaternionf());
+            if (totalRot.lengthSquared() < 1.0e-8f) {
+                totalRot.identity();
+            } else {
+                totalRot.normalize();
+            }
+            Vector3f euler = totalRot.getEulerAnglesZYX(new Vector3f());
+            float animX = euler.x - root.source.restRotX;
+            float animY = euler.y - root.source.restRotY;
+            float animZ = euler.z - root.source.restRotZ;
+            Vector3f rawRot = new Vector3f(
+                -(float) Math.toDegrees(animX),
+                -(float) Math.toDegrees(animY),
+                (float) Math.toDegrees(animZ)
+            );
+            if (Math.abs(rawRot.x) > 1.0e-3f || Math.abs(rawRot.y) > 1.0e-3f || Math.abs(rawRot.z) > 1.0e-3f) {
+                rotations.put(root.name, rawRot);
+            }
+            Matrix4f rotationLocal = GeoModel.localMatrix(root.source, 0.0f, 0.0f, 0.0f, animX, animY, animZ, 1.0f, 1.0f, 1.0f);
+            Matrix4f translationMatrix = new Matrix4f(desiredLocal).mul(new Matrix4f(rotationLocal).invert());
+            Vector3f blocks = translationMatrix.getTranslation(new Vector3f());
+            Vector3f rawTrans = new Vector3f(-blocks.x * 16.0f, blocks.y * 16.0f, blocks.z * 16.0f);
+            if (rawTrans.lengthSquared() > 1.0e-6f) {
+                translations.put(root.name, rawTrans);
+            }
+        }
     }
 
     private static void computeFieldRotation(BoneRig bone, ProceduralPoseState state, Quaternionf dest) {
@@ -381,12 +540,16 @@ public final class ProceduralRig {
 
     private static final class BoneRig {
         final String name;
+        GeoModel.Bone source;
         int parentIndex = -1;
         float longitudinal;
         float lookWeight;
         float steerWeight;
         boolean hasGeometry;
         boolean headAssembly;
+        boolean limb;
+        boolean limbRoot;
+        int carrierIndex = -1;
         boolean excluded = true;
         final Vector3f geometryCenter = new Vector3f();
         final Quaternionf parentRest = new Quaternionf();

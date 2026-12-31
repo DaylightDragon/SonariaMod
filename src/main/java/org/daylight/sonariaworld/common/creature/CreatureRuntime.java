@@ -7,17 +7,16 @@ import org.daylight.sonariaworld.common.core.hitbox.HitboxDefinition;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
 import org.daylight.sonariaworld.common.core.math.Obb;
 import org.daylight.sonariaworld.common.core.math.Transform;
+import org.daylight.sonariaworld.common.creature.pose.PoseDeltas;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseController;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseInput;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseState;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -44,7 +43,7 @@ public final class CreatureRuntime {
     private String forcedAnimation;
     private double forcedAnimationTime;
     private ProceduralPoseState secondaryPose = ProceduralPoseState.ZERO;
-    private Map<String, Vector3f> proceduralDeltas = Collections.emptyMap();
+    private PoseDeltas proceduralDeltas = PoseDeltas.EMPTY;
     private boolean secondarySyncDirty = true;
     private int ticksSinceSecondarySync;
     private ProceduralPoseState lastSyncedSecondaryPose = ProceduralPoseState.ZERO;
@@ -79,7 +78,7 @@ public final class CreatureRuntime {
         this.pose = SkeletonPose.ofRest(definition.model());
         this.hitboxes = List.of();
         this.secondaryPose = ProceduralPoseState.ZERO;
-        this.proceduralDeltas = Collections.emptyMap();
+        this.proceduralDeltas = PoseDeltas.EMPTY;
         this.secondarySyncDirty = true;
         this.ticksSinceSecondarySync = 0;
         this.lastSyncedSecondaryPose = ProceduralPoseState.ZERO;
@@ -277,7 +276,13 @@ public final class CreatureRuntime {
         }
 
         AnimationClip clip = currentAnimation == null ? null : definition.animation(currentAnimation);
-        this.pose = SkeletonPose.evaluate(definition.model(), clip, animationTime, this.proceduralDeltas);
+        this.pose = SkeletonPose.evaluate(
+            definition.model(),
+            clip,
+            animationTime,
+            this.proceduralDeltas.rotations(),
+            this.proceduralDeltas.translations()
+        );
         rebuildHitboxes(rootTransform);
     }
 

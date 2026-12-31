@@ -36,10 +36,13 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   `STEER_RETURN_RATE=5`, editable `STEER_WEIGHT_CURVE` control
   points from tail tip s=-1 through torso anchor s=0 to head s=+1, `MAX_LOOK_YAW_DEGREES=65`,
   `MAX_LOOK_PITCH_DEGREES=40`, `LOOK_START=0.30`, `STEER_LOOK_YAW_SUPPRESSION=1` hiding camera yaw look-at while
-  steering, in/return rates). Server `CreatureRuntime` applies the same additive rotation
-  channels to `SkeletonPose` (hitboxes follow bend/look) and syncs the smoothed state via `SecondaryPosePayload`
-  -> `ClientSecondaryPoseService` (50 ms interpolation) -> `CreatureEntityRenderer.adjustModelBonesForRender`
-  (GeckoLib `BoneSnapshots` are radians with X/Y negated, unlike raw Bedrock channel degrees). Inputs are derived in
+  steering, in/return rates). Limb branches (below anchor + laterally offset, e.g. legs) are detected automatically
+  and kept rigid: the top limb bone follows the nearest trunk bone's full bend transform via additive rotation +
+  position-pixel deltas (`PoseDeltas`), descendants get no local delta. Server `CreatureRuntime` applies the same
+  additive rotation/translation channels to `SkeletonPose` (hitboxes follow bend/look) and syncs the smoothed
+  state via `SecondaryPosePayload` -> `ClientSecondaryPoseService` (50 ms interpolation) ->
+  `CreatureEntityRenderer.adjustModelBonesForRender` (GeckoLib `BoneSnapshots` are radians with X/Y negated,
+  unlike raw Bedrock channel degrees; position pixels added directly). Inputs are derived in
   `CreatureRuntimeManager.poseInputFor`: steer only in TANK = stronger of lateral WASD intent from
   `ServerPlayer.getLastClientInput()` (`-sin(atan2(left, forward))`) and actual body angular speed
   (`bodyYawDelta/dt / STEER_FULL_TURN_SPEED_DEG_PER_SEC`, not normalised to creature turn stat), times

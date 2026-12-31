@@ -11,6 +11,7 @@ import net.minecraft.world.entity.LivingEntity;
 import org.daylight.sonariaworld.client.ClientSecondaryPoseService;
 import org.daylight.sonariaworld.common.creature.CreatureDefinition;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
+import org.daylight.sonariaworld.common.creature.pose.PoseDeltas;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseState;
 import org.daylight.sonariaworld.common.creature.pose.ProceduralRig;
 import org.joml.Vector3f;
@@ -43,8 +44,8 @@ public abstract class CreatureEntityRenderer<T extends LivingEntity & GeoAnimata
         if (rig == null) {
             return;
         }
-        Map<String, Vector3f> deltas = rig.computeDeltas(state);
-        for (Map.Entry<String, Vector3f> entry : deltas.entrySet()) {
+        PoseDeltas deltas = rig.computeDeltas(state);
+        for (Map.Entry<String, Vector3f> entry : deltas.rotations().entrySet()) {
             Vector3f delta = entry.getValue();
             // GeckoLib bone snapshots store rotations in radians (Bedrock X/Y are negated, Z is positive),
             // exactly like GeoModel.localMatrix / SkeletonPose on the server. Convert the raw channel degrees
@@ -56,6 +57,15 @@ public abstract class CreatureEntityRenderer<T extends LivingEntity & GeoAnimata
                 snapshot.setRotX(snapshot.getRotX() + rx);
                 snapshot.setRotY(snapshot.getRotY() + ry);
                 snapshot.setRotZ(snapshot.getRotZ() + rz);
+            });
+        }
+        for (Map.Entry<String, Vector3f> entry : deltas.translations().entrySet()) {
+            Vector3f delta = entry.getValue();
+            // Snapshot translations are raw Bedrock position pixels (X negated / 16 inside GeckoLib).
+            snapshots.ifPresent(entry.getKey(), snapshot -> {
+                snapshot.setTranslateX(snapshot.getTranslateX() + delta.x);
+                snapshot.setTranslateY(snapshot.getTranslateY() + delta.y);
+                snapshot.setTranslateZ(snapshot.getTranslateZ() + delta.z);
             });
         }
     }

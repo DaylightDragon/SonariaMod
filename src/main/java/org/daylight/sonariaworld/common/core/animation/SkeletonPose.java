@@ -34,7 +34,7 @@ public final class SkeletonPose {
     }
 
     public static SkeletonPose evaluate(GeoModel model, AnimationClip clip, double timeSeconds) {
-        return evaluate(model, clip, timeSeconds, Collections.emptyMap());
+        return evaluate(model, clip, timeSeconds, Collections.emptyMap(), Collections.emptyMap());
     }
 
     /**
@@ -44,6 +44,16 @@ public final class SkeletonPose {
      */
     public static SkeletonPose evaluate(GeoModel model, AnimationClip clip, double timeSeconds,
                                         Map<String, Vector3f> additiveRotationDegrees) {
+        return evaluate(model, clip, timeSeconds, additiveRotationDegrees, Collections.emptyMap());
+    }
+
+    /**
+     * Full variant with additive translation channels as well (Bedrock position pixels, same convention as
+     * clip position keys). Limb roots use translation to stay attached to the bending body segment they follow.
+     */
+    public static SkeletonPose evaluate(GeoModel model, AnimationClip clip, double timeSeconds,
+                                        Map<String, Vector3f> additiveRotationDegrees,
+                                        Map<String, Vector3f> additiveTranslationPixels) {
         Map<String, Matrix4f> matrices = new LinkedHashMap<>();
         double time = clip == null ? 0 : clip.sampleTime(timeSeconds);
 
@@ -56,6 +66,12 @@ public final class SkeletonPose {
                 Vector3f delta = additiveRotationDegrees.get(bone.name);
                 if (delta != null) {
                     rotation.add(delta);
+                }
+            }
+            if (additiveTranslationPixels != null) {
+                Vector3f translation = additiveTranslationPixels.get(bone.name);
+                if (translation != null) {
+                    position.add(translation);
                 }
             }
 
