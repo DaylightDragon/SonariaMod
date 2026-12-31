@@ -20,10 +20,10 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   missing `active_from/to` default to those values), keeps idle/walk playing, and skips `TriggerAnimationPayload` when
   the resolved clip is null. Species with a valid clip (Olatua `attack.bite`) still use it normally.
 - Abstract sprint direction for morphed TANK/HYBRID players: `client/mixin/ClientInputMixin` overrides
-  `ClientInput.hasForwardImpulse()` to return true for any WASD input while morphed in a mode with independent body
-  yaw. Vanilla sprint start/stop logic then works from every direction (e.g. Ctrl+S while the camera looks forward,
-  double-tap sprint, strafing), while other vanilla conditions (crouch, item use, collision, food, water) still apply.
-  FALLBACK/UNCHANGED keep normal camera-forward sprint impulse.
+  `ClientInput.hasForwardImpulse()` while morphed in a mode with independent body yaw. In TANK any WASD input counts
+  (so Ctrl+S / strafing / double-tap can sprint from any direction); in HYBRID only forward W movement counts
+  (`forward && !backward`, so W / W+A / W+D sprint but S and pure strafing do not). Other vanilla conditions
+  (crouch, item use, collision, food, water) still apply; FALLBACK/UNCHANGED keep normal camera-forward impulse.
 - Creature walk/run speeds are separate numbers: `creatures/<id>.json` uses `walk_speed` and `run_speed`
   (`movement_speed` remains a legacy fallback: walk = movement_speed, run = 1.3x); `CreatureMovementStats(walkSpeed,
   runSpeed, turnSpeedDegreesPerTick)` syncs both via `MovementStatsPayload`. `PlayerSpeedMixin` uses `walkSpeed`

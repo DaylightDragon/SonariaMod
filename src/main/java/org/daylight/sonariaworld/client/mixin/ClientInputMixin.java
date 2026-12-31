@@ -17,11 +17,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *
  * <p>Vanilla sprint logic ({@code LocalPlayer#aiStep}, {@code canStartSprinting},
  * {@code shouldStopRunSprinting}) requires {@code ClientInput#hasForwardImpulse()} - raw W / positive
- * camera-forward input. TANK and HYBRID move relative to the creature body / camera axes and must be
- * able to sprint in any direction, including with S while looking forward. While morphed in an
- * independent-body-yaw mode, any WASD movement input therefore counts as forward impulse; sprint key
- * and double-tap sprint then start and keep sprinting from every direction, while all other vanilla
- * sprint conditions (crouch, item use, collisions, food, water, etc.) still apply.</p>
+ * camera-forward input. While morphed in an independent-body-yaw mode, the abstract movement input
+ * overrides it: TANK may sprint from any WASD direction (including S while looking forward), while
+ * HYBRID only counts forward W movement (W, W+A, W+D; not S or pure strafing). Sprint key and
+ * double-tap sprint then work accordingly, and all other vanilla sprint conditions (crouch, item use,
+ * collisions, food, water, etc.) still apply.</p>
  */
 @Mixin(ClientInput.class)
 public abstract class ClientInputMixin {
@@ -39,7 +39,13 @@ public abstract class ClientInputMixin {
             return;
         }
         Input keys = this.keyPresses;
-        if (keys != null && (keys.forward() || keys.backward() || keys.left() || keys.right())) {
+        if (keys == null) {
+            return;
+        }
+        boolean abstractForward = mode == MovementMode.TANK
+            ? (keys.forward() || keys.backward() || keys.left() || keys.right())
+            : (keys.forward() && !keys.backward());
+        if (abstractForward) {
             cir.setReturnValue(true);
         }
     }
