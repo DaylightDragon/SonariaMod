@@ -49,7 +49,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 public final class SonariaCommands {
-    private static final List<String> STAT_KEYS = List.of("hp", "max_hp", "speed", "jump", "scale", "turn_speed");
+    private static final List<String> STAT_KEYS = List.of("hp", "max_hp", "walk_speed", "run_speed", "speed", "jump", "scale", "turn_speed");
     private static final List<String> SKINS = List.of("default", "alt");
 
     private static final SuggestionProvider<CommandSourceStack> SUGGEST_SPECIES = SuggestionProviders.serverOnly(

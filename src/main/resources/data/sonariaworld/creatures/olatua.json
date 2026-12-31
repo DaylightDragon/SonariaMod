@@ -5,7 +5,8 @@
   "default_animation": "misc.idle",
   "walk_animation": "move.walk",
   "attack_animation": "attack.bite",
-  "movement_speed": 0.1,
+  "walk_speed": 0.1,
+  "run_speed": 0.13,
   "turn_speed": 6.0,
   "hitboxes": [
     {

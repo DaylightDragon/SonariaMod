@@ -34,7 +34,8 @@ public final class CreatureDefinition {
     private final ProceduralRig proceduralRig;
     private final float width;
     private final float height;
-    private final float movementSpeed;
+    private final float walkSpeed;
+    private final float runSpeed;
     private final float turnSpeed;
 
     public CreatureDefinition(String id,
@@ -46,7 +47,8 @@ public final class CreatureDefinition {
                               List<HitboxDefinition> hitboxes,
                               float width,
                               float height,
-                              float movementSpeed,
+                              float walkSpeed,
+                              float runSpeed,
                               float turnSpeed) {
         this.id = id;
         this.model = model;
@@ -69,7 +71,8 @@ public final class CreatureDefinition {
         this.proceduralRig = new ProceduralRig(model);
         this.width = width;
         this.height = height;
-        this.movementSpeed = movementSpeed;
+        this.walkSpeed = walkSpeed;
+        this.runSpeed = runSpeed;
         this.turnSpeed = turnSpeed;
     }
 
@@ -126,8 +129,12 @@ public final class CreatureDefinition {
         return height;
     }
 
-    public float movementSpeed() {
-        return movementSpeed;
+    public float walkSpeed() {
+        return walkSpeed;
+    }
+
+    public float runSpeed() {
+        return runSpeed;
     }
 
     public float turnSpeed() {
@@ -183,15 +190,21 @@ public final class CreatureDefinition {
                 height = dims.get("height").getAsFloat();
             }
         }
-        float movementSpeed = root.has("movement_speed")
-            ? root.get("movement_speed").getAsFloat()
-            : CreatureMovementStats.DEFAULT_MOVEMENT_SPEED;
+        // walk_speed/run_speed are independent; legacy movement_speed sets walk and derives run at 1.3x.
+        float walkSpeed = root.has("walk_speed")
+            ? root.get("walk_speed").getAsFloat()
+            : (root.has("movement_speed")
+                ? root.get("movement_speed").getAsFloat()
+                : CreatureMovementStats.DEFAULT_WALK_SPEED);
+        float runSpeed = root.has("run_speed")
+            ? root.get("run_speed").getAsFloat()
+            : walkSpeed * CreatureMovementStats.DEFAULT_RUN_SPEED_MULTIPLIER;
         float turnSpeed = root.has("turn_speed")
             ? root.get("turn_speed").getAsFloat()
             : CreatureMovementStats.DEFAULT_TURN_SPEED_DEGREES_PER_TICK;
         return new CreatureDefinition(
             id, model, animations, defaultAnimation, walkAnimation, attackAnimation, hitboxes,
-            width, height, movementSpeed, turnSpeed
+            width, height, walkSpeed, runSpeed, turnSpeed
         );
     }
 

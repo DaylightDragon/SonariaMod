@@ -112,7 +112,8 @@ public final class NeoForgeNetwork {
     private static void handleMovementStats(MovementStatsPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             var stats = new org.daylight.sonariaworld.common.movement.CreatureMovementStats(
-                payload.movementSpeed(),
+                payload.walkSpeed(),
+                payload.runSpeed(),
                 payload.turnSpeedDegreesPerTick()
             );
             ClientMovementState.setStats(stats);

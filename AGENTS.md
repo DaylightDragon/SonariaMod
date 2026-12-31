@@ -24,6 +24,12 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   yaw. Vanilla sprint start/stop logic then works from every direction (e.g. Ctrl+S while the camera looks forward,
   double-tap sprint, strafing), while other vanilla conditions (crouch, item use, collision, food, water) still apply.
   FALLBACK/UNCHANGED keep normal camera-forward sprint impulse.
+- Creature walk/run speeds are separate numbers: `creatures/<id>.json` uses `walk_speed` and `run_speed`
+  (`movement_speed` remains a legacy fallback: walk = movement_speed, run = 1.3x); `CreatureMovementStats(walkSpeed,
+  runSpeed, turnSpeedDegreesPerTick)` syncs both via `MovementStatsPayload`. `PlayerSpeedMixin` uses `walkSpeed`
+  normally and `runSpeed` while `player.isSprinting()`, dividing the vanilla `minecraft:sprinting` +30%
+  ADD_MULTIPLIED_TOTAL modifier out of the attribute multiplier so `run_speed` is authoritative (potion/slowness
+  modifiers still scale it). Profile command keys: `walk_speed`, `run_speed` (legacy `speed` sets walk and 1.3x run).
 - Creatures step up one full block: `CreatureMovementStats.CREATURE_STEP_HEIGHT = 1.0` is applied to morphed players
   in `PlayerMovementService.apply` (restored to the vanilla `Attributes.STEP_HEIGHT` default `0.6` on unmorph) and
   registered for `OlatuaEntity`/`LissiceousEntity` in `EntityRegistry.registerAttributes`.

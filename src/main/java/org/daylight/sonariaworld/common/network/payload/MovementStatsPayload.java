@@ -12,7 +12,8 @@ import org.daylight.sonariaworld.common.network.NetworkIds;
 public record MovementStatsPayload(
     int entityId,
     boolean active,
-    float movementSpeed,
+    float walkSpeed,
+    float runSpeed,
     float turnSpeedDegreesPerTick
 ) implements CustomPacketPayload {
     public static final Type<MovementStatsPayload> TYPE = new Type<>(NetworkIds.id("movement_stats"));
@@ -20,12 +21,14 @@ public record MovementStatsPayload(
         (buf, payload) -> {
             buf.writeVarInt(payload.entityId());
             buf.writeBoolean(payload.active());
-            buf.writeFloat(payload.movementSpeed());
+            buf.writeFloat(payload.walkSpeed());
+            buf.writeFloat(payload.runSpeed());
             buf.writeFloat(payload.turnSpeedDegreesPerTick());
         },
         buf -> new MovementStatsPayload(
             buf.readVarInt(),
             buf.readBoolean(),
+            buf.readFloat(),
             buf.readFloat(),
             buf.readFloat()
         )

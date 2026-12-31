@@ -28,17 +28,31 @@ public final class PlayerMovementService {
             return CreatureMovementStats.DEFAULT;
         }
         CreatureDefinition definition = CreatureDefinitions.get(species).orElse(null);
-        float baseSpeed = definition != null
-            ? definition.movementSpeed()
-            : CreatureMovementStats.DEFAULT_MOVEMENT_SPEED;
+        float baseWalk = definition != null
+            ? definition.walkSpeed()
+            : CreatureMovementStats.DEFAULT_WALK_SPEED;
+        float baseRun = definition != null
+            ? definition.runSpeed()
+            : CreatureMovementStats.DEFAULT_RUN_SPEED;
         float baseTurn = definition != null
             ? definition.turnSpeed()
             : CreatureMovementStats.DEFAULT_TURN_SPEED_DEGREES_PER_TICK;
 
         PlayerProfile profile = PlayerProfileService.get(player);
-        float speed = profile.stat("speed", baseSpeed);
+        float walk = profile.stat("walk_speed", baseWalk);
+        float run = profile.stat("run_speed", baseRun);
+        if (profile.stats().containsKey("speed")) {
+            // Legacy single-speed profile override: sets walk and derives run at the vanilla-like ratio.
+            float legacy = profile.stat("speed", baseWalk);
+            if (!profile.stats().containsKey("walk_speed")) {
+                walk = legacy;
+            }
+            if (!profile.stats().containsKey("run_speed")) {
+                run = legacy * CreatureMovementStats.DEFAULT_RUN_SPEED_MULTIPLIER;
+            }
+        }
         float turn = profile.stat("turn_speed", baseTurn);
-        return new CreatureMovementStats(speed, turn);
+        return new CreatureMovementStats(walk, run, turn);
     }
 
     public static void apply(ServerPlayer player) {
@@ -71,7 +85,8 @@ public final class PlayerMovementService {
             new MovementStatsPayload(
                 player.getId(),
                 active,
-                stats.movementSpeed(),
+                stats.walkSpeed(),
+                stats.runSpeed(),
                 stats.turnSpeedDegreesPerTick()
             )
         );
