@@ -1,9 +1,13 @@
 package org.daylight.sonariaworld.common.movement;
 
+import org.daylight.sonariaworld.common.config.SonariaConfig;
+
 /**
  * Hybrid movement mode:
  * - The creature body automatically turns toward the camera look direction at its available
- *   turn speed, even while standing still (turning in place).
+ *   turn speed, even while standing still (turning in place). Hybrid turn speed is scaled by the
+ *   global config value {@code movement.hybrid_turn_speed_multiplier} in
+ *   {@code config/sonariaworld-startup.toml} (default 0.65, closer to TANK's eased turn).
  * - WASD uses vanilla input shaping (strafe/backward/forward, sneak, item use, square movement),
  *   but the input axes are relative to the creature's actual body facing instead of the camera.
  *   While the body is still catching up to the camera, moving "forward" follows the body forward,
@@ -21,7 +25,8 @@ public final class HybridMovementController implements MovementController {
     public MovementCommand evaluate(InputState input, MovementContext context) {
         float deltaYaw = wrapDegrees(context.cameraYaw() - context.bodyYaw());
         float angle = Math.abs(deltaYaw);
-        float step = Math.min(angle, context.turnSpeedDegreesPerTick());
+        float maxTurnStep = context.turnSpeedDegreesPerTick() * SonariaConfig.hybridTurnSpeedMultiplier();
+        float step = Math.min(angle, maxTurnStep);
         float newBodyYaw = wrapDegrees(context.bodyYaw() + Math.copySign(step, deltaYaw));
 
         float[] shaped = FallbackMovementController.shapeVanillaInput(input, context.inputModifiers());

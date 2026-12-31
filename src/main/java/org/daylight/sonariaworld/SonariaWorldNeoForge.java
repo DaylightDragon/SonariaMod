@@ -7,6 +7,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.common.NeoForge;
 import org.daylight.sonariaworld.client.ClientSetup;
+import org.daylight.sonariaworld.common.config.SonariaConfig;
 import org.daylight.sonariaworld.common.creature.CreatureDefinitions;
 import org.daylight.sonariaworld.common.registry.EntityRegistry;
 import org.daylight.sonariaworld.neoforge.commands.SonariaCommands;
@@ -19,6 +20,7 @@ public final class SonariaWorldNeoForge {
     public SonariaWorldNeoForge(IEventBus modEventBus, ModContainer modContainer) {
         SonariaWorldCommon.LOGGER.info("Initializing {} on NeoForge", SonariaWorldCommon.MOD_ID);
 
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.STARTUP, SonariaConfig.SPEC);
         CreatureDefinitions.init();
         EntityRegistry.ENTITY_TYPES.register(modEventBus);
         WorldgenRegistry.register(modEventBus);
