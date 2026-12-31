@@ -30,9 +30,9 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
   normally and `runSpeed` while `player.isSprinting()`, dividing the vanilla `minecraft:sprinting` +30%
   ADD_MULTIPLIED_TOTAL modifier out of the attribute multiplier so `run_speed` is authoritative (potion/slowness
   modifiers still scale it). Profile command keys: `walk_speed`, `run_speed` (legacy `speed` sets walk and 1.3x run).
-- HYBRID body turn speed is scaled by the global NeoForge startup config `config/sonariaworld-startup.toml`
-  (`movement.hybrid_turn_speed_multiplier`, default `0.65`, range `0.05..2.0`; `1.0` = old HYBRID speed). Defined in
-  `common/config/SonariaConfig` and registered as `ModConfig.Type.STARTUP` in `SonariaWorldNeoForge`; applied in
+- HYBRID body turn speed is scaled by the global asset JSON config `assets/sonariaworld/config.json`
+  (`hybrid_turn_speed_multiplier`, default `0.65`, range `0.05..2.0`; `1.0` = old HYBRID speed). Loaded by
+  `common/config/SonariaConfig` via classpath resources (no NeoForge config TOML); applied in
   `HybridMovementController` to `context.turnSpeedDegreesPerTick()`. TANK keeps its tanh-eased curve.
 - Creatures step up one full block: `CreatureMovementStats.CREATURE_STEP_HEIGHT = 1.0` is applied to morphed players
   in `PlayerMovementService.apply` (restored to the vanilla `Attributes.STEP_HEIGHT` default `0.6` on unmorph) and
