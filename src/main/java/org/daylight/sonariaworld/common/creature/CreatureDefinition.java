@@ -8,6 +8,7 @@ import org.daylight.sonariaworld.common.core.animation.AnimationClip;
 import org.daylight.sonariaworld.common.core.animation.GeoModel;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxDefinition;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralRig;
 import org.daylight.sonariaworld.common.movement.CreatureMovementStats;
 import org.joml.Vector3f;
 
@@ -30,6 +31,7 @@ public final class CreatureDefinition {
     private final List<HitboxDefinition> hitboxes;
     private final List<HitboxDefinition> hurtboxes;
     private final List<HitboxDefinition> attackboxes;
+    private final ProceduralRig proceduralRig;
     private final float width;
     private final float height;
     private final float movementSpeed;
@@ -64,6 +66,7 @@ public final class CreatureDefinition {
         }
         this.hurtboxes = List.copyOf(hurt);
         this.attackboxes = List.copyOf(attack);
+        this.proceduralRig = new ProceduralRig(model);
         this.width = width;
         this.height = height;
         this.movementSpeed = movementSpeed;
@@ -108,6 +111,11 @@ public final class CreatureDefinition {
 
     public List<HitboxDefinition> attackboxes() {
         return attackboxes;
+    }
+
+    /** Automatic procedural rig derived from the rest skeleton (bend field, look-at distribution). */
+    public ProceduralRig proceduralRig() {
+        return proceduralRig;
     }
 
     public float width() {

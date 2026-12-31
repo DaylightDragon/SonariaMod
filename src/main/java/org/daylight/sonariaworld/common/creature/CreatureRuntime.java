@@ -1,17 +1,23 @@
 package org.daylight.sonariaworld.common.creature;
 
+import net.minecraft.world.entity.Entity;
 import org.daylight.sonariaworld.common.core.animation.AnimationClip;
 import org.daylight.sonariaworld.common.core.animation.SkeletonPose;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxDefinition;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
 import org.daylight.sonariaworld.common.core.math.Obb;
 import org.daylight.sonariaworld.common.core.math.Transform;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseController;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseInput;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseState;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -37,6 +43,14 @@ public final class CreatureRuntime {
     private boolean moving;
     private String forcedAnimation;
     private double forcedAnimationTime;
+    private ProceduralPoseState secondaryPose = ProceduralPoseState.ZERO;
+    private Map<String, Vector3f> proceduralDeltas = Collections.emptyMap();
+    private boolean secondarySyncDirty = true;
+    private int ticksSinceSecondarySync;
+    private ProceduralPoseState lastSyncedSecondaryPose = ProceduralPoseState.ZERO;
+    private double lastOwnerX;
+    private double lastOwnerZ;
+    private boolean hasLastOwnerPos;
 
     public CreatureRuntime(int ownerEntityId, CreatureDefinition definition) {
         this.ownerEntityId = ownerEntityId;
@@ -62,6 +76,54 @@ public final class CreatureRuntime {
         this.alreadyHit.clear();
         this.pose = SkeletonPose.ofRest(definition.model());
         this.hitboxes = List.of();
+        this.secondaryPose = ProceduralPoseState.ZERO;
+        this.proceduralDeltas = Collections.emptyMap();
+        this.secondarySyncDirty = true;
+        this.ticksSinceSecondarySync = 0;
+        this.lastSyncedSecondaryPose = ProceduralPoseState.ZERO;
+        this.hasLastOwnerPos = false;
+    }
+
+    /** Smoothed procedural pose currently applied to this creature (server-authoritative). */
+    public ProceduralPoseState secondaryPose() {
+        return secondaryPose;
+    }
+
+    /**
+     * True on the first tick after creation/definition change, when the pose changed since the last sync,
+     * or once per second while a non-zero pose is held so observers that start tracking later catch up.
+     */
+    public boolean needsSecondaryPoseSync() {
+        return secondarySyncDirty
+            || !secondaryPose.equals(lastSyncedSecondaryPose)
+            || (!secondaryPose.isZero() && ticksSinceSecondarySync >= 20);
+    }
+
+    public void markSecondaryPoseSynced(ProceduralPoseState sent) {
+        this.lastSyncedSecondaryPose = sent;
+        this.secondarySyncDirty = false;
+        this.ticksSinceSecondarySync = 0;
+    }
+
+    /** Horizontal speed in blocks/second from the owner's actual server-side position delta. */
+    public float updateHorizontalSpeed(Entity owner, float deltaSeconds) {
+        if (owner == null) {
+            return 0.0f;
+        }
+        double x = owner.getX();
+        double z = owner.getZ();
+        if (!hasLastOwnerPos) {
+            lastOwnerX = x;
+            lastOwnerZ = z;
+            hasLastOwnerPos = true;
+            return 0.0f;
+        }
+        double dx = x - lastOwnerX;
+        double dz = z - lastOwnerZ;
+        lastOwnerX = x;
+        lastOwnerZ = z;
+        float dt = Math.max(1.0e-4f, deltaSeconds);
+        return (float) (Math.sqrt(dx * dx + dz * dz) / dt);
     }
 
     public String currentAnimation() {
@@ -154,7 +216,16 @@ public final class CreatureRuntime {
     }
 
     public void tick(float deltaSeconds, boolean moving, Transform rootTransform) {
+        tick(deltaSeconds, moving, rootTransform, ProceduralPoseInput.ZERO);
+    }
+
+    public void tick(float deltaSeconds, boolean moving, Transform rootTransform, ProceduralPoseInput poseInput) {
         this.moving = moving;
+        if (this.ticksSinceSecondarySync < Integer.MAX_VALUE) {
+            this.ticksSinceSecondarySync++;
+        }
+        this.secondaryPose = ProceduralPoseController.tick(this.secondaryPose, poseInput, deltaSeconds);
+        this.proceduralDeltas = definition.proceduralRig().computeDeltas(this.secondaryPose);
         if (attacking) {
             attackTime += deltaSeconds;
             AnimationClip attackClip = attackAnimation == null ? null : definition.animation(attackAnimation);
@@ -180,7 +251,7 @@ public final class CreatureRuntime {
         }
 
         AnimationClip clip = currentAnimation == null ? null : definition.animation(currentAnimation);
-        this.pose = SkeletonPose.evaluate(definition.model(), clip, animationTime);
+        this.pose = SkeletonPose.evaluate(definition.model(), clip, animationTime, this.proceduralDeltas);
         rebuildHitboxes(rootTransform);
     }
 

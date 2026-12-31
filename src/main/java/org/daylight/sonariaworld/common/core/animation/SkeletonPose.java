@@ -34,6 +34,16 @@ public final class SkeletonPose {
     }
 
     public static SkeletonPose evaluate(GeoModel model, AnimationClip clip, double timeSeconds) {
+        return evaluate(model, clip, timeSeconds, Collections.emptyMap());
+    }
+
+    /**
+     * Evaluates the skeleton with an additional per-bone additive rotation layer (Bedrock/GeckoLib rotation
+     * channel degrees, same convention as clip rotation channels). Used by procedural pose fields shared with
+     * the client renderer; hitboxes built from this pose therefore follow bends and head look automatically.
+     */
+    public static SkeletonPose evaluate(GeoModel model, AnimationClip clip, double timeSeconds,
+                                        Map<String, Vector3f> additiveRotationDegrees) {
         Map<String, Matrix4f> matrices = new LinkedHashMap<>();
         double time = clip == null ? 0 : clip.sampleTime(timeSeconds);
 
@@ -42,6 +52,12 @@ public final class SkeletonPose {
             Vector3f position = channels == null ? new Vector3f() : channels.position(time);
             Vector3f rotation = channels == null ? new Vector3f() : channels.rotation(time);
             Vector3f scale = channels == null ? new Vector3f(1, 1, 1) : channels.scale(time);
+            if (additiveRotationDegrees != null) {
+                Vector3f delta = additiveRotationDegrees.get(bone.name);
+                if (delta != null) {
+                    rotation.add(delta);
+                }
+            }
 
             // GeckoLib snapshot conventions: translation (-x, y, z)/16; rotation X/Y negated, Z positive.
             float tx = -position.x / 16.0f;

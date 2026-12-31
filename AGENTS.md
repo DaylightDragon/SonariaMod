@@ -28,6 +28,16 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
 - Remote morphed players' dummy render entities mirror `player.walkAnimation.speed()` (`ClientMorphManager.tickClient`)
   instead of recomputing from remote `deltaMovement` (which can stay stale/nonzero); fixes other players always
   showing the walk animation.
+- Procedural creature animation (TANK steering body bend + camera-driven head look-at) is automatic and needs no
+  baked Blockbench clips or per-species numbers: `common/creature/pose/ProceduralRig` derives torso anchor, head
+  assembly, longitudinal samples and per-bone global-rotation fields from rest cube AABBs + pivots; global tuning
+  lives in `ProceduralPoseController` (`MAX_STEER_BEND_DEGREES=32`, `MAX_LOOK_YAW_DEGREES=65`,
+  `MAX_LOOK_PITCH_DEGREES=40`, in/return rates). Server `CreatureRuntime` applies the same additive rotation
+  channels to `SkeletonPose` (hitboxes follow bend/look) and syncs the smoothed state via `SecondaryPosePayload`
+  -> `ClientSecondaryPoseService` (50 ms interpolation) -> `CreatureEntityRenderer.adjustModelBonesForRender`
+  (GeckoLib `BoneSnapshots` are radians with X/Y negated, unlike raw Bedrock channel degrees). Inputs are derived in
+  `CreatureRuntimeManager.poseInputFor`: steer only in TANK (`sin(bodyYaw-cameraYaw) * speedFactor`), look yaw
+  `cameraYaw-bodyYaw` in independent-body modes, pitch = camera X rotation. Full guide: `docs/PROCEDURAL_ANIMATION.md`.
 - Commit completed work. Keep the working tree clean after commits.
 - Quick compile: `.\gradlew.bat :26.4-neoforge:compileJava -x createMinecraftArtifacts --console=plain --no-daemon`.
   If a dev client is holding `versions/26.4-neoforge/build/moddev/artifacts/minecraft-patched-26.4.0.34-beta.jar`,

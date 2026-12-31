@@ -7,9 +7,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
 import org.daylight.sonariaworld.common.core.math.Obb;
 import org.daylight.sonariaworld.common.core.math.Transform;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseInput;
+import org.daylight.sonariaworld.common.creature.pose.ProceduralPoseState;
+import org.daylight.sonariaworld.common.movement.MovementMode;
+import org.daylight.sonariaworld.common.network.payload.SecondaryPosePayload;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -71,8 +76,9 @@ public final class CreatureRuntimeManager {
                 continue;
             }
             CreatureRuntime runtime = getOrCreate(player, definition);
-            tickRuntime(runtime, player, deltaSeconds);
+            tickRuntime(runtime, player, deltaSeconds, poseInputFor(player, runtime, deltaSeconds));
             activeOwners.add(player);
+            syncSecondaryPose(player, runtime);
         }
 
         // Normal creature mobs
@@ -83,12 +89,60 @@ public final class CreatureRuntimeManager {
                     continue;
                 }
                 CreatureRuntime runtime = getOrCreate(entity, definition);
-                tickRuntime(runtime, entity, deltaSeconds);
+                tickRuntime(runtime, entity, deltaSeconds, ProceduralPoseInput.ZERO);
                 activeOwners.add(entity);
+                syncSecondaryPose(entity, runtime);
             }
         }
 
         resolveAttacks(level, activeOwners);
+    }
+
+    /**
+     * Derives procedural pose targets from synchronized entity state (no extra client input packet):
+     * steering bend in TANK mode comes from moving sideways relative to the camera, look-at from the camera
+     * look direction relative to the body. The controller clamps/limits and smooths these targets.
+     */
+    private static ProceduralPoseInput poseInputFor(Player player, CreatureRuntime runtime, float deltaSeconds) {
+        float speed = runtime.updateHorizontalSpeed(player, deltaSeconds);
+        float cameraYaw = player.getYRot();
+        float bodyYaw = PlayerMorphService.getBodyYaw(player);
+        float lookYaw = wrapDegrees(cameraYaw - bodyYaw);
+        float lookPitch = player.getXRot();
+        float steer = 0.0f;
+        if (PlayerMorphService.movementMode(player) == MovementMode.TANK) {
+            float relBodyToCamera = wrapDegrees(bodyYaw - cameraYaw);
+            // Positive when the creature faces to the camera's right (TANK D/strafe direction).
+            float lateral = (float) Math.sin(Math.toRadians(relBodyToCamera));
+            float movingFactor = clamp01(speed / 0.8f);
+            steer = lateral * movingFactor;
+        }
+        return new ProceduralPoseInput(steer, lookYaw, lookPitch);
+    }
+
+    private static void syncSecondaryPose(Entity entity, CreatureRuntime runtime) {
+        if (!runtime.needsSecondaryPoseSync()) {
+            return;
+        }
+        ProceduralPoseState state = runtime.secondaryPose();
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity,
+            new SecondaryPosePayload(entity.getId(), state.steer(), state.lookYawDeg(), state.lookPitchDeg()));
+        runtime.markSecondaryPoseSynced(state);
+    }
+
+    private static float wrapDegrees(float angle) {
+        float wrapped = angle % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
+    }
+
+    private static float clamp01(float value) {
+        return Math.max(0.0f, Math.min(1.0f, value));
     }
 
     /**
@@ -109,10 +163,11 @@ public final class CreatureRuntimeManager {
         });
     }
 
-    private static void tickRuntime(CreatureRuntime runtime, Entity owner, float deltaSeconds) {
+    private static void tickRuntime(CreatureRuntime runtime, Entity owner, float deltaSeconds,
+                                    ProceduralPoseInput poseInput) {
         boolean moving = owner.getDeltaMovement().horizontalDistanceSqr() > 1.0e-4
             || (owner instanceof LivingEntity living && living.walkAnimation.speed() > 0.05f);
-        runtime.tick(deltaSeconds, moving, rootTransform(owner));
+        runtime.tick(deltaSeconds, moving, rootTransform(owner), poseInput);
     }
 
     public static Transform rootTransform(Entity owner) {

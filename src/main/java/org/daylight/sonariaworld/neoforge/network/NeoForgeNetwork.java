@@ -12,6 +12,7 @@ import org.daylight.sonariaworld.client.ClientBodyYawService;
 import org.daylight.sonariaworld.client.ClientMorphManager;
 import org.daylight.sonariaworld.client.ClientMorphService;
 import org.daylight.sonariaworld.client.ClientMovementState;
+import org.daylight.sonariaworld.client.ClientSecondaryPoseService;
 import org.daylight.sonariaworld.client.debug.ClientHitboxDebugState;
 import org.daylight.sonariaworld.common.creature.CreatureRuntime;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
@@ -23,6 +24,7 @@ import org.daylight.sonariaworld.common.network.payload.MorphSyncPayload;
 import org.daylight.sonariaworld.common.movement.MovementMode;
 import org.daylight.sonariaworld.common.network.payload.MovementModePayload;
 import org.daylight.sonariaworld.common.network.payload.MovementStatsPayload;
+import org.daylight.sonariaworld.common.network.payload.SecondaryPosePayload;
 import org.daylight.sonariaworld.common.network.payload.ToggleMovementModePayload;
 import org.daylight.sonariaworld.common.network.payload.TriggerAnimationPayload;
 import org.daylight.sonariaworld.common.player.PlayerMorphService;
@@ -40,6 +42,7 @@ public final class NeoForgeNetwork {
         registrar.playToClient(MovementStatsPayload.TYPE, MovementStatsPayload.STREAM_CODEC, NeoForgeNetwork::handleMovementStats);
         registrar.playToClient(DebugHitboxPayload.TYPE, DebugHitboxPayload.STREAM_CODEC, NeoForgeNetwork::handleDebugHitbox);
         registrar.playToClient(BodyYawSyncPayload.TYPE, BodyYawSyncPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawSync);
+        registrar.playToClient(SecondaryPosePayload.TYPE, SecondaryPosePayload.STREAM_CODEC, NeoForgeNetwork::handleSecondaryPose);
         registrar.playToServer(AttackRequestPayload.TYPE, AttackRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleAttackRequest);
         registrar.playToServer(BodyYawRequestPayload.TYPE, BodyYawRequestPayload.STREAM_CODEC, NeoForgeNetwork::handleBodyYawRequest);
         registrar.playToServer(ToggleMovementModePayload.TYPE, ToggleMovementModePayload.STREAM_CODEC,
@@ -89,8 +92,13 @@ public final class NeoForgeNetwork {
             player.refreshDimensions();
             if (!payload.morphed()) {
                 ClientMorphManager.evict(payload.entityId());
+                ClientSecondaryPoseService.remove(payload.entityId());
             }
         });
+    }
+
+    private static void handleSecondaryPose(SecondaryPosePayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> ClientSecondaryPoseService.set(payload.entityId(), payload.state()));
     }
 
     private static void handleTriggerAnimation(TriggerAnimationPayload payload, IPayloadContext context) {

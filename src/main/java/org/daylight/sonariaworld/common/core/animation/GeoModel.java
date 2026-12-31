@@ -28,6 +28,9 @@ public final class GeoModel {
         public final List<Bone> children = new ArrayList<>();
         public Matrix4f restLocal;
         public Matrix4f restWorld;
+        /** Approximate cube bounds in GeckoLib model space (owns geometry only; null when the bone has no cubes). */
+        public Vector3f geometryMin;
+        public Vector3f geometryMax;
 
         Bone(String name, String parent, Vector3f pivot, float restRotX, float restRotY, float restRotZ) {
             this.name = name;
@@ -115,6 +118,7 @@ public final class GeoModel {
                 float rotY = (float) Math.toRadians(-rotation.y);
                 float rotZ = (float) Math.toRadians(rotation.z);
                 Bone bone = new Bone(name, parent, posePivot, rotX, rotY, rotZ);
+                readGeometryBounds(boneObject.getAsJsonArray("cubes"), bone);
                 byName.put(name, bone);
             }
         }
@@ -135,6 +139,50 @@ public final class GeoModel {
             }
         }
         return new GeoModel(geometryId, byName, ordered);
+    }
+
+    /**
+     * Stores the approximate AABB of this bone's cubes in GeckoLib model space (pixels / 16, X mirrored like the
+     * bone pivots). Cube rotations/inflate are ignored; this is only used for automatic rig analysis (body axis,
+     * bend field samples, pivot sanity), not for collisions.
+     */
+    private static void readGeometryBounds(JsonArray cubes, Bone bone) {
+        if (cubes == null || cubes.isEmpty()) {
+            return;
+        }
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, minZ = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
+        for (JsonElement cubeElement : cubes) {
+            if (!cubeElement.isJsonObject()) {
+                continue;
+            }
+            JsonObject cube = cubeElement.getAsJsonObject();
+            Vector3f origin = readVec(cube.getAsJsonArray("origin"), new Vector3f());
+            Vector3f size = readVec(cube.getAsJsonArray("size"), new Vector3f());
+            float rawMinX = Math.min(origin.x, origin.x + size.x);
+            float rawMaxX = Math.max(origin.x, origin.x + size.x);
+            float rawMinY = Math.min(origin.y, origin.y + size.y);
+            float rawMaxY = Math.max(origin.y, origin.y + size.y);
+            float rawMinZ = Math.min(origin.z, origin.z + size.z);
+            float rawMaxZ = Math.max(origin.z, origin.z + size.z);
+            // Mirror X to match GeoModel pivot/restWorld convention.
+            float x0 = -rawMaxX / 16.0f;
+            float x1 = -rawMinX / 16.0f;
+            float y0 = rawMinY / 16.0f;
+            float y1 = rawMaxY / 16.0f;
+            float z0 = rawMinZ / 16.0f;
+            float z1 = rawMaxZ / 16.0f;
+            minX = Math.min(minX, x0);
+            minY = Math.min(minY, y0);
+            minZ = Math.min(minZ, z0);
+            maxX = Math.max(maxX, x1);
+            maxY = Math.max(maxY, y1);
+            maxZ = Math.max(maxZ, z1);
+        }
+        if (minX <= maxX && minY <= maxY && minZ <= maxZ) {
+            bone.geometryMin = new Vector3f(minX, minY, minZ);
+            bone.geometryMax = new Vector3f(maxX, maxY, maxZ);
+        }
     }
 
     private static Vector3f readVec(JsonArray array, Vector3f fallback) {

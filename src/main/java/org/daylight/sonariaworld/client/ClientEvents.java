@@ -44,6 +44,7 @@ public final class ClientEvents {
                 ClientMorphManager.clear();
                 ClientHitboxDebugState.clear();
                 ClientBodyYawService.clear();
+                ClientSecondaryPoseService.clear();
                 MovementStatsCache.clear();
             }
             return;

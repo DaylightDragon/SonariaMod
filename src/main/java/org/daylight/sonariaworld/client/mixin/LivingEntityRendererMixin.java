@@ -1,5 +1,6 @@
 package org.daylight.sonariaworld.client.mixin;
 
+import com.geckolib.renderer.base.GeoRenderState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -12,6 +13,7 @@ import net.minecraft.world.entity.player.Player;
 import org.daylight.sonariaworld.client.access.MorphRenderState;
 import org.daylight.sonariaworld.client.ClientMorphManager;
 import org.daylight.sonariaworld.client.ClientMorphService;
+import org.daylight.sonariaworld.client.ClientSecondaryPoseService;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -59,6 +61,12 @@ public class LivingEntityRendererMixin {
         float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         EntityRenderState morphState = renderer.createRenderState(morph, partialTick);
         morphState.lightCoords = avatarState.lightCoords;
+        if (morphState instanceof GeoRenderState geoState) {
+            geoState.addGeckolibData(
+                ClientSecondaryPoseService.RENDER_POSE_TICKET,
+                ClientSecondaryPoseService.get(player.getId())
+            );
+        }
 
         renderer.submit(morphState, poseStack, collector, cameraRenderState);
         ci.cancel();
