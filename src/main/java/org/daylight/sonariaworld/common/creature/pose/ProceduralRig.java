@@ -36,8 +36,6 @@ import java.util.Map;
 public final class ProceduralRig {
     /** Pivot offset (in body-length units) above which a bone's own pivot is considered unreliable. */
     private static final float PIVOT_EXCLUDE_RATIO = 0.45f;
-    /** Look-at blends in from this longitudinal coordinate (0 = torso anchor, 1 = head joint). */
-    private static final float LOOK_START = 0.30f;
     /** A mesh-bearing ancestor in the front quarter with several mesh children can be the head assembly root. */
     private static final float HEAD_HUB_FRONT_SHARE = 0.25f;
     /** Fallback half-length used only when the skeleton has no usable mesh centres at all. */
@@ -185,10 +183,11 @@ public final class ProceduralRig {
                 float dz = this.anchor.z - sample.z;
                 float normalized = dz >= 0.0f ? dz / this.frontExtent : dz / this.tailExtent;
                 rig.longitudinal = clamp(normalized, -1.0f, 1.0f);
-                rig.lookWeight = rig.longitudinal > LOOK_START
-                    ? smoothstep(LOOK_START, 1.0f, rig.longitudinal)
+                rig.lookWeight = rig.longitudinal > ProceduralPoseController.LOOK_START
+                    ? smoothstep(ProceduralPoseController.LOOK_START, 1.0f, rig.longitudinal)
                     : 0.0f;
             }
+            rig.steerWeight = ProceduralPoseController.steerWeight(rig.longitudinal);
             float pivotOffset = worldPivot.distance(sample) / pivotScale;
             rig.excluded = !rig.hasGeometry || pivotOffset > PIVOT_EXCLUDE_RATIO;
             if (rig.excluded) {
@@ -318,10 +317,9 @@ public final class ProceduralRig {
     }
 
     private static void computeFieldRotation(BoneRig bone, ProceduralPoseState state, Quaternionf dest) {
-        float s = clamp(bone.longitudinal, -1.0f, 1.0f);
-        // Odd increasing profile: zero at the torso anchor, weak near the centre, full at both ends.
-        float steerProfile = s * (0.35f + 0.65f * s * s);
-        float steerYaw = (float) Math.toRadians(-state.steer() * ProceduralPoseController.MAX_STEER_BEND_DEGREES * steerProfile);
+        // Steer weight comes from the tunable body-region curve in ProceduralPoseController
+        // (negative on the tail side, zero at the torso anchor, positive on the front/head side).
+        float steerYaw = (float) Math.toRadians(-state.steer() * ProceduralPoseController.MAX_STEER_BEND_DEGREES * bone.steerWeight);
 
         float lookYaw = (float) Math.toRadians(-state.lookYawDeg() * bone.lookWeight);
         float lookPitch = (float) Math.toRadians(-state.lookPitchDeg() * bone.lookWeight);
@@ -386,6 +384,7 @@ public final class ProceduralRig {
         int parentIndex = -1;
         float longitudinal;
         float lookWeight;
+        float steerWeight;
         boolean hasGeometry;
         boolean headAssembly;
         boolean excluded = true;

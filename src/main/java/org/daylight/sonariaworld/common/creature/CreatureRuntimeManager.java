@@ -2,9 +2,11 @@ package org.daylight.sonariaworld.common.creature;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -100,24 +102,49 @@ public final class CreatureRuntimeManager {
 
     /**
      * Derives procedural pose targets from synchronized entity state (no extra client input packet):
-     * steering bend in TANK mode comes from moving sideways relative to the camera, look-at from the camera
-     * look direction relative to the body. The controller clamps/limits and smooths these targets.
+     * steering bend in TANK mode comes from lateral movement input relative to the camera (A/D) plus the
+     * actual body turn rate while moving (e.g. holding W and turning the camera); look-at comes from the
+     * camera direction relative to the body. The controller clamps/limits and smooths these targets.
      */
     private static ProceduralPoseInput poseInputFor(Player player, CreatureRuntime runtime, float deltaSeconds) {
         float speed = runtime.updateHorizontalSpeed(player, deltaSeconds);
         float cameraYaw = player.getYRot();
         float bodyYaw = PlayerMorphService.getBodyYaw(player);
+        float bodyTurnDegrees = runtime.updateBodyYawDelta(bodyYaw);
         float lookYaw = wrapDegrees(cameraYaw - bodyYaw);
         float lookPitch = player.getXRot();
         float steer = 0.0f;
         if (PlayerMorphService.movementMode(player) == MovementMode.TANK) {
-            float relBodyToCamera = wrapDegrees(bodyYaw - cameraYaw);
-            // Positive when the creature faces to the camera's right (TANK D/strafe direction).
-            float lateral = (float) Math.sin(Math.toRadians(relBodyToCamera));
             float movingFactor = clamp01(speed / 0.8f);
-            steer = lateral * movingFactor;
+            // Lateral movement intent relative to the camera: D -> +1 (bend right), A -> -1 (bend left).
+            float lateralIntent = tankLateralIntent(player) * movingFactor;
+            // Actual body rotation while moving (holding W and turning the camera, diagonal turns, etc.).
+            float maxTurnStep = Math.max(0.1f, runtime.definition().turnSpeed());
+            float turnRatio = Math.max(-1.0f, Math.min(1.0f, wrapDegrees(bodyTurnDegrees) / maxTurnStep));
+            float turnIntent = turnRatio * movingFactor;
+            // Use the stronger signal; during a normal turn they point the same way, while camera/body
+            // lag could otherwise make one of them oppose the turn direction.
+            steer = Math.abs(turnIntent) > Math.abs(lateralIntent) ? turnIntent : lateralIntent;
         }
         return new ProceduralPoseInput(steer, lookYaw, lookPitch);
+    }
+
+    /** Signed lateral TANK movement intent relative to the camera: +1 for D, -1 for A, 0 for W/S only. */
+    private static float tankLateralIntent(Player player) {
+        if (!(player instanceof ServerPlayer serverPlayer)) {
+            return 0.0f;
+        }
+        Input input = serverPlayer.getLastClientInput();
+        if (input == null) {
+            return 0.0f;
+        }
+        int forward = (input.forward() ? 1 : 0) - (input.backward() ? 1 : 0);
+        int left = (input.left() ? 1 : 0) - (input.right() ? 1 : 0);
+        if (forward == 0 && left == 0) {
+            return 0.0f;
+        }
+        // Same target convention as TankMovementController: targetYaw = cameraYaw - atan2(left, forward).
+        return -(float) Math.sin(Math.atan2(left, forward));
     }
 
     private static void syncSecondaryPose(Entity entity, CreatureRuntime runtime) {

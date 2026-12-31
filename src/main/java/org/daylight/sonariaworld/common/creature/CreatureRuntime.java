@@ -51,6 +51,8 @@ public final class CreatureRuntime {
     private double lastOwnerX;
     private double lastOwnerZ;
     private boolean hasLastOwnerPos;
+    private float lastBodyYaw;
+    private boolean hasLastBodyYaw;
 
     public CreatureRuntime(int ownerEntityId, CreatureDefinition definition) {
         this.ownerEntityId = ownerEntityId;
@@ -82,6 +84,7 @@ public final class CreatureRuntime {
         this.ticksSinceSecondarySync = 0;
         this.lastSyncedSecondaryPose = ProceduralPoseState.ZERO;
         this.hasLastOwnerPos = false;
+        this.hasLastBodyYaw = false;
     }
 
     /** Smoothed procedural pose currently applied to this creature (server-authoritative). */
@@ -124,6 +127,25 @@ public final class CreatureRuntime {
         lastOwnerZ = z;
         float dt = Math.max(1.0e-4f, deltaSeconds);
         return (float) (Math.sqrt(dx * dx + dz * dz) / dt);
+    }
+
+    /** Signed body yaw change in degrees since the previous tick (positive = turning right). */
+    public float updateBodyYawDelta(float bodyYaw) {
+        if (!hasLastBodyYaw) {
+            lastBodyYaw = bodyYaw;
+            hasLastBodyYaw = true;
+            return 0.0f;
+        }
+        float delta = bodyYaw - lastBodyYaw;
+        delta %= 360.0f;
+        if (delta >= 180.0f) {
+            delta -= 360.0f;
+        }
+        if (delta < -180.0f) {
+            delta += 360.0f;
+        }
+        lastBodyYaw = bodyYaw;
+        return delta;
     }
 
     public String currentAnimation() {

@@ -49,12 +49,17 @@ X mirrored like pivots; cube rotations/inflates are ignored because this is only
 
 Current fields in `ProceduralRig.computeFieldRotation`:
 
-- **Steer bend**: odd profile `s * (0.35 + 0.65 * s^2)` (zero at anchor, weak near centre, full at
-  head and tail tip). `steer > 0` bends both ends to the creature's right (a right-curving C shape).
-  Uses yaw only.
-- **Head look**: `lookWeight` is `1` on the head assembly and `smoothstep(0.30, 1.0, s)` on the
-  rest of the front body (so the neck follows partially while torso/tail stay put). Yaw and pitch
-  (camera X rotation: positive = look down) are applied as `Ry(steerYaw + lookYaw) * Rx(lookPitch)`.
+- **Steer bend**: signed region weight `ProceduralPoseController.steerWeight(s)` sampled once per
+  bone from the editable control curve `STEER_WEIGHT_CURVE` (`{s, weight}` pairs from `s=-1` tail
+  tip through `s=0` torso anchor to `s=+1` head end, smoothly interpolated between points).
+  `steerYaw = -steer * MAX_STEER_BEND_DEGREES * steerWeight(s)`; `steer > 0` bends the whole body
+  to the creature's right (tail and head ends move to the same side, forming a C arc) with the
+  torso anchor staying straight. Uses yaw only.
+- **Head look**: `lookWeight` is `1` on the head assembly and `smoothstep(LOOK_START, 1.0, s)` on
+  the rest of the front body (so the neck follows partially while torso/tail stay put). Yaw and
+  pitch (camera X rotation: positive = look down) are applied as
+  `Ry(steerYaw + lookYaw) * Rx(lookPitch)`. While steering, the controller suppresses camera yaw
+  look-at (`STEER_LOOK_YAW_SUPPRESSION`) so it cannot cancel the body bend; look pitch stays active.
 
 Reference rigs (seed for regressions): `lissiceous` anchor = Torso, head assembly = Head,
 front = 0.74, tail = 4.67; `olatua` anchor = center, head assembly = head, front = 1.28, tail = 1.25.
@@ -63,17 +68,24 @@ bone's `s` value.
 
 ## Limits and smoothing (`ProceduralPoseController`)
 
-Global tuning constants (edit only here for creature-wide feel):
+Global tuning constants in `ProceduralPoseController` (edit only here for creature-wide feel):
 
-- `MAX_STEER_BEND_DEGREES = 32`
-- `MAX_LOOK_YAW_DEGREES = 65`, `MAX_LOOK_PITCH_DEGREES = 40`
+- `MAX_STEER_BEND_DEGREES = 30`
+- `STEER_WEIGHT_CURVE = { -1.00,-1.00, -0.70,-0.68, -0.40,-0.34, -0.20,-0.15, 0.00,0.00, 0.45,0.28, 0.70,0.62, 1.00,1.00 }`
+  — signed weights by body region from tail tip (`-1`) to head (`+1`); change any pair to make that
+  region bend more/less (for `lissiceous` the head end reaches `30°`, neck ~`17°`, tail base ~`8°`,
+  tail middle ~`12-15°`, tail tip `30°`). Add intermediate points freely, keep `s` sorted.
+- `LOOK_START = 0.30` (neck look blend start), `MAX_LOOK_YAW_DEGREES = 65`,
+  `MAX_LOOK_PITCH_DEGREES = 40`
+- `STEER_LOOK_YAW_SUPPRESSION = 1.0`, `STEER_LOOK_SUPPRESS_FULL = 0.25` (steer magnitude at which
+  yaw look-at is fully hidden)
 - `STEER_IN_RATE = 6.0`, `STEER_RETURN_RATE = 3.5` (1/s)
 - `LOOK_IN_RATE = 9.0`, `LOOK_RETURN_RATE = 5.0` (1/s)
 
 `ProceduralPoseState` holds the smoothed values in degrees/`[-1..1]`; `ProceduralPoseInput` holds raw
-targets. `tick` clamps the targets, uses the faster rate while building up and the slower rate while
-returning or crossing zero, and snaps to the target inside `1e-4` so an idle creature settles to
-exactly `ZERO`.
+targets. `tick` clamps the targets, suppresses yaw look-at while steering, uses the faster rate while
+building up and the slower rate while returning or crossing zero, and snaps to the target inside
+`1e-4` so an idle creature settles to exactly `ZERO`.
 
 ## Inputs (`CreatureRuntimeManager.poseInputFor`)
 
@@ -82,8 +94,13 @@ Derived on the server from already-synchronized player state (no extra input pac
 - `lookYaw = wrapDegrees(cameraYaw - bodyYaw)`, `lookPitch = player.getXRot()` (clamped by controller).
   In `UNCHANGED` / `FALLBACK` the body yaw equals the camera yaw, so yaw look is zero there while pitch
   look still works; in `TANK` / `HYBRID` the body yaw is independent, so the head tracks the camera.
-- `steer` is only non-zero in `TANK`: `sin(radians(bodyYaw - cameraYaw)) * clamp(horizontalSpeed / 0.8, 0, 1)`.
-  Positive when the body faces to the camera's right (turning right), scaled to zero at low speed.
+- `steer` is only non-zero in `TANK`, scaled by `clamp(horizontalSpeed / 0.8, 0, 1)`, and picks the
+  stronger of two signals (both positive = bend right):
+  - lateral movement input relative to the camera from `ServerPlayer.getLastClientInput()`, using the
+    same target convention as `TankMovementController`: `-sin(atan2(left, forward))` (D -> `+1`,
+    A -> `-1`, W+D -> `+0.707`, W/S only -> `0`), so holding sideways gives a persistent bend;
+  - actual body turn rate `wrapDegrees(bodyYaw - previousBodyYaw) / turnSpeedDegreesPerTick`,
+    clamped to `[-1, 1]`, so holding W and turning the camera also bends the body into the turn.
 - Mobs currently pass `ProceduralPoseInput.ZERO` (future AI can supply look targets here).
 
 ## Sync and rendering

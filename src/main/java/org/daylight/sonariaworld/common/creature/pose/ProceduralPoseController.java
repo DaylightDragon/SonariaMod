@@ -1,17 +1,49 @@
 package org.daylight.sonariaworld.common.creature.pose;
 
 /**
- * Global default limits and speeds for the automatic procedural pose layer.
+ * Global default limits, weights and speeds for the automatic procedural pose layer.
  *
  * <p>No per-creature numbers are required: the rig is derived from the model's rest skeleton.
  * Edit these constants only when tuning the feel of all creatures; per-creature overrides can be
  * added later without touching the rig math.</p>
  */
 public final class ProceduralPoseController {
-    /** Total lateral bend angle at the front/tail ends at full steer. */
-    public static final float MAX_STEER_BEND_DEGREES = 32.0f;
+    /** Total bend angle in degrees at a bone whose steer weight magnitude reaches 1 (tail tip / head). */
+    public static final float MAX_STEER_BEND_DEGREES = 30.0f;
     public static final float MAX_LOOK_YAW_DEGREES = 65.0f;
     public static final float MAX_LOOK_PITCH_DEGREES = 40.0f;
+
+    /**
+     * Steer bend weight curve from tail tip to head tip.
+     *
+     * <p>Flat pairs of {@code {longitudinal s, weight}}: {@code s = -1} is the tail tip, {@code s = 0}
+     * the torso anchor (always straight) and {@code s = +1} the head end. The weight is a signed
+     * multiplier of {@link #MAX_STEER_BEND_DEGREES}; negative values keep the tail on the opposite
+     * side of the bend, positive values bend the front. Values between control points are blended with
+     * smoothstep, so editing any pair retunes that body region (tail tip, mid tail, tail base, hips,
+     * chest, neck, head) without touching the rig code.</p>
+     */
+    public static final float[] STEER_WEIGHT_CURVE = {
+        -1.00f, -1.00f, // tail tip
+        -0.70f, -0.68f, // middle tail
+        -0.40f, -0.34f, // tail base
+        -0.20f, -0.15f, // hips / rear body
+         0.00f,  0.00f, // torso anchor
+         0.45f,  0.28f, // front body / neck base
+         0.70f,  0.62f, // neck
+         1.00f,  1.00f, // head end
+    };
+
+    /** Look-at starts blending in from this longitudinal coordinate (0 = torso, 1 = head end). */
+    public static final float LOOK_START = 0.30f;
+
+    /**
+     * When steering, look-at yaw would pull the head opposite to the body bend in TANK (the body turns
+     * away from the camera). 1 = fully suppress camera yaw look-at while steering, 0 = independent.
+     */
+    public static final float STEER_LOOK_YAW_SUPPRESSION = 1.0f;
+    /** Steer magnitude above which yaw look-at is fully suppressed (when suppression is 1). */
+    public static final float STEER_LOOK_SUPPRESS_FULL = 0.25f;
 
     /** Exponential response rates (1/s); input-build is faster than idle relaxation. */
     public static final float STEER_IN_RATE = 6.0f;
@@ -20,6 +52,34 @@ public final class ProceduralPoseController {
     public static final float LOOK_RETURN_RATE = 5.0f;
 
     private ProceduralPoseController() {
+    }
+
+    /** Signed steer field weight for longitudinal coordinate {@code s} in [-1, 1]. */
+    public static float steerWeight(float s) {
+        int points = STEER_WEIGHT_CURVE.length / 2;
+        if (points <= 0) {
+            return 0.0f;
+        }
+        float clamped = clamp(s, -1.0f, 1.0f);
+        if (clamped <= STEER_WEIGHT_CURVE[0]) {
+            return STEER_WEIGHT_CURVE[1];
+        }
+        for (int i = 1; i < points; i++) {
+            float s0 = STEER_WEIGHT_CURVE[(i - 1) * 2];
+            float s1 = STEER_WEIGHT_CURVE[i * 2];
+            if (clamped <= s1) {
+                float span = s1 - s0;
+                float w0 = STEER_WEIGHT_CURVE[(i - 1) * 2 + 1];
+                float w1 = STEER_WEIGHT_CURVE[i * 2 + 1];
+                if (span <= 1.0e-6f) {
+                    return w1;
+                }
+                float t = (clamped - s0) / span;
+                t = t * t * (3.0f - 2.0f * t);
+                return w0 + (w1 - w0) * t;
+            }
+        }
+        return STEER_WEIGHT_CURVE[(points - 1) * 2 + 1];
     }
 
     public static ProceduralPoseState tick(ProceduralPoseState current, ProceduralPoseInput input, float deltaSeconds) {
@@ -33,6 +93,11 @@ public final class ProceduralPoseController {
         float steerTarget = clamp(target.steerTarget(), -1.0f, 1.0f);
         float yawTarget = clamp(target.lookYawDeg(), -MAX_LOOK_YAW_DEGREES, MAX_LOOK_YAW_DEGREES);
         float pitchTarget = clamp(target.lookPitchDeg(), -MAX_LOOK_PITCH_DEGREES, MAX_LOOK_PITCH_DEGREES);
+
+        // While steering, suppress camera-yaw look-at so it cannot cancel the body bend.
+        float suppression = clamp(STEER_LOOK_YAW_SUPPRESSION, 0.0f, 1.0f)
+            * smoothstep(0.0f, Math.max(0.02f, STEER_LOOK_SUPPRESS_FULL), Math.abs(steerTarget));
+        yawTarget *= 1.0f - suppression;
 
         float steer = approach(from.steer(), steerTarget, rate(from.steer(), steerTarget, STEER_IN_RATE, STEER_RETURN_RATE), dt);
         float yaw = approach(from.lookYawDeg(), yawTarget, rate(from.lookYawDeg(), yawTarget, LOOK_IN_RATE, LOOK_RETURN_RATE), dt);
@@ -49,6 +114,11 @@ public final class ProceduralPoseController {
         float alpha = 1.0f - (float) Math.exp(-rate * dt);
         float next = current + (target - current) * alpha;
         return Math.abs(next - target) < 1.0e-4f ? target : next;
+    }
+
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
     }
 
     private static float clamp(float value, float min, float max) {
