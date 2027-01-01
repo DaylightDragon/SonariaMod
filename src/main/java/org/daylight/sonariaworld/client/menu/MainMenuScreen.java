@@ -5,66 +5,107 @@ import org.daylight.sonariaworld.client.ClientSessionFlowManager;
 import org.daylight.sonariaworld.common.network.payload.SessionActionPayload;
 import org.daylight.sonariaworld.common.network.payload.SessionFlowPayload;
 
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Compact dark-utility lobby screen: slot summary, vitals strip, status line and three actions. */
+/**
+ * Free-floating lobby layout: the animated backdrop stays visible across the whole screen, with a
+ * compact creature sidebar on the left, a centered showcase card for the selected creature, and a
+ * detached status chip near the bottom edge (no covering main window).
+ */
 public final class MainMenuScreen extends AbstractSonariaMenuScreen {
-    private static final int HEADER_HEIGHT = 28;
+    private static final int TOP_ROW_HEIGHT = 20;
+    private static final int VERSION_CHIP_WIDTH = 56;
 
     private boolean removeArmed;
     private UUID armedSlotId;
     private long removeArmedUntil;
 
     private record Layout(
-        int windowX, int windowY, int windowWidth, int windowHeight,
-        int innerX, int innerWidth,
-        int slotY, int slotHeight,
-        int statsY, int statsHeight,
-        int statusY, int statusHeight,
-        int createX, int removeX, int startX,
-        int buttonY, int createWidth, int removeWidth, int startWidth, int buttonHeight,
-        int closeX, int closeY, int closeSize
+        int topY,
+        int versionX, int closeX, int closeY, int closeSize,
+        int sidebarX, int sidebarY, int sidebarWidth, int sidebarHeight,
+        int sidebarPad, int createX, int createY, int createWidth, int createHeight,
+        int rowX, int rowY, int rowWidth, int rowHeight,
+        int cardX, int cardY, int cardWidth, int cardHeight,
+        int cardPad, int playX, int playY, int playWidth, int removeX, int removeWidth, int cardButtonHeight,
+        int statusY, int statusHeight
     ) {
         static Layout of(int width, int height, boolean occupied) {
             int margin = MenuTheme.margin(width, height);
-            int windowWidth = Math.min(680, width - margin * 2);
-            int windowHeight = Math.min(238, height - margin * 2);
-            int windowX = (width - windowWidth) / 2;
-            int windowY = (height - windowHeight) / 2;
-            int pad = 12;
-            int innerX = windowX + pad;
-            int innerWidth = windowWidth - pad * 2;
-            int contentTop = windowY + HEADER_HEIGHT + pad;
+            int topY = margin;
 
-            int slotHeight = 48;
-            int slotY = contentTop;
-            int statsHeight = occupied ? 42 : 28;
-            int statsY = slotY + slotHeight + 8;
+            int closeSize = 20;
+            int closeX = width - margin - closeSize;
+            int closeY = topY;
+            int versionX = closeX - 6 - VERSION_CHIP_WIDTH;
 
-            int buttonHeight = 25;
-            int buttonY = windowY + windowHeight - pad - buttonHeight;
-            int statusHeight = 22;
-            int statusY = buttonY - 8 - statusHeight;
+            int sidebarW = Math.clamp(Math.round(width * 0.21f), 124, 196);
+            int sidebarX = margin;
+            int sidebarY = topY + TOP_ROW_HEIGHT + 10;
+            int sidebarPad = 8;
+            int createH = 22;
+            int rowH = occupied ? 42 : 30;
+            int headerH = 10;
+            int sidebarH = sidebarPad + headerH + 7 + createH + 7 + rowH + sidebarPad;
+            int createX = sidebarX + sidebarPad;
+            int createY = sidebarY + sidebarPad + headerH + 7;
+            int createW = sidebarW - sidebarPad * 2;
+            int rowX = createX;
+            int rowY = createY + createH + 7;
+            int rowW = createW;
 
+            int cardPad = 10;
+            int buttonHeight = 22;
+            int statusHeight = MenuTheme.chipHeight();
+            int statusY = height - margin - statusHeight;
+
+            int cardW = occupied
+                ? Math.clamp(Math.round(width * 0.32f), 186, 300)
+                : Math.clamp(Math.round(width * 0.30f), 170, 260);
+            int minCardX = sidebarX + sidebarW + 10;
+            int rightEdge = width - margin;
+            int available = Math.max(110, rightEdge - minCardX);
+            if (cardW > available) {
+                cardW = Math.max(110, available);
+            }
+            int centeredCardX = (width - cardW) / 2;
+            int cardX;
+            if (centeredCardX >= minCardX) {
+                cardX = Math.min(centeredCardX, rightEdge - cardW);
+            } else {
+                cardX = minCardX + Math.max(0, (available - cardW) / 2);
+            }
+
+            int topLimit = topY + TOP_ROW_HEIGHT + 8;
+            int maxCardBottom = statusY - 8;
+            int cardH = occupied ? Math.clamp(Math.round(height * 0.47f), 166, 232) : 112;
+            int freeHeight = maxCardBottom - topLimit;
+            if (cardH > freeHeight) {
+                cardH = Math.max(124, freeHeight);
+            }
+            int cardY = Math.max(topLimit, (height - cardH) / 2);
+            if (cardY + cardH > maxCardBottom) {
+                cardY = Math.max(topLimit, maxCardBottom - cardH);
+            }
+
+            int innerW = cardW - cardPad * 2;
+            int cardButtonY = cardY + cardH - cardPad - buttonHeight;
             int gap = 6;
-            int startWidth = Math.clamp(innerWidth / 4, 106, 168);
-            int rest = innerWidth - startWidth - gap * 2;
-            int createWidth = Math.max(96, rest / 2);
-            int removeWidth = Math.max(96, rest - createWidth);
-            int createX = innerX;
-            int removeX = createX + createWidth + gap;
-            int startX = innerX + innerWidth - startWidth;
+            int removeW = Math.clamp(Math.round(innerW * 0.34f), 52, 84);
+            int playW = Math.max(40, innerW - gap - removeW);
+            int playX = cardX + cardPad;
+            int removeX = playX + playW + gap;
 
-            int closeSize = 16;
-            int closeX = windowX + windowWidth - pad - closeSize;
-            int closeY = windowY + (HEADER_HEIGHT - closeSize) / 2 + 1;
-
-            return new Layout(windowX, windowY, windowWidth, windowHeight,
-                innerX, innerWidth, slotY, slotHeight, statsY, statsHeight,
-                statusY, statusHeight,
-                createX, removeX, startX, buttonY, createWidth, removeWidth, startWidth, buttonHeight,
-                closeX, closeY, closeSize);
+            return new Layout(topY, versionX, closeX, closeY, closeSize,
+                sidebarX, sidebarY, sidebarW, sidebarH, sidebarPad,
+                createX, createY, createW, createH,
+                rowX, rowY, rowW, rowH,
+                cardX, cardY, cardW, cardH, cardPad,
+                playX, cardButtonY, playW, removeX, removeW, buttonHeight,
+                statusY, statusHeight);
         }
     }
 
@@ -91,54 +132,24 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
         Layout l = Layout.of(width, height, occupied);
         boolean pending = ClientSessionFlowManager.isPending();
         SessionActionPayload.Action pendingAction = ClientSessionFlowManager.pendingAction();
+        int margin = MenuTheme.margin(width, height);
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
 
-        // Window chrome / header.
-        MenuTheme.window(graphics, l.windowX, l.windowY, l.windowWidth, l.windowHeight);
-        int textY = l.windowY + (HEADER_HEIGHT - 11) / 2;
-        MenuTheme.scaledText(graphics, font, "Sonaria", l.windowX + 12, textY - 1, 1.15f, MenuTheme.TEXT);
-        int titleWidth = Math.round(font.width("Sonaria") * 1.15f);
-        MenuTheme.text(graphics, font, "/ Lobby", l.windowX + 12 + titleWidth + 5, textY + 1, MenuTheme.MUTED);
-        MenuTheme.textRight(graphics, font, "MC 26.4", l.closeX - 10, textY + 1, MenuTheme.DIM);
-        MenuTheme.divider(graphics, l.windowX + 1, l.windowY + HEADER_HEIGHT, l.windowWidth - 2,
-            MenuTheme.HEADER_SEPARATOR);
-        boolean closeHovered = inside(graphics.mouseX(), graphics.mouseY(),
-            l.closeX, l.closeY, l.closeSize, l.closeSize);
+        // Top bar sits directly on the backdrop (no covering window).
+        MenuTheme.brand(graphics, font, margin + 1, l.topY + 2, "LOBBY");
+        MenuTheme.chipAt(graphics, font, "MC 26.4", l.versionX, l.topY + 2, MenuTheme.MUTED);
+        boolean closeHovered = inside(mouseX, mouseY, l.closeX, l.closeY, l.closeSize, l.closeSize);
         MenuTheme.iconButton(graphics, font, l.closeX, l.closeY, l.closeSize, "x", closeHovered);
 
-        // Slot summary row.
-        MenuTheme.row(graphics, l.innerX, l.slotY, l.innerWidth, l.slotHeight,
-            occupied ? MenuTheme.GREEN : 0);
-        int left = l.innerX + 14;
-        int right = l.innerX + l.innerWidth - 12;
-        MenuTheme.text(graphics, font, "SLOT 01", left, l.slotY + 8, MenuTheme.MUTED);
-        MenuTheme.textRight(graphics, font, occupied ? "ACTIVE" : "EMPTY", right, l.slotY + 8,
-            occupied ? MenuTheme.GREEN : MenuTheme.DIM);
+        drawSidebar(graphics, l, slot, occupied, pending, pendingAction, mouseX, mouseY);
         if (occupied) {
-            String species = capitalize(slot.species());
-            MenuTheme.scaledText(graphics, font, species, left, l.slotY + 21, 1.12f, MenuTheme.TEXT);
-            String shortId = "#" + slot.id().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-            MenuTheme.textRight(graphics, font, shortId, right, l.slotY + 24, MenuTheme.DIM);
+            drawShowcase(graphics, l, slot, pending, pendingAction, removeArmed, mouseX, mouseY);
         } else {
-            MenuTheme.scaledText(graphics, font, "No instance stored", left, l.slotY + 21, 1.05f, MenuTheme.TEXT_SOFT);
+            drawEmptyShowcase(graphics, l);
         }
 
-        // Vitals strip.
-        if (occupied) {
-            MenuTheme.row(graphics, l.innerX, l.statsY, l.innerWidth, l.statsHeight, 0);
-            int half = l.innerWidth / 2;
-            graphics.fill(l.innerX + half, l.statsY + 8, l.innerX + half + 1, l.statsY + l.statsHeight - 8,
-                MenuTheme.HEADER_SEPARATOR);
-            drawStatCell(graphics, l.innerX + 14, l.statsY, half - 28, "VITAL",
-                slot.health(), slot.maxHealth(), MenuTheme.GREEN);
-            drawStatCell(graphics, l.innerX + half + 14, l.statsY, l.innerWidth - half - 28, "STAMINA",
-                slot.stamina(), slot.maxStamina(), MenuTheme.BLUE);
-        } else {
-            MenuTheme.row(graphics, l.innerX, l.statsY, l.innerWidth, l.statsHeight, 0);
-            MenuTheme.textCentered(graphics, font, "No stored vitals — create a creature instance first.",
-                l.innerX + l.innerWidth / 2, l.statsY + (l.statsHeight - 9) / 2 + 1, MenuTheme.DIM);
-        }
-
-        // Status line (like the reference footer link strip).
+        // Detached status chip near the bottom edge.
         String serverMessage = ClientSessionFlowManager.currentMessage();
         String statusText;
         int statusColor;
@@ -154,48 +165,154 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
                 : "Creating instance...";
             statusColor = MenuTheme.BLUE;
         } else if (occupied) {
-            statusText = "Instance ready. Press START or Enter.";
-            statusColor = MenuTheme.BLUE;
+            statusText = "Ready. Press Play or Enter to enter the world.";
+            statusColor = MenuTheme.TEXT_SOFT;
         } else {
             statusText = "Create a Lissiceous instance to start.";
-            statusColor = MenuTheme.BLUE;
+            statusColor = MenuTheme.TEXT_SOFT;
         }
-        MenuTheme.row(graphics, l.innerX, l.statusY, l.innerWidth, l.statusHeight, 0);
-        MenuTheme.textCentered(graphics, font, MenuTheme.ellipsize(font, statusText, l.innerWidth - 16),
-            l.innerX + l.innerWidth / 2, l.statusY + (l.statusHeight - 9) / 2 + 1, statusColor);
-
-        // Footer button row.
-        boolean createEnabled = !occupied && !pending;
-        boolean createHovered = createEnabled && inside(graphics.mouseX(), graphics.mouseY(),
-            l.createX, l.buttonY, l.createWidth, l.buttonHeight);
-        String createLabel = pendingAction == SessionActionPayload.Action.CREATE_CREATURE
-            ? "Creating..." : "Create Lissiceous";
-        MenuTheme.button(graphics, font, l.createX, l.buttonY, l.createWidth, l.buttonHeight,
-            MenuTheme.ButtonKind.CREATE, createLabel, createHovered, createEnabled, false);
-
-        boolean removeEnabled = occupied && !pending;
-        boolean removeHovered = removeEnabled && inside(graphics.mouseX(), graphics.mouseY(),
-            l.removeX, l.buttonY, l.removeWidth, l.buttonHeight);
-        String removeLabel = pendingAction == SessionActionPayload.Action.DELETE_CREATURE
-            ? "Removing..." : (removeArmed ? "Confirm remove" : "Remove instance");
-        MenuTheme.button(graphics, font, l.removeX, l.buttonY, l.removeWidth, l.buttonHeight,
-            MenuTheme.ButtonKind.REMOVE, removeLabel, removeHovered, removeEnabled, removeArmed);
-
-        boolean startEnabled = occupied && !pending;
-        boolean startHovered = startEnabled && inside(graphics.mouseX(), graphics.mouseY(),
-            l.startX, l.buttonY, l.startWidth, l.buttonHeight);
-        String startLabel = pendingAction == SessionActionPayload.Action.START ? "Starting..." : "START";
-        MenuTheme.button(graphics, font, l.startX, l.buttonY, l.startWidth, l.buttonHeight,
-            MenuTheme.ButtonKind.START, startLabel, startHovered, startEnabled, false);
+        String shownStatus = MenuTheme.ellipsize(font, statusText, Math.max(90, width - margin * 2 - 24));
+        MenuTheme.statusChip(graphics, font, shownStatus, width / 2, l.statusY, statusColor);
     }
 
-    private void drawStatCell(GuiGraphicsExtractor graphics, int x, int y, int width,
-                              String label, int value, int max, int color) {
-        MenuTheme.text(graphics, font, label, x, y + 9, MenuTheme.MUTED);
+    private void drawSidebar(GuiGraphicsExtractor graphics, Layout l, SessionFlowPayload.SlotView slot,
+                             boolean occupied, boolean pending, SessionActionPayload.Action pendingAction,
+                             int mouseX, int mouseY) {
+        MenuTheme.panel(graphics, l.sidebarX, l.sidebarY, l.sidebarWidth, l.sidebarHeight, MenuTheme.PANEL_BG);
+        int headerY = l.sidebarY + l.sidebarPad;
+        MenuTheme.text(graphics, font, "CREATURES", l.sidebarX + l.sidebarPad, headerY, MenuTheme.TEXT_SOFT);
+        MenuTheme.textRight(graphics, font, (occupied ? "1" : "0") + "/1",
+            l.sidebarX + l.sidebarWidth - l.sidebarPad, headerY,
+            occupied ? MenuTheme.GREEN : MenuTheme.DIM);
+
+        boolean createEnabled = !occupied && !pending;
+        boolean createHovered = createEnabled && inside(mouseX, mouseY, l.createX, l.createY,
+            l.createWidth, l.createHeight);
+        String createLabel;
+        if (pending && pendingAction == SessionActionPayload.Action.CREATE_CREATURE) {
+            createLabel = "Creating...";
+        } else if (occupied) {
+            createLabel = "Slot Full";
+        } else {
+            createLabel = "Create Creature";
+        }
+        MenuTheme.button(graphics, font, l.createX, l.createY, l.createWidth, l.createHeight,
+            MenuTheme.ButtonKind.PRIMARY, createLabel, createHovered, createEnabled);
+
+        MenuTheme.slotRow(graphics, l.rowX, l.rowY, l.rowWidth, l.rowHeight, occupied,
+            occupied ? MenuTheme.GREEN : 0);
+        if (occupied) {
+            int textX = l.rowX + 11;
+            MenuTheme.text(graphics, font, capitalize(slot.species()), textX, l.rowY + 8, MenuTheme.TEXT);
+            MenuTheme.text(graphics, font, shortId(slot), textX, l.rowY + 22, MenuTheme.DIM);
+            int dotSize = 5;
+            int dotX = l.rowX + l.rowWidth - 10 - dotSize;
+            int dotY = l.rowY + (l.rowHeight - dotSize) / 2;
+            graphics.fill(dotX, dotY, dotX + dotSize, dotY + dotSize, MenuTheme.GREEN);
+        } else {
+            MenuTheme.textCentered(graphics, font, "No stored creature",
+                l.rowX + l.rowWidth / 2, l.rowY + (l.rowHeight - 8) / 2 + 1, MenuTheme.MUTED);
+        }
+    }
+
+    private void drawShowcase(GuiGraphicsExtractor graphics, Layout l, SessionFlowPayload.SlotView slot,
+                              boolean pending, SessionActionPayload.Action pendingAction,
+                              boolean armed, int mouseX, int mouseY) {
+        MenuTheme.panel(graphics, l.cardX, l.cardY, l.cardWidth, l.cardHeight, MenuTheme.CARD_BG);
+        int innerX = l.cardX + l.cardPad;
+        int innerW = l.cardWidth - l.cardPad * 2;
+        int centerX = l.cardX + l.cardWidth / 2;
+
+        // Species title.
+        String species = capitalize(slot.species());
+        float titleScale = 1.55f;
+        if (font.width(species) * titleScale > l.cardWidth - 20) {
+            titleScale = Math.max(1.0f, (l.cardWidth - 20) / (float) Math.max(1, font.width(species)));
+        }
+        MenuTheme.scaledTextCenteredShadow(graphics, font, species, centerX, l.cardY + 9, titleScale, MenuTheme.TEXT);
+
+        // Gold badge + short id like reference creature cards.
+        MenuTheme.badge(graphics, font, "STARTER", l.cardX + l.cardPad, l.cardY + 26, MenuTheme.GOLD);
+        MenuTheme.textRight(graphics, font, shortId(slot), l.cardX + l.cardWidth - l.cardPad,
+            l.cardY + 28, MenuTheme.DIM);
+
+        // Info rows when the card has enough height.
+        if (l.cardHeight >= 158) {
+            int infoY = l.cardY + 46;
+            drawInfoRow(graphics, innerX, innerW, infoY, "ID", shortId(slot), MenuTheme.TEXT_SOFT);
+            drawInfoRow(graphics, innerX, innerW, infoY + 11, "CREATED", createdDate(slot.createdAt()), MenuTheme.TEXT_SOFT);
+            drawInfoRow(graphics, innerX, innerW, infoY + 22, "STATUS", "READY", MenuTheme.GREEN);
+        }
+
+        // Vitals bars anchored above the card buttons.
+        int bar2Y = l.playY - 9;
+        int label2Y = bar2Y - 10;
+        int bar1Y = label2Y - 6;
+        int label1Y = bar1Y - 10;
+        drawBar(graphics, innerX, innerW, label1Y, bar1Y, "VITAL",
+            slot.health(), slot.maxHealth(), MenuTheme.GREEN);
+        drawBar(graphics, innerX, innerW, label2Y, bar2Y, "STAMINA",
+            slot.stamina(), slot.maxStamina(), MenuTheme.BLUE);
+
+        // Card actions: green primary Play + red Remove.
+        boolean playEnabled = !pending;
+        boolean playHovered = playEnabled && inside(mouseX, mouseY, l.playX, l.playY, l.playWidth, l.cardButtonHeight);
+        String playLabel = pending && pendingAction == SessionActionPayload.Action.START ? "Starting..." : "Play";
+        MenuTheme.button(graphics, font, l.playX, l.playY, l.playWidth, l.cardButtonHeight,
+            MenuTheme.ButtonKind.PRIMARY, playLabel, playHovered, playEnabled);
+
+        boolean removeEnabled = !pending;
+        boolean removeHovered = removeEnabled && inside(mouseX, mouseY, l.removeX, l.playY,
+            l.removeWidth, l.cardButtonHeight);
+        String removeLabel;
+        if (pending && pendingAction == SessionActionPayload.Action.DELETE_CREATURE) {
+            removeLabel = "Removing";
+        } else if (armed) {
+            removeLabel = "Confirm";
+        } else {
+            removeLabel = "Remove";
+        }
+        MenuTheme.button(graphics, font, l.removeX, l.playY, l.removeWidth, l.cardButtonHeight,
+            armed ? MenuTheme.ButtonKind.DANGER_ARMED : MenuTheme.ButtonKind.DANGER,
+            removeLabel, removeHovered, removeEnabled);
+    }
+
+    private void drawEmptyShowcase(GuiGraphicsExtractor graphics, Layout l) {
+        MenuTheme.panel(graphics, l.cardX, l.cardY, l.cardWidth, l.cardHeight, MenuTheme.CARD_BG);
+        int centerX = l.cardX + l.cardWidth / 2;
+        MenuTheme.scaledTextCenteredShadow(graphics, font, "No creature stored", centerX,
+            l.cardY + l.cardHeight / 2 - 22, 1.15f, MenuTheme.TEXT_SOFT);
+        MenuTheme.textCentered(graphics, font, "Use Create Creature to add an instance.",
+            centerX, l.cardY + l.cardHeight / 2 - 2, MenuTheme.MUTED);
+    }
+
+    private void drawInfoRow(GuiGraphicsExtractor graphics, int x, int width, int y,
+                             String label, String value, int valueColor) {
+        MenuTheme.text(graphics, font, label, x, y, MenuTheme.MUTED);
+        MenuTheme.textRight(graphics, font, value, x + width, y, valueColor);
+    }
+
+    private void drawBar(GuiGraphicsExtractor graphics, int x, int width, int labelY, int barY,
+                         String label, int value, int max, int color) {
+        MenuTheme.text(graphics, font, label, x, labelY, MenuTheme.MUTED);
         String valueText = max > 0 ? value + " / " + max : "--";
-        MenuTheme.textRight(graphics, font, valueText, x + width, y + 9, MenuTheme.TEXT_SOFT);
+        MenuTheme.textRight(graphics, font, valueText, x + width, labelY, MenuTheme.TEXT_SOFT);
         float ratio = max > 0 ? value / (float) max : 0.0f;
-        MenuTheme.progressBar(graphics, x, y + 25, width, 6, ratio, color);
+        MenuTheme.progressBar(graphics, x, barY, width, 6, ratio, color);
+    }
+
+    private static String shortId(SessionFlowPayload.SlotView slot) {
+        if (slot.id() == null) {
+            return "#--------";
+        }
+        return "#" + slot.id().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+    }
+
+    private static String createdDate(long createdAt) {
+        if (createdAt <= 0L) {
+            return "--";
+        }
+        return Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()).toLocalDate().toString();
     }
 
     private static String capitalize(String value) {
@@ -217,31 +334,34 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
             ClientSessionFlowManager.disconnect();
             return true;
         }
-        if (inside(mouseX, mouseY, l.startX, l.buttonY, l.startWidth, l.buttonHeight)) {
-            if (occupied && !pending) {
-                ClientSessionFlowManager.sendAction(SessionActionPayload.Action.START);
-            }
-            return true;
-        }
-        if (inside(mouseX, mouseY, l.createX, l.buttonY, l.createWidth, l.buttonHeight)) {
+        if (inside(mouseX, mouseY, l.createX, l.createY, l.createWidth, l.createHeight)) {
             if (!occupied && !pending) {
                 ClientSessionFlowManager.sendAction(SessionActionPayload.Action.CREATE_CREATURE);
             }
             return true;
         }
-        if (inside(mouseX, mouseY, l.removeX, l.buttonY, l.removeWidth, l.buttonHeight)) {
-            if (occupied && !pending) {
-                if (!removeArmed) {
-                    removeArmed = true;
-                    removeArmedUntil = System.currentTimeMillis() + 4000L;
-                } else {
-                    removeArmed = false;
-                    ClientSessionFlowManager.sendAction(SessionActionPayload.Action.DELETE_CREATURE);
+        if (occupied) {
+            if (inside(mouseX, mouseY, l.playX, l.playY, l.playWidth, l.cardButtonHeight)) {
+                if (!pending) {
+                    ClientSessionFlowManager.sendAction(SessionActionPayload.Action.START);
                 }
+                return true;
             }
-            return true;
+            if (inside(mouseX, mouseY, l.removeX, l.playY, l.removeWidth, l.cardButtonHeight)) {
+                if (!pending) {
+                    if (!removeArmed) {
+                        removeArmed = true;
+                        removeArmedUntil = System.currentTimeMillis() + 4000L;
+                    } else {
+                        removeArmed = false;
+                        ClientSessionFlowManager.sendAction(SessionActionPayload.Action.DELETE_CREATURE);
+                    }
+                }
+                return true;
+            }
         }
-        return inside(mouseX, mouseY, l.windowX, l.windowY, l.windowWidth, l.windowHeight);
+        return inside(mouseX, mouseY, l.sidebarX, l.sidebarY, l.sidebarWidth, l.sidebarHeight)
+            || inside(mouseX, mouseY, l.cardX, l.cardY, l.cardWidth, l.cardHeight);
     }
 
     @Override
