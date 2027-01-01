@@ -228,8 +228,8 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
             MenuTheme.spacedText(graphics, font, "INSTANCE " + shortId,
                 left, titleY + speciesHeight + 4, MenuTheme.DIM, 1);
 
-            int glyphSpace = l.panelWidth >= 360 ? 128 : 0;
-            int statsWidth = Math.max(100, right - left - glyphSpace);
+            int glyphSpace = l.panelWidth >= 360 ? 118 : 0;
+            int statsWidth = Math.max(104, right - left - glyphSpace);
             int statsTop = titleY + speciesHeight + 21;
             drawStat(graphics, left, statsTop, statsWidth, "VITAL", slot.health(), slot.maxHealth(),
                 MenuTheme.CYAN, 0xFF6EC7DD);
@@ -237,10 +237,13 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
                 MenuTheme.GREEN, 0xFF58C99A);
 
             if (glyphSpace > 0) {
-                int cx = right - 56;
-                int cy = l.panelY + l.panelHeight / 2 + 5;
-                float glyphScale = Math.clamp((l.panelHeight - 28) / 110.0f, 0.55f, 1.0f);
-                drawCreatureGlyph(graphics, cx, cy, glyphScale, MenuTheme.withAlpha(MenuTheme.CYAN, 0xCC), true);
+                int dividerX = right - glyphSpace + 6;
+                graphics.fill(dividerX, top + 18, dividerX + 1, l.panelY + l.panelHeight - 14,
+                    MenuTheme.withAlpha(MenuTheme.BORDER, 0x55));
+                int cx = right - 54;
+                int cy = l.panelY + l.panelHeight / 2 + 4;
+                float glyphScale = Math.clamp((l.panelHeight - 34) / 155.0f, 0.42f, 0.78f);
+                drawCreatureGlyph(graphics, cx, cy, glyphScale, MenuTheme.withAlpha(MenuTheme.CYAN, 0xE0), true);
             }
         } else {
             MenuTheme.scaledText(graphics, font, "NO INSTANCE", left, titleY, titleScale, MenuTheme.TEXT_SOFT);
@@ -250,9 +253,9 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
             MenuTheme.text(graphics, font, "The stored instance provides position and appearance.",
                 left, titleY + titleH + 22, MenuTheme.DIM);
             if (l.panelWidth >= 360) {
-                int cx = right - 56;
-                int cy = l.panelY + l.panelHeight / 2 + 5;
-                float glyphScale = Math.clamp((l.panelHeight - 28) / 110.0f, 0.55f, 1.0f);
+                int cx = right - 54;
+                int cy = l.panelY + l.panelHeight / 2 + 4;
+                float glyphScale = Math.clamp((l.panelHeight - 34) / 155.0f, 0.42f, 0.78f);
                 drawCreatureGlyph(graphics, cx, cy, glyphScale, MenuTheme.withAlpha(MenuTheme.DIM, 0xCC), false);
             }
         }
@@ -281,52 +284,67 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
 
     private void drawCreatureGlyph(GuiGraphicsExtractor graphics, int cx, int cy, float scale, int color, boolean occupied) {
         int bright = color;
-        int dim = MenuTheme.withAlpha(color, occupied ? 0x99 : 0x66);
-        if (!occupied) {
-            // Simple angular placeholder frame for an empty slot.
-            graphics.pose().pushMatrix();
-            try {
-                graphics.pose().translate(cx, cy);
-                graphics.pose().scale(scale, scale);
-                drawRotatedBar(graphics, 0, 0, 74, 2, 45, dim);
-                drawRotatedBar(graphics, 0, 0, 74, 2, -45, dim);
-                drawRotatedBar(graphics, 0, 0, 40, 2, 45, dim);
-                drawRotatedBar(graphics, 0, 0, 40, 2, -45, dim);
-            } finally {
-                graphics.pose().popMatrix();
-            }
-            return;
-        }
+        int mid = MenuTheme.withAlpha(color, occupied ? 0xB8 : 0x66);
+        int dim = MenuTheme.withAlpha(color, occupied ? 0x80 : 0x55);
+        int light = MenuTheme.withAlpha(MenuTheme.TEXT, occupied ? 0xD8 : 0x55);
         graphics.pose().pushMatrix();
         try {
             graphics.pose().translate(cx, cy);
             graphics.pose().scale(scale, scale);
-            // Flat angular saurian silhouette built from sharp plates.
-            drawRotatedBar(graphics, -10, 4, 44, 12, 16, bright);
-            drawRotatedBar(graphics, 16, -2, 20, 14, -18, bright);
-            drawRotatedBar(graphics, 28, -7, 14, 9, -28, dim);
-            drawRotatedBar(graphics, -28, 8, 30, 5, 12, dim);
-            drawRotatedBar(graphics, -50, 14, 30, 3, 20, dim);
-            drawRotatedBar(graphics, -72, 20, 28, 2, 25, dim);
-            // Limb/fin accents.
-            drawRotatedBar(graphics, -16, -6, 26, 4, -34, dim);
-            drawRotatedBar(graphics, 8, -10, 22, 4, -46, dim);
-            drawRotatedBar(graphics, -12, 18, 20, 4, 48, dim);
-            // Eye slit / accent.
-            drawRotatedBar(graphics, 31, -8, 5, 2, -28, MenuTheme.withAlpha(MenuTheme.TEXT, 0xCC));
+            if (!occupied) {
+                // Restrained angular slot frame for an empty card.
+                drawRotatedBar(graphics, 0, 0, 78, 2, 45, dim);
+                drawRotatedBar(graphics, 0, 0, 78, 2, -45, dim);
+                drawRotatedBar(graphics, 0, 0, 44, 2, 45, mid);
+                drawRotatedBar(graphics, 0, 0, 44, 2, -45, mid);
+                drawRotatedBar(graphics, 0, 0, 18, 2, 0, mid);
+                drawRotatedBar(graphics, 0, 0, 2, 18, 0, mid);
+            } else {
+                // Stylised angular saurian profile (tail -> body -> neck -> head -> snout).
+                // Tail segments (behind body).
+                drawRotatedBar(graphics, -78, 24, 24, 2.6f, 22, dim);
+                drawRotatedBar(graphics, -58, 19, 28, 4.2f, 18, dim);
+                drawRotatedBar(graphics, -36, 11, 32, 7, 13, mid);
+                // Hind/front legs with small feet.
+                drawRotatedBar(graphics, -19, 17, 7, 20, -18, dim);
+                drawRotatedBar(graphics, -24, 26, 11, 4, 4, dim);
+                drawRotatedBar(graphics, 10, 16, 6, 18, -12, dim);
+                drawRotatedBar(graphics, 7, 24, 12, 4, 4, dim);
+                // Dorsal fins/wing plates.
+                drawRotatedBar(graphics, -22, -4, 24, 4, -38, dim);
+                drawRotatedBar(graphics, -7, -10, 30, 5, -28, mid);
+                // Torso and hips.
+                drawRotatedBar(graphics, -4, 2, 44, 15, -10, bright);
+                drawRotatedBar(graphics, -24, 7, 26, 10, -4, bright);
+                drawRotatedBar(graphics, -4, 7, 28, 2, -10, light);
+                // Neck, head, snout and crest.
+                drawRotatedBar(graphics, 23, -5, 25, 11, -30, bright);
+                drawRotatedBar(graphics, 40, -15, 22, 10, -22, bright);
+                drawRotatedBar(graphics, 51, -20, 14, 6, -22, mid);
+                drawRotatedBar(graphics, 58, -22, 6, 5, -22, bright);
+                drawRotatedBar(graphics, 34, -22, 15, 3, -52, dim);
+                // Eye slit.
+                drawRotatedBar(graphics, 44, -16, 3.6f, 2.2f, -22, MenuTheme.withAlpha(MenuTheme.GREEN_DARK, 0xF0));
+                // Small highlight plate on the head.
+                drawRotatedBar(graphics, 47, -18, 7, 1.4f, -22, light);
+            }
         } finally {
             graphics.pose().popMatrix();
         }
     }
 
     private static void drawRotatedBar(GuiGraphicsExtractor graphics,
-                                       int x, int y, int width, int height,
+                                       float x, float y, float width, float height,
                                        float angleDegrees, int color) {
         graphics.pose().pushMatrix();
         try {
             graphics.pose().translate(x, y);
             graphics.pose().rotate((float) Math.toRadians(angleDegrees));
-            graphics.fill(-width / 2, -height / 2, width - width / 2, height - height / 2, color);
+            int x0 = Math.round(-width / 2.0f);
+            int y0 = Math.round(-height / 2.0f);
+            int x1 = Math.round(width / 2.0f);
+            int y1 = Math.round(height / 2.0f);
+            graphics.fill(x0, y0, Math.max(x1, x0 + 1), Math.max(y1, y0 + 1), color);
         } finally {
             graphics.pose().popMatrix();
         }

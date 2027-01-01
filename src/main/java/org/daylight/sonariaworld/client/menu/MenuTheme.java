@@ -18,12 +18,12 @@ final class MenuTheme {
     static final int GREEN_DISABLED = 0xFF214238;
     static final int WARN = 0xFFF1C27D;
 
-    static final int PANEL = 0xD90B111D;
-    static final int PANEL_SOFT = 0xAA0B111D;
-    static final int PANEL_HOVER = 0xEE121B2A;
-    static final int BORDER = 0x9078A2BA;
-    static final int BORDER_SOFT = 0x426887A0;
-    static final int TRACK = 0x552B3A4C;
+    static final int PANEL = 0xE60A101C;
+    static final int PANEL_SOFT = 0xB80A101C;
+    static final int PANEL_HOVER = 0xF0121B2A;
+    static final int BORDER = 0xA078A2BA;
+    static final int BORDER_SOFT = 0x556887A0;
+    static final int TRACK = 0x662B3A4C;
 
     private MenuTheme() {
     }

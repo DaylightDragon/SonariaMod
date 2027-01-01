@@ -1,5 +1,6 @@
 package org.daylight.sonariaworld.client;
 
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -33,6 +34,7 @@ public final class ClientSessionFlowManager {
     }
 
     public static void onFlowPayload(SessionFlowPayload payload) {
+        SessionPhase previousPhase = phase;
         phase = payload.phase();
         setupRequired = payload.setupRequired();
         slot = payload.slot();
@@ -43,8 +45,14 @@ public final class ClientSessionFlowManager {
         pendingSinceMs = 0L;
 
         Minecraft mc = Minecraft.getInstance();
-        if (phase == SessionPhase.PLAYING && mc.gui.screen() instanceof AbstractSonariaMenuScreen) {
-            mc.gui.setScreen(null);
+        if (phase == SessionPhase.PLAYING) {
+            if (previousPhase == SessionPhase.SETUP || previousPhase == SessionPhase.MAIN_MENU) {
+                // Spawning from the lobby should always put the camera into third-person back view.
+                mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            }
+            if (mc.gui.screen() instanceof AbstractSonariaMenuScreen) {
+                mc.gui.setScreen(null);
+            }
         }
     }
 

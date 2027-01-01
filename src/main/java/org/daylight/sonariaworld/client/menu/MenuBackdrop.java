@@ -38,7 +38,7 @@ final class MenuBackdrop {
         }
 
         // Soft cool darkening so the foreground panels/text stay crisp over the animated colors.
-        graphics.fillGradient(0, 0, width, height, 0x26020612, 0x6E080916);
+        graphics.fillGradient(0, 0, width, height, 0x18020612, 0x59080916);
 
         // Subtle drifting diagonal light planes.
         float drift = (float) Math.sin(time * 0.16f) * width * 0.035f;
