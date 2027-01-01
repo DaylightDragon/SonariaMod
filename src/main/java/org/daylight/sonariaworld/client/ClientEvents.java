@@ -36,6 +36,7 @@ public final class ClientEvents {
 
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        ClientSessionFlowManager.tick(mc);
         if (mc.level == null || mc.player == null) {
             ClientMovementState.reset();
             lastBodyYawPlayerId = Integer.MIN_VALUE;
@@ -51,6 +52,10 @@ public final class ClientEvents {
         }
         ClientMorphManager.tickClient(mc.level);
         ClientHitboxDebugState.renderAll();
+
+        while (ClientSetup.OPEN_MENU.consumeClick()) {
+            ClientSessionFlowManager.requestOpenMenu();
+        }
 
         while (ClientSetup.TOGGLE_MOVEMENT_MODE.consumeClick()) {
             MovementMode mode = ClientMovementState.mode();

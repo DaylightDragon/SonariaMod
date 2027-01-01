@@ -22,6 +22,10 @@ public final class SessionService {
         PHASES.put(PlayerId.of(player), phase);
     }
 
+    public static void clearPlayer(Player player) {
+        PHASES.remove(PlayerId.of(player));
+    }
+
     public static void clear() {
         PHASES.clear();
     }

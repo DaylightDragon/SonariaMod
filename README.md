@@ -42,6 +42,18 @@ try (SyncEngine engine = SyncEngine.builder(new FileSyncStorage(storeDir))
 }
 ```
 
+## Front-end flow (lobby menu)
+
+Every join enters a server-gated front-end (`SessionFlowService`):
+
+- **Staging before login packets**: `PlayerListMixin` injects at the HEAD of `PlayerList.placeNewPlayer` and moves the `ServerPlayer` high above the world spawn, flying/invulnerable, before the login packet/chunks are sent. The client renders an opaque full-screen menu, stops world/music sounds each tick (`ClientSessionFlowManager`) and hides the staged world. On logout/server stop the original position and abilities are restored before player data is saved.
+- **Setup placeholder**: first join to a local world (singleplayer owner) or to any unconfigured server where the player has operator permission shows `SetupPlaceholderScreen` (`WorldSetupState`, `<world>/sonariaworld/setup.json`). It is one placeholder step in a future multi-screen sequence; `CONTINUE` saves `setupVersion = 1` and moves on.
+- **Main menu every join**: after setup (or directly if setup is not required) `MainMenuScreen` is shown. It contains the first creature slot (`SLOT 01`), `CREATE LISSICEOUS` (real storage record, no species picker yet), `REMOVE INSTANCE` (two-click confirm, tombstone), green `START` (also `Enter`) and `DISCONNECT`. The menu is mostly client-owned styling/input; the server only stages the player, stores/validates real records and returns the session phase + slot summary via `SessionFlowPayload`.
+- **Real creature storage**: `CreatureInstanceStore` wraps the data-agnostic `common/sync` engine over `FileSyncStorage` in `<world>/sonariaworld/sync/`. Records are `creature_core/<uuid>` JSON envelopes (`CreatureRecordCodec`, schema v1, species `lissiceous`, owner `PlayerId`, placeholder vitals/appearance, per-world locations) validated by `CreatureRecordValidator`. Create/remove/location updates are real `SyncEngine` writes/tombstones and survive restart.
+- **Start/return position**: `START` restores normal abilities and teleports to the first creature's saved location for the current dimension; if absent/invalid it picks a random safe point within 100 blocks of the world spawn and stores it on the creature. Entering the lobby from gameplay (`M` keybind, default `KEY_M`, or `/sonaria menu`) first saves the current player position into slot 01; on logout while playing the location is also saved.
+- **Visual style**: custom sharp modern UI (`client/menu/MenuTheme`, `MenuBackdrop`, `SetupPlaceholderScreen`, `MainMenuScreen`) with no vanilla button textures: deep blue/cyan/violet/dusty-pink slowly flowing gradient background, dark cut-corner panels, spaced uppercase labels, cyan/green accents and a large geometric creature glyph. Disconnect button is always available; Esc is absorbed while in the lobby.
+- **Not done yet**: server-side settings to disable/change the lobby flow, multiple creature slots, real morph/skin/palette/vitals integration and actual setup option pages.
+
 ## Development
 
 - Target loader: NeoForge 26.4 (Stonecutter `26.4-neoforge` branch `stonecutter`).

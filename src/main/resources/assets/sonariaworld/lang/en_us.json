@@ -33,5 +33,6 @@
   "biome.sonariaworld.flower_cave": "Flower Cave",
   "generator.sonariaworld.oasis": "Desert Oasis",
   "biome.sonariaworld.oasis": "Desert Oasis",
-  "key.sonaria.toggle_movement_mode": "Toggle Tank/Hybrid Mode"
+  "key.sonaria.toggle_movement_mode": "Toggle Tank/Hybrid Mode",
+  "key.sonaria.open_menu": "Open Sonaria Lobby Menu"
 }

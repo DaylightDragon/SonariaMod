@@ -30,6 +30,7 @@ import org.daylight.sonariaworld.common.player.PlayerMorphService;
 import org.daylight.sonariaworld.common.player.PlayerMovementService;
 import org.daylight.sonariaworld.common.player.PlayerProfile;
 import org.daylight.sonariaworld.common.player.PlayerProfileService;
+import org.daylight.sonariaworld.common.player.SessionFlowService;
 import org.daylight.sonariaworld.common.player.SessionPhase;
 import org.daylight.sonariaworld.common.player.SessionService;
 import org.daylight.sonariaworld.common.player.SpawnService;
@@ -87,6 +88,7 @@ public final class SonariaCommands {
                 // Open to all players for now (no op permission gate).
                 .executes(ctx -> showHelp(ctx.getSource()))
                 .then(Commands.literal("help").executes(ctx -> showHelp(ctx.getSource())))
+                .then(Commands.literal("menu").executes(ctx -> openMenu(ctx.getSource())))
                 .then(Commands.literal("species")
                     .executes(ctx -> listSpecies(ctx.getSource()))
                     .then(Commands.literal("list").executes(ctx -> listSpecies(ctx.getSource()))))
@@ -380,6 +382,13 @@ public final class SonariaCommands {
             e.printStackTrace();
             return 0;
         }
+    }
+
+    private static int openMenu(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = player(source);
+        SessionFlowService.enterMenuFromGame(player);
+        source.sendSuccess(() -> Component.literal("Opening lobby menu"), false);
+        return 1;
     }
 
     private static int setProfileSpecies(CommandSourceStack source, String species) throws com.mojang.brigadier.exceptions.CommandSyntaxException {

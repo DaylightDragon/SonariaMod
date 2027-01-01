@@ -24,6 +24,11 @@ public final class ClientSetup {
         InputConstants.KEY_GRAVE,
         KeyMapping.Category.MOVEMENT
     );
+    public static final KeyMapping OPEN_MENU = new KeyMapping(
+        "key.sonaria.open_menu",
+        InputConstants.KEY_M,
+        KeyMapping.Category.MOVEMENT
+    );
 
     private ClientSetup() {
     }
@@ -37,6 +42,8 @@ public final class ClientSetup {
 
         NeoForge.EVENT_BUS.addListener(ClientEvents::onEntitySize);
         NeoForge.EVENT_BUS.addListener(ClientEvents::onClientTick);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) ->
+            ClientSessionFlowManager.onLoggingOut());
 
         HudOverlayManager.register(new BodyOrientationHudComponent());
         modEventBus.addListener(ClientSetup::registerHudLayers);
@@ -45,6 +52,7 @@ public final class ClientSetup {
 
     private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(TOGGLE_MOVEMENT_MODE);
+        event.register(OPEN_MENU);
     }
 
     private static void registerHudLayers(RegisterHudLayersEvent event) {
