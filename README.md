@@ -18,6 +18,30 @@ Rules for new code:
 - Client-only runtime maps that are keyed by network entity IDs (`player.getId()`) are not player identity and stay `int`.
 - Server-scoped data on the client should receive the canonical `PlayerId` from the server when network synchronization is added; client-only code without a server falls back to the account UUID.
 
+## Sync foundation (`common/sync`)
+
+Data-agnostic skeleton for symmetric client/server progress replication; concrete profile/creature payload formats are deliberately not defined yet.
+
+- **`ReplicaId`** — random UUID v4 generated once per storage instance and persisted in metadata; identifies the storage replica, not a player. `FileSyncStorage` holds a process lock and never derives it from player names or paths.
+- **`VersionVector`** — immutable map `ReplicaId -> long counter` per record; writers only advance their own entry. Provides temporal ordering and the required `Relation`: `OLDER`/`NEWER`/`EQUAL`/`CONCURRENT`. `updatedAt` is metadata only. Counters are 64-bit `long`; no history grows with edits.
+- **`RecordKey` / `SyncRecord` / `RecordSummary` / `SyncManifest`** — key is `(type, id)` chosen by future feature code; payload is opaque `byte[]`; envelope adds version vector, timestamp, SHA-256 content hash, tombstone flag. `RecordSummary`/`SyncManifest` are metadata-only snapshots for handshakes and diff planning.
+- **`SyncStorage`** — pluggable durable backend. `FileSyncStorage` stores each envelope as a JSON file with opaque base64 payload under `records/`, keeps `meta.json` (`replicaId`, `lastSequence`), quarantines corrupt files in `corrupt/`, and archives replaced/conflicting versions in `backups/` and `conflicts/`. `InMemorySyncStorage` is for tests/cache reference.
+- **`SyncEngine`** — symmetric replica engine: `recordLocal`/`deleteLocal`, dirty tracking and `acknowledge`, `planSync(remoteManifest)` (returns `toSend` records and `toRequest` keys), `applyRemote(record)` with causal compare, validation and conflict handling.
+- **Hooks** — `RecordValidator` for feature-specific schema/domain checks (including rejecting empty resets; the engine also checks hash/version/size and rejects empty live payloads by default); `ConflictResolver` (`KEEP_LOCAL`/`ACCEPT_REMOTE`/`DEFER`, default deterministic `lastUpdatedWins`) always archives both branches before deciding. Tombstones prevent stale copies resurrecting deleted records.
+- **Not wired yet** — Minecraft network transport, 20-second push scheduler, login handshake, pre-disconnect flush screen and concrete profile/creature codecs will use the above API; payload bytes are written by future data modules, not by the sync layer.
+
+```java
+try (SyncEngine engine = SyncEngine.builder(new FileSyncStorage(storeDir))
+        .validator(myValidator)
+        .conflictResolver(ConflictResolver.lastUpdatedWins())
+        .build()) {
+    SyncRecord local = engine.recordLocal(new RecordKey("creature_core", uuid), encodedBytes);
+    SyncPlan plan = engine.planSync(remoteManifest);
+    ApplyResult result = engine.applyRemote(incomingRecord);
+    engine.acknowledge(local.key(), local.version());
+}
+```
+
 ## Development
 
 - Target loader: NeoForge 26.4 (Stonecutter `26.4-neoforge` branch `stonecutter`).

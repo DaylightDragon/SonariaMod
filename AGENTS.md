@@ -87,6 +87,10 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
 
 Server-side player-scoped data and future persistence must be keyed by `common/player/PlayerId` (`PlayerId.of(player)`), never raw UUID/name. It resolves automatically from `MinecraftServer.usesAuthentication()`: online-mode=true -> canonical account UUID string; online-mode=false -> lowercased player name (Minecraft names are case-insensitive). `Map<PlayerId, ...>` is used by profile/morph/session/spawn/debug services; network entity-ID maps (`player.getId()`) stay `int`. See `README.md`.
 
+## Sync foundation (`common/sync`)
+
+Data-agnostic symmetric replication skeleton, intentionally not tied to profile/creature payload formats: `ReplicaId` (random UUID v4 + persisted store metadata), `VersionVector` (`ReplicaId -> long` per record, causal relations), `SyncRecord`/`RecordKey`/`SyncManifest` (opaque payload + hash + version + tombstone), `SyncStorage` (`FileSyncStorage` local durable JSON-envelope store with lock/meta/backups/conflicts/quarantine; `InMemorySyncStorage`), `SyncEngine` (local writes/dirty/ack, `planSync` manifest diff, `applyRemote` causal apply, pluggable `RecordValidator` and `ConflictResolver`, default deterministic `lastUpdatedWins` with archived both-branch conflict copies). Not yet wired to Minecraft network/20s scheduler/graceful logout UI; future feature code supplies payload bytes and validators. See `README.md` and `common/sync`.
+
 ## Movement modes (recent fix)
 
 `UNCHANGED` is the default mode at game launch and after client reset (vanilla input untouched until the player
