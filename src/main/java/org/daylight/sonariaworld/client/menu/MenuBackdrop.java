@@ -58,6 +58,36 @@ final class MenuBackdrop {
         for (int y = step; y < height; y += step) {
             graphics.horizontalLine(0, width, y, gridColor);
         }
+
+        // Drifting pixel confetti/specks (Bedrock event-screen feel).
+        int[] palette = {0xFFFFF4DD, 0xFF9FE9FF, 0xFFFFA6D2, 0xFF9CF2B7, 0xFFD8C2FF};
+        for (int i = 0; i < 56; i++) {
+            float seedX = hash01(i * 37 + 11);
+            float seedY = hash01(i * 53 + 29);
+            float speed = 0.004f + hash01(i * 19 + 7) * 0.009f;
+            float phase = hash01(i * 71 + 3) * 6.28318f;
+            float u = (seedX + time * speed * 0.35f) % 1.0f;
+            float v = (seedY + time * speed) % 1.0f;
+            float sway = (float) Math.sin(time * 0.35f + phase) * 10.0f;
+            int px = Math.round(u * width + sway);
+            int py = Math.round(v * height);
+            int size = 2 + (i % 4 == 0 ? 3 : (i % 3 == 0 ? 2 : 0));
+            float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(time * 1.1f + phase * 2.3f));
+            int alpha = Math.round((0x30 + hash01(i * 13 + 5) * 0x70) * twinkle);
+            int color = MenuTheme.withAlpha(palette[i % palette.length], alpha);
+            graphics.fill(px, py, px + size, py + size, color);
+            if (i % 11 == 0) {
+                graphics.fill(px - 2, py + 1, px + size + 2, py + 2, color);
+            }
+        }
+    }
+
+    private static float hash01(int value) {
+        int x = value * 1103515245 + 12345;
+        x ^= x >>> 15;
+        x *= 0x85EBCA77;
+        x ^= x >>> 13;
+        return (x & 0x7FFFFFFF) / (float) Integer.MAX_VALUE;
     }
 
     private static void drawSlantedPlane(GuiGraphicsExtractor graphics,

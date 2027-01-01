@@ -17,51 +17,47 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
 
     private record Layout(
         int margin,
+        int badgeX, int badgeY, int badgeSize,
+        int titleX, int titleY,
+        int closeX, int closeY, int closeSize,
         int panelX, int panelY, int panelWidth, int panelHeight,
-        int createX, int createY, int createWidth,
-        int removeX, int removeWidth,
-        int startX, int startWidth,
-        int buttonY, int buttonHeight,
-        int disconnectX, int disconnectY, int disconnectWidth, int disconnectHeight
+        int createX, int removeX, int buttonY,
+        int createWidth, int removeWidth, int buttonHeight,
+        int startX, int startWidth
     ) {
-    }
+        static Layout of(int width, int height) {
+            int margin = MenuTheme.margin(width, height);
+            int badgeSize = Math.clamp(height / 13, 32, 44);
+            int titleX = margin + badgeSize + 12;
+            int titleY = margin - 2;
+            int closeSize = Math.clamp(height / 15, 28, 38);
+            int closeX = width - margin - closeSize;
+            int closeY = margin;
 
-    private Layout layout(int screenWidth, int screenHeight) {
-        int margin = MenuTheme.margin(screenWidth, screenHeight);
-        float titleScale = screenWidth >= 640 ? 2.25f : 1.85f;
-        int titleHeight = Math.round(9 * titleScale);
-        int bottomHeight = screenHeight < 300 ? 36 : 42;
-        int bottomY = screenHeight - margin - bottomHeight;
-        int panelY = margin + titleHeight + 30;
-        int panelX = margin;
-        int panelWidth = Math.min(520, screenWidth - margin * 2);
-        int maxPanelHeight = Math.max(108, bottomY - 18 - panelY);
-        int panelHeight = Math.min(186, maxPanelHeight);
+            int panelX = margin;
+            int panelWidth = Math.min(560, width - margin * 2);
+            int panelY = margin + badgeSize + 12;
+            int buttonHeight = height < 300 ? 38 : 46;
+            int buttonY = height - margin - buttonHeight;
+            int maxPanelHeight = Math.max(112, buttonY - 16 - panelY);
+            int panelHeight = Math.min(204, maxPanelHeight);
 
-        int total = screenWidth - margin * 2;
-        int gap = 8;
-        int startWidth = Math.clamp(total / 3, 136, 220);
-        int leftAvailable = Math.max(220, total - startWidth - 24);
-        int createWidth = Math.clamp(leftAvailable / 2, 112, 182);
-        int removeWidth = Math.clamp(leftAvailable - createWidth - gap, 104, 168);
-        int startX = screenWidth - margin - startWidth;
-        int createX = margin;
-        int removeX = createX + createWidth + gap;
+            int total = width - margin * 2;
+            int gap = 8;
+            int startWidth = Math.clamp(total / 3, 138, 224);
+            int leftAvailable = Math.max(226, total - startWidth - 24);
+            int createWidth = Math.clamp(leftAvailable / 2, 114, 188);
+            int removeWidth = Math.clamp(leftAvailable - createWidth - gap, 106, 170);
+            int startX = width - margin - startWidth;
+            int createX = margin;
+            int removeX = createX + createWidth + gap;
 
-        int disconnectWidth = 108;
-        int disconnectHeight = 24;
-        int disconnectX = screenWidth - margin - disconnectWidth;
-        int disconnectY = margin;
-
-        return new Layout(
-            margin,
-            panelX, panelY, panelWidth, panelHeight,
-            createX, bottomY, createWidth,
-            removeX, removeWidth,
-            startX, startWidth,
-            bottomY, bottomHeight,
-            disconnectX, disconnectY, disconnectWidth, disconnectHeight
-        );
+            return new Layout(margin, margin, margin, badgeSize, titleX, titleY,
+                closeX, closeY, closeSize,
+                panelX, panelY, panelWidth, panelHeight,
+                createX, removeX, buttonY, createWidth, removeWidth, buttonHeight,
+                startX, startWidth);
+        }
     }
 
     private void syncArmedState(SessionFlowPayload.SlotView slot) {
@@ -83,270 +79,200 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
     protected void renderMenu(GuiGraphicsExtractor graphics) {
         SessionFlowPayload.SlotView slot = ClientSessionFlowManager.slot();
         syncArmedState(slot);
-        Layout l = layout(width, height);
+        Layout l = Layout.of(width, height);
         boolean pending = ClientSessionFlowManager.isPending();
         SessionActionPayload.Action pendingAction = ClientSessionFlowManager.pendingAction();
 
-        // Brand block.
-        float titleScale = width >= 640 ? 2.25f : 1.85f;
-        MenuTheme.scaledText(graphics, font, "SONARIA", l.margin, l.margin - 3, titleScale, MenuTheme.TEXT);
-        int titleHeight = Math.round(9 * titleScale);
-        MenuTheme.spacedText(graphics, font, "CREATURE LOBBY", l.margin, l.margin + titleHeight + 3, MenuTheme.CYAN, 1);
-        graphics.fill(l.margin, l.margin + titleHeight + 14, l.margin + 74, l.margin + titleHeight + 15, MenuTheme.CYAN);
+        // Header block.
+        SetupPlaceholderScreen.drawBadge(graphics, font, l.badgeX, l.badgeY, l.badgeSize, "S");
+        float titleScale = width >= 640 ? 2.35f : 1.95f;
+        MenuTheme.shadowedScaledText(graphics, font, "SONARIA", l.titleX, l.titleY, titleScale,
+            MenuTheme.TEXT, MenuTheme.HEADING_SHADOW, 3.0f, 4.0f);
+        int titleH = Math.round(9 * titleScale);
+        MenuTheme.shadowedScaledText(graphics, font, "CREATURE LOBBY", l.titleX,
+            l.titleY + titleH + 4, 1.05f, MenuTheme.GOLD, 0xFF3C2508, 1.0f, 2.0f);
 
-        // Disconnect ghost button top-right.
-        boolean disconnectHovered = inside(graphics.mouseX(), graphics.mouseY(),
-            l.disconnectX, l.disconnectY, l.disconnectWidth, l.disconnectHeight);
-        MenuTheme.panel(graphics, l.disconnectX, l.disconnectY, l.disconnectWidth, l.disconnectHeight, 4, 4,
-            disconnectHovered ? MenuTheme.PANEL_HOVER : MenuTheme.PANEL_SOFT,
-            disconnectHovered ? MenuTheme.BORDER : MenuTheme.BORDER_SOFT);
-        MenuTheme.spacedText(graphics, font, "DISCONNECT",
-            l.disconnectX + (l.disconnectWidth - MenuTheme.spacedWidth(font, "DISCONNECT", 1)) / 2,
-            l.disconnectY + 8, disconnectHovered ? MenuTheme.TEXT : MenuTheme.MUTED, 1);
+        boolean closeHovered = inside(graphics.mouseX(), graphics.mouseY(),
+            l.closeX, l.closeY, l.closeSize, l.closeSize);
+        MenuTheme.button(graphics, font, l.closeX, l.closeY, l.closeSize, l.closeSize,
+            MenuTheme.RED_BUTTON, "X", l.closeSize >= 34 ? 1.6f : 1.35f, closeHovered, true);
 
         drawSlotCard(graphics, l, slot);
-
-        // Large quiet typographic anchor on wide screens (asymmetric right side).
-        int rightSpaceStart = l.panelX + l.panelWidth + l.margin;
-        if (width - l.margin - rightSpaceStart > 140) {
-            String giant = "01";
-            float giantScale = Math.min(3.8f, height / 115.0f);
-            int giantWidth = Math.round(font.width(giant) * giantScale);
-            int giantX = width - l.margin - giantWidth;
-            int giantY = l.panelY + 6;
-            MenuTheme.scaledText(graphics, font, giant, giantX, giantY, giantScale,
-                MenuTheme.withAlpha(MenuTheme.TEXT, 0x22));
-            int lineY = giantY + Math.round(9 * giantScale) + 10;
-            graphics.fill(rightSpaceStart, lineY, width - l.margin, lineY + 1,
-                MenuTheme.withAlpha(MenuTheme.BORDER, 0x55));
-            MenuTheme.spacedText(graphics, font, "LOBBY / ACTIVE RECORD",
-                rightSpaceStart, lineY + 8, MenuTheme.withAlpha(MenuTheme.CYAN_SOFT, 0xBB), 1);
-            MenuTheme.text(graphics, font, "A stored creature instance anchors your position.",
-                rightSpaceStart, lineY + 22, MenuTheme.withAlpha(MenuTheme.MUTED, 0xCC));
-        }
 
         String message = ClientSessionFlowManager.currentMessage();
         if (!message.isEmpty()) {
             int messageWidth = Math.max(120, l.startX - l.margin - 12);
-            MenuTheme.text(graphics, font, MenuTheme.ellipsize(font, message, messageWidth),
-                l.margin, l.panelY + l.panelHeight + 5, MenuTheme.WARN);
+            MenuTheme.textShadow(graphics, font, MenuTheme.ellipsize(font, message, messageWidth),
+                l.margin, l.panelY + l.panelHeight + 5, MenuTheme.WARN, 0xFF3E2709);
         }
 
-        // Create button (slot interaction).
+        // Create button.
         boolean createEnabled = !slot.present() && !pending;
         boolean createHovered = createEnabled && inside(graphics.mouseX(), graphics.mouseY(),
-            l.createX, l.createY, l.createWidth, l.buttonHeight);
-        MenuTheme.panel(graphics, l.createX, l.createY, l.createWidth, l.buttonHeight, 6, 6,
-            createHovered ? 0xE8182B3A : MenuTheme.PANEL,
-            createHovered ? MenuTheme.CYAN : (createEnabled ? MenuTheme.BORDER : MenuTheme.BORDER_SOFT));
+            l.createX, l.buttonY, l.createWidth, l.buttonHeight);
         String createLabel = pendingAction == SessionActionPayload.Action.CREATE_CREATURE
             ? "CREATING..." : "CREATE LISSICEOUS";
-        int createColor = createEnabled ? (createHovered ? MenuTheme.CYAN : MenuTheme.TEXT_SOFT) : MenuTheme.DIM;
-        drawButtonLabel(graphics, createLabel, l.createX, l.createY, l.createWidth, l.buttonHeight, createColor, 1.0f);
+        float createScale = l.createWidth < 142 ? 0.88f : 1.0f;
+        MenuTheme.button(graphics, font, l.createX, l.buttonY, l.createWidth, l.buttonHeight,
+            MenuTheme.BLUE_BUTTON, createLabel, createScale, createHovered, createEnabled);
 
         // Remove button with confirm step.
         boolean removeEnabled = slot.present() && !pending;
         boolean removeHovered = removeEnabled && inside(graphics.mouseX(), graphics.mouseY(),
-            l.removeX, l.createY, l.removeWidth, l.buttonHeight);
-        int removeBorder = !removeEnabled ? MenuTheme.BORDER_SOFT
-            : (removeArmed ? MenuTheme.WARN : (removeHovered ? MenuTheme.BORDER : MenuTheme.BORDER_SOFT));
-        MenuTheme.panel(graphics, l.removeX, l.createY, l.removeWidth, l.buttonHeight, 6, 6,
-            removeHovered ? MenuTheme.PANEL_HOVER : MenuTheme.PANEL, removeBorder);
+            l.removeX, l.buttonY, l.removeWidth, l.buttonHeight);
         String removeLabel = pendingAction == SessionActionPayload.Action.DELETE_CREATURE
             ? "REMOVING..." : (removeArmed ? "CONFIRM REMOVE" : "REMOVE INSTANCE");
-        int removeColor = !removeEnabled ? MenuTheme.DIM
-            : (removeArmed ? MenuTheme.WARN : (removeHovered ? MenuTheme.TEXT : MenuTheme.MUTED));
-        drawButtonLabel(graphics, removeLabel, l.removeX, l.createY, l.removeWidth, l.buttonHeight, removeColor, 0.95f);
+        float removeScale = l.removeWidth < 128 ? 0.86f : 0.96f;
+        MenuTheme.ButtonPalette removePalette = removeArmed ? MenuTheme.RED_BUTTON : MenuTheme.SLATE_BUTTON;
+        MenuTheme.button(graphics, font, l.removeX, l.buttonY, l.removeWidth, l.buttonHeight,
+            removePalette, removeLabel, removeScale, removeHovered, removeEnabled);
 
         // Primary green Start button.
         boolean startEnabled = slot.present() && !pending;
         boolean startHovered = startEnabled && inside(graphics.mouseX(), graphics.mouseY(),
             l.startX, l.buttonY, l.startWidth, l.buttonHeight);
-        int startFill = !startEnabled ? MenuTheme.GREEN_DISABLED
-            : (startHovered ? MenuTheme.GREEN_HOVER : MenuTheme.GREEN);
-        MenuTheme.fillCut(graphics, l.startX, l.buttonY, l.startWidth, l.buttonHeight, 8, 8, startFill);
-        graphics.fill(l.startX + 1, l.buttonY + 1, l.startX + 2, l.buttonY + l.buttonHeight - 8,
-            MenuTheme.withAlpha(0xFFFFFFFF, startEnabled ? 0x55 : 0x18));
         String startLabel = pendingAction == SessionActionPayload.Action.START ? "STARTING..." : "START";
-        int startColor = startEnabled ? MenuTheme.GREEN_DARK : MenuTheme.DIM;
-        float startScale = startLabel.length() > 7 ? 1.1f : 1.45f;
-        int startLabelWidth = Math.round(font.width(startLabel) * startScale);
-        MenuTheme.scaledText(graphics, font, startLabel,
-            l.startX + (l.startWidth - startLabelWidth) / 2.0f - (startEnabled ? 12 : 0),
-            l.buttonY + (l.buttonHeight - 9 * startScale) / 2.0f,
-            startScale, startColor);
-        if (startEnabled) {
-            String enter = "ENTER";
-            int hintW = MenuTheme.spacedWidth(font, enter, 1);
-            MenuTheme.spacedText(graphics, font, enter,
-                l.startX + l.startWidth - hintW - 14, l.buttonY + l.buttonHeight - 14,
-                MenuTheme.withAlpha(MenuTheme.GREEN_DARK, 0xB8), 1);
-        }
-    }
-
-    private void drawButtonLabel(GuiGraphicsExtractor graphics, String label,
-                                 int x, int y, int width, int height, int color, float scale) {
-        int labelWidth = Math.round(font.width(label) * scale);
-        float tx = x + (width - labelWidth) / 2.0f;
-        float ty = y + (height - 9 * scale) / 2.0f + 0.5f;
-        if (scale == 1.0f) {
-            MenuTheme.text(graphics, font, label, Math.round(tx), Math.round(ty), color);
-        } else {
-            MenuTheme.scaledText(graphics, font, label, tx, ty, scale, color);
-        }
+        float startScale = startLabel.length() > 7 ? 1.05f : 1.55f;
+        MenuTheme.button(graphics, font, l.startX, l.buttonY, l.startWidth, l.buttonHeight,
+            MenuTheme.GREEN_BUTTON, startLabel, startScale, startHovered, startEnabled);
     }
 
     private void drawSlotCard(GuiGraphicsExtractor graphics, Layout l, SessionFlowPayload.SlotView slot) {
         boolean occupied = slot.present();
-        MenuTheme.panel(graphics, l.panelX, l.panelY, l.panelWidth, l.panelHeight, 14, 14,
-            MenuTheme.PANEL, MenuTheme.BORDER);
-        graphics.fill(l.panelX + 1, l.panelY + 26, l.panelX + 3, l.panelY + l.panelHeight - 26,
-            occupied ? MenuTheme.GREEN : MenuTheme.withAlpha(MenuTheme.CYAN, 0x88));
+        MenuTheme.panel(graphics, l.panelX, l.panelY, l.panelWidth, l.panelHeight, MenuTheme.PANEL, true);
 
-        int pad = Math.clamp(l.panelWidth / 24, 14, 22);
+        int pad = Math.clamp(l.panelWidth / 24, 16, 22);
         int left = l.panelX + pad;
-        int top = l.panelY + Math.max(10, pad - 4);
         int right = l.panelX + l.panelWidth - pad;
+        int top = l.panelY + pad - 2;
 
-        MenuTheme.spacedText(graphics, font, "SLOT 01", left, top, MenuTheme.CYAN, 1);
-        String chip = occupied ? "ACTIVE" : "EMPTY";
-        int chipWidth = MenuTheme.spacedWidth(font, chip, 1) + 14;
+        // Slot badge + label + status chip.
+        int badgeSize = l.panelHeight < 140 ? 26 : 30;
+        SetupPlaceholderScreen.drawGoldBadge(graphics, font, left, top, badgeSize, "01");
+        int headerX = left + badgeSize + 9;
+        MenuTheme.shadowedScaledText(graphics, font, "SLOT 01", headerX, top + 3, 1.15f,
+            MenuTheme.TEXT, MenuTheme.TEXT_SHADOW, 1.0f, 2.0f);
+        MenuTheme.shadowedScaledText(graphics, font, "CREATURE INSTANCE", headerX, top + badgeSize - 8,
+            0.9f, MenuTheme.MUTED, MenuTheme.TEXT_SHADOW, 1.0f, 1.0f);
+
+        String statusText = occupied ? "ACTIVE" : "EMPTY";
+        int chipWidth = Math.max(62, font.width(statusText) + 18);
         int chipX = right - chipWidth;
-        int chipY = top - 3;
-        MenuTheme.fillCut(graphics, chipX, chipY, chipWidth, 15, 3, 3,
-            occupied ? MenuTheme.withAlpha(MenuTheme.GREEN, 0x33) : MenuTheme.withAlpha(MenuTheme.MUTED, 0x22));
-        MenuTheme.spacedText(graphics, font, chip, chipX + 7, chipY + 3,
-            occupied ? MenuTheme.GREEN : MenuTheme.MUTED, 1);
+        int chipY = top + 2;
+        drawStatusChip(graphics, chipX, chipY, chipWidth, 19, statusText, occupied);
 
-        float titleScale = l.panelWidth >= 400 ? 1.45f : 1.25f;
-        int titleY = top + 18;
+        float titleScale = l.panelWidth >= 440 ? 1.85f : 1.5f;
+        int contentTop = top + badgeSize + 9;
         if (occupied) {
             String species = slot.species().toUpperCase(Locale.ROOT);
-            MenuTheme.scaledText(graphics, font, species, left, titleY, titleScale, MenuTheme.TEXT);
-            int speciesHeight = Math.round(9 * titleScale);
+            MenuTheme.shadowedScaledText(graphics, font, species, left, contentTop, titleScale,
+                MenuTheme.TEXT, MenuTheme.HEADING_SHADOW, 2.0f, 3.0f);
+            int titleH = Math.round(9 * titleScale);
             String shortId = slot.id().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-            MenuTheme.spacedText(graphics, font, "INSTANCE " + shortId,
-                left, titleY + speciesHeight + 4, MenuTheme.DIM, 1);
+            MenuTheme.textShadow(graphics, font, "INSTANCE #" + shortId, left, contentTop + titleH + 6,
+                MenuTheme.MUTED, MenuTheme.TEXT_SHADOW);
 
-            int glyphSpace = l.panelWidth >= 360 ? 118 : 0;
-            int statsWidth = Math.max(104, right - left - glyphSpace);
-            int statsTop = titleY + speciesHeight + 21;
-            drawStat(graphics, left, statsTop, statsWidth, "VITAL", slot.health(), slot.maxHealth(),
-                MenuTheme.CYAN, 0xFF6EC7DD);
-            drawStat(graphics, left, statsTop + 25, statsWidth, "STAMINA", slot.stamina(), slot.maxStamina(),
-                MenuTheme.GREEN, 0xFF58C99A);
+            int glyphSpace = l.panelWidth >= 380 ? 136 : 0;
+            int statsWidth = Math.max(118, right - left - glyphSpace);
+            boolean compact = l.panelHeight < 168;
+            int statsTop = contentTop + titleH + (compact ? 17 : 22);
+            int statSpacing = compact ? 27 : 31;
+            int barHeight = compact ? 9 : 11;
+            drawStat(graphics, left, statsTop, statsWidth, barHeight, "VITAL",
+                slot.health(), slot.maxHealth(), 0xFFE2525C, 0xFFFF9B95, 0xFF8D2932);
+            drawStat(graphics, left, statsTop + statSpacing, statsWidth, barHeight, "STAMINA",
+                slot.stamina(), slot.maxStamina(), 0xFFF0AE3F, 0xFFFFDF8F, 0xFF8D5517);
 
             if (glyphSpace > 0) {
-                int dividerX = right - glyphSpace + 6;
-                graphics.fill(dividerX, top + 18, dividerX + 1, l.panelY + l.panelHeight - 14,
-                    MenuTheme.withAlpha(MenuTheme.BORDER, 0x55));
-                int cx = right - 54;
-                int cy = l.panelY + l.panelHeight / 2 + 4;
-                float glyphScale = Math.clamp((l.panelHeight - 34) / 155.0f, 0.42f, 0.78f);
-                drawCreatureGlyph(graphics, cx, cy, glyphScale, MenuTheme.withAlpha(MenuTheme.CYAN, 0xE0), true);
+                drawPreviewBox(graphics, right, l.panelY + l.panelHeight, l, occupied);
             }
         } else {
-            MenuTheme.scaledText(graphics, font, "NO INSTANCE", left, titleY, titleScale, MenuTheme.TEXT_SOFT);
+            MenuTheme.shadowedScaledText(graphics, font, "NO INSTANCE", left, contentTop, titleScale,
+                MenuTheme.TEXT_SOFT, MenuTheme.HEADING_SHADOW, 2.0f, 3.0f);
             int titleH = Math.round(9 * titleScale);
-            MenuTheme.text(graphics, font, "Slot 01 is empty. Create a Lissiceous instance.",
-                left, titleY + titleH + 10, MenuTheme.MUTED);
-            MenuTheme.text(graphics, font, "The stored instance provides position and appearance.",
-                left, titleY + titleH + 22, MenuTheme.DIM);
-            if (l.panelWidth >= 360) {
-                int cx = right - 54;
-                int cy = l.panelY + l.panelHeight / 2 + 4;
-                float glyphScale = Math.clamp((l.panelHeight - 34) / 155.0f, 0.42f, 0.78f);
-                drawCreatureGlyph(graphics, cx, cy, glyphScale, MenuTheme.withAlpha(MenuTheme.DIM, 0xCC), false);
+            MenuTheme.textShadow(graphics, font, "Slot 01 is empty.", left, contentTop + titleH + 10,
+                MenuTheme.MUTED, MenuTheme.TEXT_SHADOW);
+            MenuTheme.textShadow(graphics, font, "Create a Lissiceous instance to continue.",
+                left, contentTop + titleH + 23, MenuTheme.DIM, MenuTheme.TEXT_SHADOW);
+            if (l.panelWidth >= 380) {
+                drawPreviewBox(graphics, right, l.panelY + l.panelHeight, l, false);
             }
         }
     }
 
-    private void drawStat(GuiGraphicsExtractor graphics, int x, int y, int width,
-                          String label, int value, int max, int labelColor, int barColor) {
-        MenuTheme.spacedText(graphics, font, label, x, y, labelColor, 1);
+    private void drawPreviewBox(GuiGraphicsExtractor graphics, int right, int panelBottom, Layout l, boolean occupied) {
+        int boxWidth = 116;
+        int boxHeight = Math.min(116, Math.max(72, l.panelHeight - 34));
+        int boxX = right - boxWidth;
+        int boxY = l.panelY + (l.panelHeight - boxHeight) / 2 + 2;
+        // Small chunky inset preview tile.
+        MenuTheme.fullRect(graphics, boxX + 3, boxY + 4, boxWidth, boxHeight, 0x80000000);
+        MenuTheme.fullRect(graphics, boxX, boxY, boxWidth, boxHeight, MenuTheme.OUTLINE);
+        MenuTheme.fullRect(graphics, boxX + 2, boxY + 2, boxWidth - 4, boxHeight - 4, 0xFF121823);
+        MenuTheme.checker(graphics, boxX + 2, boxY + 2, boxWidth - 4, boxHeight - 4, 0x0DFFFFFF);
+        MenuTheme.fullRect(graphics, boxX + 2, boxY + 2, boxWidth - 4, 2, 0xFF4C586B);
+        MenuTheme.fullRect(graphics, boxX + 2, boxY + boxHeight - 5, boxWidth - 4, 3, 0xFF090D14);
+        int pixelSize = boxHeight >= 100 ? 4 : 3;
+        PixelCreatureSprite.render(graphics, boxX + boxWidth / 2, boxY + boxHeight / 2, pixelSize, occupied);
+    }
+
+    private void drawStatusChip(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                                String text, boolean active) {
+        MenuTheme.fullRect(graphics, x + 2, y + 3, width, height, MenuTheme.SHADOW);
+        MenuTheme.fullRect(graphics, x, y, width, height, MenuTheme.OUTLINE);
+        int fill = active ? 0xFF226B45 : 0xFF3C4554;
+        int highlight = active ? 0xFF5BD68A : 0xFF6D7B90;
+        MenuTheme.fullRect(graphics, x + 2, y + 2, width - 4, height - 4, fill);
+        MenuTheme.fullRect(graphics, x + 2, y + 2, width - 4, 2, highlight);
+        MenuTheme.fullRect(graphics, x + 2, y + height - 4, width - 4, 2, active ? 0xFF104027 : 0xFF222832);
+        float scale = 1.0f;
+        int tw = Math.round(font.width(text) * scale);
+        MenuTheme.shadowedScaledText(graphics, font, text,
+            x + (width - tw) / 2.0f, y + (height - 9) / 2.0f + 0.5f, scale,
+            MenuTheme.TEXT, active ? 0xFF0D2B1B : MenuTheme.TEXT_SHADOW, 1.0f, 1.5f);
+    }
+
+    private void drawStat(GuiGraphicsExtractor graphics, int x, int y, int width, int barHeight,
+                          String label, int value, int max,
+                          int fill, int highlight, int shadow) {
+        // Small pixel icon square.
+        MenuTheme.fullRect(graphics, x, y + 1, 8, 8, MenuTheme.OUTLINE);
+        MenuTheme.fullRect(graphics, x + 1, y + 2, 6, 6, fill);
+        MenuTheme.fullRect(graphics, x + 1, y + 2, 6, 2, highlight);
+
+        MenuTheme.shadowedScaledText(graphics, font, label, x + 13, y, 0.95f,
+            MenuTheme.TEXT, MenuTheme.TEXT_SHADOW, 1.0f, 1.5f);
         String valueText = max > 0 ? value + " / " + max : "--";
-        int valueWidth = font.width(valueText);
-        int valueX = x + width - valueWidth;
-        if (valueX > x + MenuTheme.spacedWidth(font, label, 1) + 6) {
-            MenuTheme.text(graphics, font, valueText, valueX, y - 1, MenuTheme.TEXT_SOFT);
-        }
-        int barY = y + 11;
-        int barWidth = Math.max(42, Math.min(width, 180));
-        graphics.fill(x, barY, x + barWidth, barY + 4, MenuTheme.TRACK);
-        if (max > 0) {
-            float ratio = Math.clamp(value / (float) max, 0.0f, 1.0f);
-            int fillWidth = Math.round((barWidth - 2) * ratio);
-            if (fillWidth > 0) {
-                graphics.fill(x + 1, barY + 1, x + 1 + fillWidth, barY + 3, barColor);
-            }
-        }
+        int valueWidth = Math.round(font.width(valueText) * 0.95f);
+        MenuTheme.shadowedScaledText(graphics, font, valueText, x + width - valueWidth, y, 0.95f,
+            MenuTheme.TEXT, MenuTheme.TEXT_SHADOW, 1.0f, 1.5f);
+
+        int barY = y + 13;
+        int barWidth = Math.max(60, Math.min(width, 220));
+        drawPixelBar(graphics, x, barY, barWidth, barHeight, max > 0 ? value / (float) max : 0.0f,
+            fill, highlight, shadow);
     }
 
-    private void drawCreatureGlyph(GuiGraphicsExtractor graphics, int cx, int cy, float scale, int color, boolean occupied) {
-        int bright = color;
-        int mid = MenuTheme.withAlpha(color, occupied ? 0xB8 : 0x66);
-        int dim = MenuTheme.withAlpha(color, occupied ? 0x80 : 0x55);
-        int light = MenuTheme.withAlpha(MenuTheme.TEXT, occupied ? 0xD8 : 0x55);
-        graphics.pose().pushMatrix();
-        try {
-            graphics.pose().translate(cx, cy);
-            graphics.pose().scale(scale, scale);
-            if (!occupied) {
-                // Restrained angular slot frame for an empty card.
-                drawRotatedBar(graphics, 0, 0, 78, 2, 45, dim);
-                drawRotatedBar(graphics, 0, 0, 78, 2, -45, dim);
-                drawRotatedBar(graphics, 0, 0, 44, 2, 45, mid);
-                drawRotatedBar(graphics, 0, 0, 44, 2, -45, mid);
-                drawRotatedBar(graphics, 0, 0, 18, 2, 0, mid);
-                drawRotatedBar(graphics, 0, 0, 2, 18, 0, mid);
-            } else {
-                // Stylised angular saurian profile (tail -> body -> neck -> head -> snout).
-                // Tail segments (behind body).
-                drawRotatedBar(graphics, -78, 24, 24, 2.6f, 22, dim);
-                drawRotatedBar(graphics, -58, 19, 28, 4.2f, 18, dim);
-                drawRotatedBar(graphics, -36, 11, 32, 7, 13, mid);
-                // Hind/front legs with small feet.
-                drawRotatedBar(graphics, -19, 17, 7, 20, -18, dim);
-                drawRotatedBar(graphics, -24, 26, 11, 4, 4, dim);
-                drawRotatedBar(graphics, 10, 16, 6, 18, -12, dim);
-                drawRotatedBar(graphics, 7, 24, 12, 4, 4, dim);
-                // Dorsal fins/wing plates.
-                drawRotatedBar(graphics, -22, -4, 24, 4, -38, dim);
-                drawRotatedBar(graphics, -7, -10, 30, 5, -28, mid);
-                // Torso and hips.
-                drawRotatedBar(graphics, -4, 2, 44, 15, -10, bright);
-                drawRotatedBar(graphics, -24, 7, 26, 10, -4, bright);
-                drawRotatedBar(graphics, -4, 7, 28, 2, -10, light);
-                // Neck, head, snout and crest.
-                drawRotatedBar(graphics, 23, -5, 25, 11, -30, bright);
-                drawRotatedBar(graphics, 40, -15, 22, 10, -22, bright);
-                drawRotatedBar(graphics, 51, -20, 14, 6, -22, mid);
-                drawRotatedBar(graphics, 58, -22, 6, 5, -22, bright);
-                drawRotatedBar(graphics, 34, -22, 15, 3, -52, dim);
-                // Eye slit.
-                drawRotatedBar(graphics, 44, -16, 3.6f, 2.2f, -22, MenuTheme.withAlpha(MenuTheme.GREEN_DARK, 0xF0));
-                // Small highlight plate on the head.
-                drawRotatedBar(graphics, 47, -18, 7, 1.4f, -22, light);
-            }
-        } finally {
-            graphics.pose().popMatrix();
+    private void drawPixelBar(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                              float ratio, int fill, int highlight, int shadow) {
+        MenuTheme.fullRect(graphics, x + 2, y + 3, width, height, 0x80000000);
+        MenuTheme.fullRect(graphics, x, y, width, height, MenuTheme.OUTLINE);
+        int ix = x + 2;
+        int iy = y + 2;
+        int iw = width - 4;
+        int ih = height - 4;
+        MenuTheme.fullRect(graphics, ix, iy, iw, ih, 0xFF0B1018);
+        MenuTheme.fullRect(graphics, ix, iy, iw, 1, 0x55000000);
+        float clamped = Math.clamp(ratio, 0.0f, 1.0f);
+        int fillWidth = Math.round(iw * clamped);
+        if (fillWidth > 0) {
+            MenuTheme.fullRect(graphics, ix, iy, fillWidth, ih, fill);
+            MenuTheme.fullRect(graphics, ix, iy, fillWidth, Math.min(2, ih), highlight);
+            MenuTheme.fullRect(graphics, ix, iy + ih - Math.min(2, ih), fillWidth, Math.min(2, ih), shadow);
         }
-    }
-
-    private static void drawRotatedBar(GuiGraphicsExtractor graphics,
-                                       float x, float y, float width, float height,
-                                       float angleDegrees, int color) {
-        graphics.pose().pushMatrix();
-        try {
-            graphics.pose().translate(x, y);
-            graphics.pose().rotate((float) Math.toRadians(angleDegrees));
-            int x0 = Math.round(-width / 2.0f);
-            int y0 = Math.round(-height / 2.0f);
-            int x1 = Math.round(width / 2.0f);
-            int y1 = Math.round(height / 2.0f);
-            graphics.fill(x0, y0, Math.max(x1, x0 + 1), Math.max(y1, y0 + 1), color);
-        } finally {
-            graphics.pose().popMatrix();
+        // Pixel segment ticks like the event UI bars.
+        for (int seg = 12; seg < iw; seg += 12) {
+            MenuTheme.fullRect(graphics, ix + seg, iy, 1, ih, 0x33000000);
         }
     }
 
@@ -354,10 +280,10 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
     protected boolean handleClick(double mouseX, double mouseY) {
         SessionFlowPayload.SlotView slot = ClientSessionFlowManager.slot();
         syncArmedState(slot);
-        Layout l = layout(width, height);
+        Layout l = Layout.of(width, height);
         boolean pending = ClientSessionFlowManager.isPending();
 
-        if (inside(mouseX, mouseY, l.disconnectX, l.disconnectY, l.disconnectWidth, l.disconnectHeight)) {
+        if (inside(mouseX, mouseY, l.closeX, l.closeY, l.closeSize, l.closeSize)) {
             ClientSessionFlowManager.disconnect();
             return true;
         }
@@ -367,13 +293,13 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
             }
             return true;
         }
-        if (inside(mouseX, mouseY, l.createX, l.createY, l.createWidth, l.buttonHeight)) {
+        if (inside(mouseX, mouseY, l.createX, l.buttonY, l.createWidth, l.buttonHeight)) {
             if (!slot.present() && !pending) {
                 ClientSessionFlowManager.sendAction(SessionActionPayload.Action.CREATE_CREATURE);
             }
             return true;
         }
-        if (inside(mouseX, mouseY, l.removeX, l.createY, l.removeWidth, l.buttonHeight)) {
+        if (inside(mouseX, mouseY, l.removeX, l.buttonY, l.removeWidth, l.buttonHeight)) {
             if (slot.present() && !pending) {
                 if (!removeArmed) {
                     removeArmed = true;
@@ -402,4 +328,3 @@ public final class MainMenuScreen extends AbstractSonariaMenuScreen {
         return false;
     }
 }
-
