@@ -13,25 +13,24 @@ import org.daylight.sonariaworld.common.movement.MovementMode;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Server-side morph state. Client-side mirror lives in client.ClientMorphService.
  */
 public final class PlayerMorphService {
-    private static final Map<UUID, PlayerMorphState> STATES = new HashMap<>();
-    private static final Map<UUID, MovementMode> MOVEMENT_MODES = new HashMap<>();
-    private static final Map<UUID, Float> BODY_YAW = new HashMap<>();
+    private static final Map<PlayerId, PlayerMorphState> STATES = new HashMap<>();
+    private static final Map<PlayerId, MovementMode> MOVEMENT_MODES = new HashMap<>();
+    private static final Map<PlayerId, Float> BODY_YAW = new HashMap<>();
 
     private PlayerMorphService() {
     }
 
     public static PlayerMorphState get(Player player) {
-        return STATES.computeIfAbsent(player.getUUID(), id -> new PlayerMorphState());
+        return STATES.computeIfAbsent(PlayerId.of(player), id -> new PlayerMorphState());
     }
 
     public static String getSpecies(Player player) {
-        PlayerMorphState state = STATES.get(player.getUUID());
+        PlayerMorphState state = STATES.get(PlayerId.of(player));
         return state != null && state.morphed() ? state.species() : null;
     }
 
@@ -40,15 +39,15 @@ public final class PlayerMorphService {
     }
 
     public static MovementMode movementMode(Player player) {
-        return MOVEMENT_MODES.getOrDefault(player.getUUID(), MovementMode.DEFAULT);
+        return MOVEMENT_MODES.getOrDefault(PlayerId.of(player), MovementMode.DEFAULT);
     }
 
     public static float getBodyYaw(Player player) {
-        return BODY_YAW.getOrDefault(player.getUUID(), player.getYRot());
+        return BODY_YAW.getOrDefault(PlayerId.of(player), player.getYRot());
     }
 
     public static void setBodyYaw(Player player, float bodyYaw) {
-        BODY_YAW.put(player.getUUID(), bodyYaw);
+        BODY_YAW.put(PlayerId.of(player), bodyYaw);
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, new BodyYawSyncPayload(player.getId(), bodyYaw));
     }
 
@@ -105,7 +104,7 @@ public final class PlayerMorphService {
     }
 
     public static void setMovementMode(ServerPlayer player, MovementMode mode) {
-        MOVEMENT_MODES.put(player.getUUID(), mode);
+        MOVEMENT_MODES.put(PlayerId.of(player), mode);
         PacketDistributor.sendToPlayer(player, new MovementModePayload(mode));
         PlayerMovementService.apply(player);
     }
@@ -117,8 +116,9 @@ public final class PlayerMorphService {
     }
 
     public static void clearPlayer(ServerPlayer player) {
-        STATES.remove(player.getUUID());
-        MOVEMENT_MODES.remove(player.getUUID());
-        BODY_YAW.remove(player.getUUID());
+        PlayerId id = PlayerId.of(player);
+        STATES.remove(id);
+        MOVEMENT_MODES.remove(id);
+        BODY_YAW.remove(id);
     }
 }

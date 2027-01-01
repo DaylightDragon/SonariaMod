@@ -83,6 +83,10 @@ need to be rediscovered. Reply to the user in **Russian**; code, comments, commi
 - Do not add custom sand/sandstone blocks without original textures; never copy AP/third-party textures. Current
   world palette is vanilla blocks only and deliberately **terracotta-free**.
 
+## Player identity (abstract ID)
+
+Server-side player-scoped data and future persistence must be keyed by `common/player/PlayerId` (`PlayerId.of(player)`), never raw UUID/name. It resolves automatically from `MinecraftServer.usesAuthentication()`: online-mode=true -> canonical account UUID string; online-mode=false -> lowercased player name (Minecraft names are case-insensitive). `Map<PlayerId, ...>` is used by profile/morph/session/spawn/debug services; network entity-ID maps (`player.getId()`) stay `int`. See `README.md`.
+
 ## Movement modes (recent fix)
 
 `UNCHANGED` is the default mode at game launch and after client reset (vanilla input untouched until the player

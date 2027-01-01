@@ -9,6 +9,7 @@ import org.daylight.sonariaworld.common.creature.CreatureRuntime;
 import org.daylight.sonariaworld.common.creature.CreatureRuntimeManager;
 import org.daylight.sonariaworld.common.core.hitbox.HitboxKind;
 import org.daylight.sonariaworld.common.network.payload.DebugHitboxPayload;
+import org.daylight.sonariaworld.common.player.PlayerId;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,20 +17,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Sends the server-authoritative hitbox snapshot only to players that explicitly enabled debug rendering.
  */
 public final class DebugHitboxService {
-    private static final Set<UUID> SUBSCRIBERS = new HashSet<>();
-    private static final Map<UUID, Set<Integer>> SENT_OWNERS = new HashMap<>();
+    private static final Set<PlayerId> SUBSCRIBERS = new HashSet<>();
+    private static final Map<PlayerId, Set<Integer>> SENT_OWNERS = new HashMap<>();
 
     private DebugHitboxService() {
     }
 
     public static boolean toggle(ServerPlayer player) {
-        UUID id = player.getUUID();
+        PlayerId id = PlayerId.of(player);
         if (SUBSCRIBERS.remove(id)) {
             SENT_OWNERS.remove(id);
             PacketDistributor.sendToPlayer(player, new DebugHitboxPayload(-1, true, List.of()));
@@ -41,7 +41,7 @@ public final class DebugHitboxService {
     }
 
     public static boolean isEnabled(ServerPlayer player) {
-        return SUBSCRIBERS.contains(player.getUUID());
+        return SUBSCRIBERS.contains(PlayerId.of(player));
     }
 
     public static void tick(MinecraftServer server) {
@@ -49,11 +49,12 @@ public final class DebugHitboxService {
             return;
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (!SUBSCRIBERS.contains(player.getUUID())) {
+            PlayerId playerId = PlayerId.of(player);
+            if (!SUBSCRIBERS.contains(playerId)) {
                 continue;
             }
             ServerLevel level = player.level();
-            Set<Integer> sent = SENT_OWNERS.computeIfAbsent(player.getUUID(), id -> new HashSet<>());
+            Set<Integer> sent = SENT_OWNERS.computeIfAbsent(playerId, id -> new HashSet<>());
             Set<Integer> current = new HashSet<>();
             for (Map.Entry<Integer, CreatureRuntime> entry : CreatureRuntimeManager.runtimes().entrySet()) {
                 int ownerId = entry.getKey();
@@ -83,7 +84,7 @@ public final class DebugHitboxService {
     }
 
     public static void remove(ServerPlayer player) {
-        UUID id = player.getUUID();
+        PlayerId id = PlayerId.of(player);
         SUBSCRIBERS.remove(id);
         SENT_OWNERS.remove(id);
     }

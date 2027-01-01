@@ -1,13 +1,11 @@
 package org.daylight.sonariaworld.common.player;
 
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Persistent-able spawn point per player. Menu/map flow can call setSavedPoint/spawn later
@@ -17,13 +15,13 @@ public final class SpawnService {
     public record SpawnPoint(Identifier dimension, double x, double y, double z, float yaw, float pitch) {
     }
 
-    private static final Map<UUID, SpawnPoint> SAVED_POINTS = new HashMap<>();
+    private static final Map<PlayerId, SpawnPoint> SAVED_POINTS = new HashMap<>();
 
     private SpawnService() {
     }
 
     public static SpawnPoint getOrCreate(ServerPlayer player) {
-        return SAVED_POINTS.computeIfAbsent(player.getUUID(), id -> new SpawnPoint(
+        return SAVED_POINTS.computeIfAbsent(PlayerId.of(player), id -> new SpawnPoint(
             player.level().dimension().identifier(),
             player.getX(), player.getY(), player.getZ(),
             player.getYRot(), player.getXRot()
@@ -31,7 +29,7 @@ public final class SpawnService {
     }
 
     public static void setSavedPoint(ServerPlayer player, SpawnPoint point) {
-        SAVED_POINTS.put(player.getUUID(), point);
+        SAVED_POINTS.put(PlayerId.of(player), point);
     }
 
     public static boolean spawnAtSavedPoint(ServerPlayer player) {
