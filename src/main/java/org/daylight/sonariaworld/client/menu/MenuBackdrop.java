@@ -3,17 +3,17 @@ package org.daylight.sonariaworld.client.menu;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
- * Slowly drifting multi-stop gradient in deep blue / cyan / violet / dusty pink, rendered as a
- * grid of vertical gradient strips (smooth, cheap and opaque) with subtle modern geometry.
+ * Smooth two-color diagonal gradient whose color pair slowly drifts between a blue/cyan and
+ * violet/pink palette, with sparse drifting light streaks and pixel sparkles. No visible grid,
+ * anchors, bands or blobs; the gradient is always a simple continuous blend of two colors.
  */
 final class MenuBackdrop {
-    private static final int DEEP = 0xFF050812;
-    private static final int NAVY = 0xFF0A1D40;
-    private static final int BLUE = 0xFF124E8E;
-    private static final int CYAN = 0xFF2A8FB7;
-    private static final int VIOLET = 0xFF54399A;
-    private static final int PLUM = 0xFF74388A;
-    private static final int PINK = 0xFFA95790;
+    // Two slowly cycling two-color pairs:
+    // pair A: royal blue -> cyan; pair B: violet -> dusty pink.
+    private static final int BLUE = 0xFF3858D6;
+    private static final int CYAN = 0xFF2DA0D2;
+    private static final int VIOLET = 0xFF7A4AC8;
+    private static final int PINK = 0xFFB55F9F;
 
     private MenuBackdrop() {
     }
@@ -26,60 +26,104 @@ final class MenuBackdrop {
         }
         float time = (System.nanoTime() % 86_400_000_000_000L) / 1_000_000_000.0f;
 
-        int columns = Math.clamp(width / 8, 32, 160);
+        // Slow continuous palette drift (periods ~35s and ~55s), no abrupt spatial anchors.
+        float driftA = 0.5f + 0.5f * (float) Math.sin(time * 0.18f);
+        float driftB = 0.5f + 0.5f * (float) Math.sin(time * 0.115f + 1.75f);
+        int colorA = MenuTheme.lerpColor(BLUE, VIOLET, smooth(driftA));
+        int colorB = MenuTheme.lerpColor(CYAN, PINK, smooth(driftB));
+
+        // Smooth diagonal two-color gradient: color = mix(colorA, colorB, u * 0.58 + v * 0.42).
+        int columns = Math.clamp(width / 4, 48, 220);
         for (int i = 0; i < columns; i++) {
-            float u0 = (float) i / columns;
-            float u1 = (float) (i + 1) / columns;
-            int x0 = Math.round(u0 * width);
-            int x1 = Math.max(x0 + 1, Math.round(u1 * width));
-            int top = columnColor(u0, time, 0.0f);
-            int bottom = columnColor(u0, time, 1.0f);
+            float uMid = (i + 0.5f) / columns;
+            int top = MenuTheme.lerpColor(colorA, colorB, uMid * 0.58f);
+            int bottom = MenuTheme.lerpColor(colorA, colorB, uMid * 0.58f + 0.42f);
+            int x0 = Math.round((float) i / columns * width);
+            int x1 = Math.max(x0 + 1, Math.round((float) (i + 1) / columns * width));
             graphics.fillGradient(x0, 0, x1, height, top, bottom);
         }
 
-        // Soft cool darkening so the foreground panels/text stay crisp over the animated colors.
-        graphics.fillGradient(0, 0, width, height, 0x18020612, 0x59080916);
-
-        // Subtle drifting diagonal light planes.
-        float drift = (float) Math.sin(time * 0.16f) * width * 0.035f;
-        drawSlantedPlane(graphics, width * 0.78f + drift, height * 0.32f, width * 0.55f, height * 1.35f,
-            -0.42f, 0x143FA8D8);
-        drawSlantedPlane(graphics, width * 0.20f - drift * 0.7f, height * 0.72f, width * 0.42f, height * 0.9f,
-            0.34f, 0x12B36A9E);
-        drawSlantedPlane(graphics, width * 0.56f, height * 0.08f + drift * 0.4f, width * 0.34f, height * 0.8f,
-            -0.18f, 0x0F6A5CE0);
-
-        // Restrained technical grid lines.
-        int gridColor = 0x12CFE8FF;
-        int step = Math.max(48, Math.min(width, height) / 7);
-        for (int x = step; x < width; x += step) {
-            graphics.verticalLine(x, 0, height, gridColor);
-        }
-        for (int y = step; y < height; y += step) {
-            graphics.horizontalLine(0, width, y, gridColor);
+        // Sparse flying light lines.
+        for (int i = 0; i < 8; i++) {
+            drawStreak(graphics, width, height, time, i);
         }
 
-        // Drifting pixel confetti/specks (Bedrock event-screen feel).
-        int[] palette = {0xFFFFF4DD, 0xFF9FE9FF, 0xFFFFA6D2, 0xFF9CF2B7, 0xFFD8C2FF};
-        for (int i = 0; i < 56; i++) {
-            float seedX = hash01(i * 37 + 11);
-            float seedY = hash01(i * 53 + 29);
-            float speed = 0.004f + hash01(i * 19 + 7) * 0.009f;
-            float phase = hash01(i * 71 + 3) * 6.28318f;
-            float u = (seedX + time * speed * 0.35f) % 1.0f;
-            float v = (seedY + time * speed) % 1.0f;
-            float sway = (float) Math.sin(time * 0.35f + phase) * 10.0f;
-            int px = Math.round(u * width + sway);
-            int py = Math.round(v * height);
-            int size = 2 + (i % 4 == 0 ? 3 : (i % 3 == 0 ? 2 : 0));
-            float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(time * 1.1f + phase * 2.3f));
-            int alpha = Math.round((0x30 + hash01(i * 13 + 5) * 0x70) * twinkle);
-            int color = MenuTheme.withAlpha(palette[i % palette.length], alpha);
-            graphics.fill(px, py, px + size, py + size, color);
-            if (i % 11 == 0) {
-                graphics.fill(px - 2, py + 1, px + size + 2, py + 2, color);
-            }
+        // Tiny star/sparkle pixels.
+        for (int i = 0; i < 14; i++) {
+            drawSparkle(graphics, width, height, time, i);
         }
+    }
+
+    private static void drawStreak(GuiGraphicsExtractor graphics, int width, int height, float time, int seed) {
+        float r1 = hash01(seed * 173 + 19);
+        float r2 = hash01(seed * 311 + 7);
+        float r3 = hash01(seed * 47 + 131);
+        float r4 = hash01(seed * 97 + 53);
+
+        float speed = 38.0f + r1 * 56.0f;
+        float travel = width * 1.55f + height * 0.7f;
+        float p = fractal(r2 + time * speed / Math.max(1.0f, travel));
+        float x = -width * 0.25f + p * (width * 1.5f);
+        float laneY = height * (0.12f + r3 * 0.88f);
+        float slope = -0.34f - r4 * 0.18f;
+        float y = laneY + (x - width * 0.5f) * slope;
+
+        float fade = (float) Math.sin(Math.min(1.0f, Math.max(0.0f, p)) * Math.PI);
+        if (fade <= 0.02f) {
+            return;
+        }
+        int baseAlpha = (int) ((0x38 + r4 * 0x58) * fade);
+        if (baseAlpha <= 2) {
+            return;
+        }
+        boolean cool = (seed & 1) == 0;
+        int coreColor = MenuTheme.withAlpha(cool ? 0xFFE8FBFF : 0xFFFFF0F8, baseAlpha);
+        int glowColor = MenuTheme.withAlpha(cool ? 0xFF9FE7FF : 0xFFFFC3E3, baseAlpha / 4);
+        float length = 60.0f + r1 * 170.0f;
+        float angle = (float) Math.atan(slope);
+
+        graphics.pose().pushMatrix();
+        try {
+            graphics.pose().translate(x, y);
+            graphics.pose().rotate(angle);
+            graphics.fill(Math.round(-length / 2.0f) - 1, -2, Math.round(length / 2.0f) + 1, 2, glowColor);
+            graphics.fill(Math.round(-length / 2.0f), 0, Math.round(length / 2.0f), 1, coreColor);
+            // Bright leading tip pixel.
+            graphics.fill(Math.round(length / 2.0f) - 3, -1, Math.round(length / 2.0f), 2,
+                MenuTheme.withAlpha(0xFFFFFFFF, baseAlpha));
+        } finally {
+            graphics.pose().popMatrix();
+        }
+    }
+
+    private static void drawSparkle(GuiGraphicsExtractor graphics, int width, int height, float time, int seed) {
+        float rx = hash01(seed * 211 + 37);
+        float ry = hash01(seed * 149 + 71);
+        float phase = hash01(seed * 67 + 11) * 6.28318f;
+        float twinkle = 0.5f + 0.5f * (float) Math.sin(time * 0.65f + phase);
+        int alpha = (int) (0x38 + twinkle * 0x78);
+        if (alpha <= 4) {
+            return;
+        }
+        float drift = (time * (3.0f + rx * 4.0f)) % 60.0f;
+        int x = Math.round((rx * width + drift) % (width + 20)) - 10;
+        int y = Math.round(((ry * height - time * (1.5f + ry * 2.0f)) % height + height) % height);
+        int color = MenuTheme.withAlpha(seed % 3 == 0 ? 0xFFFFF2FF : 0xFFF2FCFF, alpha);
+        int big = seed % 4 == 0 ? 1 : 0;
+        graphics.fill(x, y, x + 2, y + 2, color);
+        if (big > 0) {
+            graphics.fill(x - 2, y, x + 4, y + 2, MenuTheme.withAlpha(0xFFFFFFFF, alpha / 2));
+            graphics.fill(x, y - 2, x + 2, y + 4, MenuTheme.withAlpha(0xFFFFFFFF, alpha / 2));
+        }
+    }
+
+    private static float fractal(float value) {
+        return value - (float) Math.floor(value);
+    }
+
+    private static float smooth(float value) {
+        float t = Math.clamp(value, 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
     }
 
     private static float hash01(int value) {
@@ -88,54 +132,5 @@ final class MenuBackdrop {
         x *= 0x85EBCA77;
         x ^= x >>> 13;
         return (x & 0x7FFFFFFF) / (float) Integer.MAX_VALUE;
-    }
-
-    private static void drawSlantedPlane(GuiGraphicsExtractor graphics,
-                                         float centerX, float centerY,
-                                         float width, float height,
-                                         float angleRadians, int color) {
-        graphics.pose().pushMatrix();
-        try {
-            graphics.pose().translate(centerX, centerY);
-            graphics.pose().rotate(angleRadians);
-            int halfW = Math.round(width * 0.5f);
-            int halfH = Math.round(height * 0.5f);
-            graphics.fill(-halfW, -halfH, halfW, halfH, color);
-            graphics.fill(-halfW + 2, -halfH, -halfW + 3, halfH, MenuTheme.withAlpha(0xFFB6DDF2, 0x18));
-        } finally {
-            graphics.pose().popMatrix();
-        }
-    }
-
-    private static int columnColor(float u, float time, float vertical) {
-        float flowA = 0.5f + 0.5f * (float) Math.sin(u * 3.1f + time * 0.085f + vertical * 1.1f
-            + 0.55f * (float) Math.sin(time * 0.041f + u * 2.3f));
-        float flowB = 0.5f + 0.5f * (float) Math.sin(u * 5.3f - time * 0.067f + 1.7f + vertical * 2.1f
-            + 0.45f * (float) Math.sin(time * 0.033f - u * 4.1f));
-        float flowC = 0.5f + 0.5f * (float) Math.sin(u * 1.9f + time * 0.052f + 4.2f - vertical * 1.4f);
-
-        int color = DEEP;
-        color = MenuTheme.lerpColor(color, NAVY, 0.85f);
-        color = MenuTheme.lerpColor(color, BLUE, smooth(flowA) * (vertical < 0.5f ? 0.50f : 0.62f));
-        color = MenuTheme.lerpColor(color, CYAN, smooth(flowB) * 0.34f * vertical);
-        color = MenuTheme.lerpColor(color, VIOLET, smooth(flowC) * (vertical < 0.5f ? 0.64f : 0.42f));
-        color = MenuTheme.lerpColor(color, PLUM, smooth(flowA * flowC * 1.7f) * 0.32f);
-        color = MenuTheme.lerpColor(color, PINK, smooth(flowB * flowC * 1.8f) * 0.24f * vertical);
-
-        // A slow bright ribbon moving across the composition.
-        float ribbon = 0.5f + 0.5f * (float) Math.sin(u * 6.1f + vertical * 2.6f - time * 0.145f);
-        float ribbonWeight = smoothstep(0.68f, 0.96f, ribbon) * 0.20f;
-        color = MenuTheme.lerpColor(color, vertical < 0.45f ? 0xFF69C1E4 : 0xFFC978AA, ribbonWeight);
-        return color;
-    }
-
-    private static float smooth(float value) {
-        float t = Math.clamp(value, 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
-    }
-
-    private static float smoothstep(float edge0, float edge1, float value) {
-        float t = Math.clamp((value - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
     }
 }
